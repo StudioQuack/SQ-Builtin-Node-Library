@@ -1,0 +1,1880 @@
+[
+  {
+    "matchBy": "name",
+    "matchValue": "NASA",
+    "slug": "nasa",
+    "iconId": "builtin-nasa",
+    "iconPath": "assets/icons/nasa.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "NASA Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/nasa/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "NASA API Specification",
+        "fileName": "nasa-spec.md",
+        "filePath": "docs/specs/data-analytics/nasa.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Nasdaq Data Link",
+    "slug": "nasdaq-data-link",
+    "iconId": "builtin-nasdaq-data-link",
+    "iconPath": "assets/icons/nasdaq-data-link.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Nasdaq Data Link Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/nasdaq-data-link/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Neo4j",
+    "slug": "neo4j",
+    "iconId": "builtin-neo4j",
+    "iconPath": "assets/icons/neo4j.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Neo4j Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/neo4j/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Netlify",
+    "slug": "netlify",
+    "iconId": "builtin-netlify",
+    "iconPath": "assets/icons/netlify.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Netlify Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/netlify/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Netlify API Specification",
+        "fileName": "netlify-spec.md",
+        "filePath": "docs/specs/developer-tools/netlify.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "NetSuite",
+    "slug": "netsuite",
+    "iconId": "builtin-netsuite",
+    "iconPath": "assets/icons/netsuite.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "NetSuite Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/netsuite/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "New Relic",
+    "slug": "new-relic",
+    "iconId": "builtin-new-relic",
+    "iconPath": "assets/icons/new-relic.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "New Relic Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/new-relic/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "NewsAPI Search",
+    "slug": "newsapi",
+    "iconId": "builtin-newsapi",
+    "iconPath": "assets/icons/newsapi.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "NewsAPI Search Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/newsapi/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "NewsData.io",
+    "slug": "newsdata-io",
+    "iconId": "builtin-newsdata-io",
+    "iconPath": "assets/icons/newsdata-io.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "NewsData.io Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/newsdata-io/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "NewsData.io API Specification",
+        "fileName": "newsdata-io-spec.md",
+        "filePath": "docs/specs/news-reference/newsdata-io.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Nextcloud",
+    "slug": "nextcloud",
+    "iconId": "builtin-nextcloud",
+    "iconPath": "assets/icons/nextcloud.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Nextcloud Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/nextcloud/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "ngrok",
+    "slug": "ngrok",
+    "iconId": "builtin-ngrok",
+    "iconPath": "assets/icons/ngrok.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "ngrok Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/ngrok/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "ngrok API Specification",
+        "fileName": "ngrok-spec.md",
+        "filePath": "docs/specs/developer-tools/ngrok.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Node Test Emulator",
+    "slug": "node-test-emulator",
+    "iconId": "builtin-node-test-emulator",
+    "iconPath": "assets/icons/node-test-emulator.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Node Test Emulator Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/node-test-emulator/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "npm",
+    "slug": "npm",
+    "iconId": "builtin-npm",
+    "iconPath": "assets/icons/npm.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "npm Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/npm/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "ntfy",
+    "slug": "ntfy",
+    "iconId": "builtin-ntfy",
+    "iconPath": "assets/icons/ntfy.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "ntfy Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/ntfy/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "ntfy API Specification",
+        "fileName": "ntfy-spec.md",
+        "filePath": "docs/specs/communication-messaging/ntfy.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Nuclino",
+    "slug": "nuclino",
+    "iconId": "builtin-nuclino",
+    "iconPath": "assets/icons/nuclino.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Nuclino Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/nuclino/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Numbers",
+    "slug": "numbers",
+    "iconId": "builtin-numbers",
+    "iconPath": "assets/icons/numbers.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Numbers Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/numbers/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Numverify",
+    "slug": "numverify",
+    "iconId": "builtin-numverify",
+    "iconPath": "assets/icons/numverify.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Numverify Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/numverify/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "NVIDIA NIM",
+    "slug": "nvidia-nim",
+    "iconId": "builtin-nvidia-nim",
+    "iconPath": "assets/icons/nvidia-nim.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "NVIDIA NIM Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/nvidia-nim/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "NYTimes",
+    "slug": "nytimes",
+    "iconId": "builtin-nytimes",
+    "iconPath": "assets/icons/nytimes.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "NYTimes Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/nytimes/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "NYTimes API Specification",
+        "fileName": "nytimes-spec.md",
+        "filePath": "docs/specs/news-reference/nytimes.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Odoo",
+    "slug": "odoo",
+    "iconId": "builtin-odoo",
+    "iconPath": "assets/icons/odoo.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Odoo Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/odoo/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "OECD",
+    "slug": "oecd",
+    "iconId": "builtin-oecd",
+    "iconPath": "assets/icons/oecd.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OECD Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/oecd/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "OECD API Specification",
+        "fileName": "oecd-spec.md",
+        "filePath": "docs/specs/data-analytics/oecd.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Okendo",
+    "slug": "okendo",
+    "iconId": "builtin-okendo",
+    "iconPath": "assets/icons/okendo.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Okendo Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/okendo/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Okendo API Specification",
+        "fileName": "okendo-spec.md",
+        "filePath": "docs/specs/ecommerce-payments/okendo.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Okta",
+    "slug": "okta",
+    "iconId": "builtin-okta",
+    "iconPath": "assets/icons/okta.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Okta Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/okta/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Okta API Specification",
+        "fileName": "okta-spec.md",
+        "filePath": "docs/specs/security-identity/okta.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Ollama",
+    "slug": "ollama",
+    "iconId": "builtin-ollama",
+    "iconPath": "assets/icons/ollama.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Ollama Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/ollama/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "OneNote",
+    "slug": "onenote",
+    "iconId": "builtin-onenote",
+    "iconPath": "assets/icons/onenote.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OneNote Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/onenote/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Onfleet",
+    "slug": "onfleet",
+    "iconId": "builtin-onfleet",
+    "iconPath": "assets/icons/onfleet.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Onfleet Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/onfleet/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Onfleet API Specification",
+        "fileName": "onfleet-spec.md",
+        "filePath": "docs/specs/ecommerce-payments/onfleet.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "ONLYOFFICE",
+    "slug": "onlyoffice",
+    "iconId": "builtin-onlyoffice",
+    "iconPath": "assets/icons/onlyoffice.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "ONLYOFFICE Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/onlyoffice/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Open Library",
+    "slug": "open-library",
+    "iconId": "builtin-open-library",
+    "iconPath": "assets/icons/open-library.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Open Library Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/open-library/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Open Library API Specification",
+        "fileName": "open-library-spec.md",
+        "filePath": "docs/specs/news-reference/open-library.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "OpenAlex Search",
+    "slug": "openalex",
+    "iconId": "builtin-openalex",
+    "iconPath": "assets/icons/openalex.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OpenAlex Search Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/openalex/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "OpenAPI",
+    "slug": "openapi",
+    "iconId": "builtin-openapi",
+    "iconPath": "assets/icons/openapi.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OpenAPI Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/openapi/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "OpenRouter",
+    "slug": "openrouter",
+    "iconId": "builtin-openrouter",
+    "iconPath": "assets/icons/openrouter.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OpenRouter Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/openrouter/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "OpenRouter API Specification",
+        "fileName": "openrouter-spec.md",
+        "filePath": "docs/specs/ai-ml/openrouter.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "OpenSearch",
+    "slug": "opensearch",
+    "iconId": "builtin-opensearch",
+    "iconPath": "assets/icons/opensearch.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OpenSearch Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/opensearch/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "OpenStreetMap / Nominatim",
+    "slug": "openstreetmap-nominatim",
+    "iconId": "builtin-openstreetmap-nominatim",
+    "iconPath": "assets/icons/openstreetmap-nominatim.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OpenStreetMap / Nominatim Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/openstreetmap-nominatim/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "OpenStreetMap / Nominatim API Specification",
+        "fileName": "openstreetmap-nominatim-spec.md",
+        "filePath": "docs/specs/data-analytics/openstreetmap-nominatim.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "OpenThesaurus",
+    "slug": "openthesaurus",
+    "iconId": "builtin-openthesaurus",
+    "iconPath": "assets/icons/openthesaurus.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OpenThesaurus Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/openthesaurus/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "OpenThesaurus API Specification",
+        "fileName": "openthesaurus-spec.md",
+        "filePath": "docs/specs/news-reference/openthesaurus.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Openverse",
+    "slug": "openverse",
+    "iconId": "builtin-openverse",
+    "iconPath": "assets/icons/openverse.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Openverse Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/openverse/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "OpenWeatherMap",
+    "slug": "openweathermap",
+    "iconId": "builtin-openweathermap",
+    "iconPath": "assets/icons/openweathermap.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OpenWeatherMap Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/openweathermap/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "OpenWeatherMap API Specification",
+        "fileName": "openweathermap-spec.md",
+        "filePath": "docs/specs/data-analytics/openweathermap.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Opsgenie",
+    "slug": "opsgenie",
+    "iconId": "builtin-opsgenie",
+    "iconPath": "assets/icons/opsgenie.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Opsgenie Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/opsgenie/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Oracle Database",
+    "slug": "oracle-database",
+    "iconId": "builtin-oracle-database",
+    "iconPath": "assets/icons/oracle-database.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Oracle Database Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/oracle-database/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Paddle",
+    "slug": "paddle",
+    "iconId": "builtin-paddle",
+    "iconPath": "assets/icons/paddle.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Paddle Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/paddle/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PagerDuty",
+    "slug": "pagerduty",
+    "iconId": "builtin-pagerduty",
+    "iconPath": "assets/icons/pagerduty.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PagerDuty Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pagerduty/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PandaDoc",
+    "slug": "pandadoc",
+    "iconId": "builtin-pandadoc",
+    "iconPath": "assets/icons/pandadoc.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PandaDoc Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pandadoc/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "PandaDoc API Specification",
+        "fileName": "pandadoc-spec.md",
+        "filePath": "docs/specs/files-documents/pandadoc.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Pardot",
+    "slug": "pardot",
+    "iconId": "builtin-pardot",
+    "iconPath": "assets/icons/pardot.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Pardot Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pardot/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Pardot API Specification",
+        "fileName": "pardot-spec.md",
+        "filePath": "docs/specs/crm-marketing/pardot.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Parseur",
+    "slug": "parseur",
+    "iconId": "builtin-parseur",
+    "iconPath": "assets/icons/parseur.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Parseur Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/parseur/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PayPal",
+    "slug": "paypal",
+    "iconId": "builtin-paypal",
+    "iconPath": "assets/icons/paypal.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PayPal Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/paypal/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "PayPal API Specification",
+        "fileName": "paypal-spec.md",
+        "filePath": "docs/specs/finance-accounting/paypal.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PDF.co",
+    "slug": "pdfco",
+    "iconId": "builtin-pdfco",
+    "iconPath": "assets/icons/pdfco.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PDF.co Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pdfco/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "PDF.co API Specification",
+        "fileName": "pdfco-spec.md",
+        "filePath": "docs/specs/files-documents/pdfco.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PDFMonkey",
+    "slug": "pdfmonkey",
+    "iconId": "builtin-pdfmonkey",
+    "iconPath": "assets/icons/pdfmonkey.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PDFMonkey Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pdfmonkey/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Peekalink",
+    "slug": "peekalink",
+    "iconId": "builtin-peekalink",
+    "iconPath": "assets/icons/peekalink.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Peekalink Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/peekalink/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Perplexity",
+    "slug": "perplexity",
+    "iconId": "builtin-perplexity",
+    "iconPath": "assets/icons/perplexity.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Perplexity Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/perplexity/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Perplexity API Specification",
+        "fileName": "perplexity-spec.md",
+        "filePath": "docs/specs/ai-ml/perplexity.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Perplexity Sonar",
+    "slug": "perplexity-sonar",
+    "iconId": "builtin-perplexity-sonar",
+    "iconPath": "assets/icons/perplexity-sonar.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Perplexity Sonar Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/perplexity-sonar/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Perplexity Sonar API Specification",
+        "fileName": "perplexity-sonar-spec.md",
+        "filePath": "docs/specs/data-analytics/perplexity-sonar.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Pexels",
+    "slug": "pexels",
+    "iconId": "builtin-pexels",
+    "iconPath": "assets/icons/pexels.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Pexels Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pexels/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PGVector",
+    "slug": "pgvector",
+    "iconId": "builtin-pgvector",
+    "iconPath": "assets/icons/pgvector.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PGVector Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pgvector/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "PGVector API Specification",
+        "fileName": "pgvector-spec.md",
+        "filePath": "docs/specs/databases-storage/pgvector.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Pika",
+    "slug": "pika",
+    "iconId": "builtin-pika",
+    "iconPath": "assets/icons/pika.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Pika Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pika/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Pika API Specification",
+        "fileName": "pika-spec.md",
+        "filePath": "docs/specs/ai-ml/pika.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Pinecone",
+    "slug": "pinecone",
+    "iconId": "builtin-pinecone",
+    "iconPath": "assets/icons/pinecone.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Pinecone Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pinecone/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Pinecone API Specification",
+        "fileName": "pinecone-spec.md",
+        "filePath": "docs/specs/databases-storage/pinecone.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Pinterest",
+    "slug": "pinterest",
+    "iconId": "builtin-pinterest",
+    "iconPath": "assets/icons/pinterest.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Pinterest Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pinterest/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Pinterest API Specification",
+        "fileName": "pinterest-spec.md",
+        "filePath": "docs/specs/social-media/pinterest.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Pinterest Ads",
+    "slug": "pinterest-ads",
+    "iconId": "builtin-pinterest-ads",
+    "iconPath": "assets/icons/pinterest-ads.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Pinterest Ads Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pinterest-ads/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Pinterest Ads API Specification",
+        "fileName": "pinterest-ads-spec.md",
+        "filePath": "docs/specs/crm-marketing/pinterest-ads.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Pipedrive",
+    "slug": "pipedrive",
+    "iconId": "builtin-pipedrive",
+    "iconPath": "assets/icons/pipedrive.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Pipedrive Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pipedrive/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Pipedrive API Specification",
+        "fileName": "pipedrive-spec.md",
+        "filePath": "docs/specs/crm-marketing/pipedrive.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Plaid",
+    "slug": "plaid",
+    "iconId": "builtin-plaid",
+    "iconPath": "assets/icons/plaid.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Plaid Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/plaid/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Polygon.io",
+    "slug": "polygon-io",
+    "iconId": "builtin-polygon-io",
+    "iconPath": "assets/icons/polygon-io.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Polygon.io Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/polygon-io/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PostgreSQL",
+    "slug": "postgresql",
+    "iconId": "builtin-postgresql",
+    "iconPath": "assets/icons/postgresql.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PostgreSQL Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/postgresql/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "PostgreSQL API Specification",
+        "fileName": "postgresql-spec.md",
+        "filePath": "docs/specs/databases-storage/postgresql.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PostHog",
+    "slug": "posthog",
+    "iconId": "builtin-posthog",
+    "iconPath": "assets/icons/posthog.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PostHog Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/posthog/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "PostHog API Specification",
+        "fileName": "posthog-spec.md",
+        "filePath": "docs/specs/crm-marketing/posthog.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Postman",
+    "slug": "postman",
+    "iconId": "builtin-postman",
+    "iconPath": "assets/icons/postman.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Postman Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/postman/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Postmark",
+    "slug": "postmark",
+    "iconId": "builtin-postmark",
+    "iconPath": "assets/icons/postmark.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Postmark Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/postmark/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Postmark API Specification",
+        "fileName": "postmark-spec.md",
+        "filePath": "docs/specs/communication-messaging/postmark.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PrestaShop",
+    "slug": "prestashop",
+    "iconId": "builtin-prestashop",
+    "iconPath": "assets/icons/prestashop.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PrestaShop Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/prestashop/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "PrestaShop API Specification",
+        "fileName": "prestashop-spec.md",
+        "filePath": "docs/specs/ecommerce-payments/prestashop.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Printful",
+    "slug": "printful",
+    "iconId": "builtin-printful",
+    "iconPath": "assets/icons/printful.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Printful Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/printful/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Printful API Specification",
+        "fileName": "printful-spec.md",
+        "filePath": "docs/specs/ecommerce-payments/printful.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Printify",
+    "slug": "printify",
+    "iconId": "builtin-printify",
+    "iconPath": "assets/icons/printify.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Printify Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/printify/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Printify API Specification",
+        "fileName": "printify-spec.md",
+        "filePath": "docs/specs/ecommerce-payments/printify.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Product Hunt Search",
+    "slug": "producthunt",
+    "iconId": "builtin-producthunt",
+    "iconPath": "assets/icons/producthunt.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Product Hunt Search Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/producthunt/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "ProfitWell",
+    "slug": "profitwell",
+    "iconId": "builtin-profitwell",
+    "iconPath": "assets/icons/profitwell.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "ProfitWell Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/profitwell/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Pushbullet",
+    "slug": "pushbullet",
+    "iconId": "builtin-pushbullet",
+    "iconPath": "assets/icons/pushbullet.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Pushbullet Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pushbullet/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Pushbullet API Specification",
+        "fileName": "pushbullet-spec.md",
+        "filePath": "docs/specs/communication-messaging/pushbullet.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Pushover",
+    "slug": "pushover",
+    "iconId": "builtin-pushover",
+    "iconPath": "assets/icons/pushover.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Pushover Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pushover/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Pushover API Specification",
+        "fileName": "pushover-spec.md",
+        "filePath": "docs/specs/communication-messaging/pushover.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "PyPI",
+    "slug": "pypi",
+    "iconId": "builtin-pypi",
+    "iconPath": "assets/icons/pypi.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "PyPI Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/pypi/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Qdrant",
+    "slug": "qdrant",
+    "iconId": "builtin-qdrant",
+    "iconPath": "assets/icons/qdrant.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Qdrant Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/qdrant/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Qdrant API Specification",
+        "fileName": "qdrant-spec.md",
+        "filePath": "docs/specs/databases-storage/qdrant.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "QuestDB",
+    "slug": "questdb",
+    "iconId": "builtin-questdb",
+    "iconPath": "assets/icons/questdb.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "QuestDB Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/questdb/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "QuestDB API Specification",
+        "fileName": "questdb-spec.md",
+        "filePath": "docs/specs/databases-storage/questdb.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Queue",
+    "slug": "queue",
+    "iconId": "builtin-queue",
+    "iconPath": "assets/icons/queue.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Queue Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/queue/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "QuickBooks",
+    "slug": "quickbooks",
+    "iconId": "builtin-quickbooks",
+    "iconPath": "assets/icons/quickbooks.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "QuickBooks Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/quickbooks/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "QuickBooks API Specification",
+        "fileName": "quickbooks-spec.md",
+        "filePath": "docs/specs/finance-accounting/quickbooks.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Qwen Cloud",
+    "slug": "qwen-cloud",
+    "iconId": "builtin-qwen-cloud",
+    "iconPath": "assets/icons/qwen-cloud.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Qwen Cloud Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/qwen-cloud/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "RabbitMQ",
+    "slug": "rabbitmq",
+    "iconId": "builtin-rabbitmq",
+    "iconPath": "assets/icons/rabbitmq.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "RabbitMQ Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/rabbitmq/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "RabbitMQ API Specification",
+        "fileName": "rabbitmq-spec.md",
+        "filePath": "docs/specs/databases-storage/rabbitmq.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Ramp",
+    "slug": "ramp",
+    "iconId": "builtin-ramp",
+    "iconPath": "assets/icons/ramp.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Ramp Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/ramp/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "reCAPTCHA",
+    "slug": "recaptcha",
+    "iconId": "builtin-recaptcha",
+    "iconPath": "assets/icons/recaptcha.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "reCAPTCHA Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/recaptcha/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "reCAPTCHA API Specification",
+        "fileName": "recaptcha-spec.md",
+        "filePath": "docs/specs/security-identity/recaptcha.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "ReCharge",
+    "slug": "recharge",
+    "iconId": "builtin-recharge",
+    "iconPath": "assets/icons/recharge.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "ReCharge Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/recharge/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "ReCharge API Specification",
+        "fileName": "recharge-spec.md",
+        "filePath": "docs/specs/ecommerce-payments/recharge.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Recraft",
+    "slug": "recraft",
+    "iconId": "builtin-recraft",
+    "iconPath": "assets/icons/recraft.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Recraft Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/recraft/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Recraft API Specification",
+        "fileName": "recraft-spec.md",
+        "filePath": "docs/specs/ai-ml/recraft.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Recurly",
+    "slug": "recurly",
+    "iconId": "builtin-recurly",
+    "iconPath": "assets/icons/recurly.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Recurly Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/recurly/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Reddit Search",
+    "slug": "reddit",
+    "iconId": "builtin-reddit",
+    "iconPath": "assets/icons/reddit.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Reddit Search Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/reddit/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Redis Cache",
+    "slug": "redis-cache",
+    "iconId": "builtin-redis-cache",
+    "iconPath": "assets/icons/redis-cache.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Redis Cache Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/redis-cache/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Remove Duplicates",
+    "slug": "remove-duplicates",
+    "iconId": "builtin-remove-duplicates",
+    "iconPath": "assets/icons/remove-duplicates.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Remove Duplicates Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/remove-duplicates/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Rename Keys",
+    "slug": "rename-keys",
+    "iconId": "builtin-rename-keys",
+    "iconPath": "assets/icons/rename-keys.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Rename Keys Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/rename-keys/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Render",
+    "slug": "render",
+    "iconId": "builtin-render",
+    "iconPath": "assets/icons/render.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Render Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/render/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Replicate",
+    "slug": "replicate",
+    "iconId": "builtin-replicate",
+    "iconPath": "assets/icons/replicate.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Replicate Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/replicate/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Replicate API Specification",
+        "fileName": "replicate-spec.md",
+        "filePath": "docs/specs/ai-ml/replicate.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "RescueTime",
+    "slug": "rescuetime",
+    "iconId": "builtin-rescuetime",
+    "iconPath": "assets/icons/rescuetime.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "RescueTime Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/rescuetime/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Revolut Business",
+    "slug": "revolut-business",
+    "iconId": "builtin-revolut-business",
+    "iconPath": "assets/icons/revolut-business.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Revolut Business Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/revolut-business/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "RingCentral",
+    "slug": "ringcentral",
+    "iconId": "builtin-ringcentral",
+    "iconPath": "assets/icons/ringcentral.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "RingCentral Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/ringcentral/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Rocket.Chat",
+    "slug": "rocket-chat",
+    "iconId": "builtin-rocket-chat",
+    "iconPath": "assets/icons/rocket-chat.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Rocket.Chat Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/rocket-chat/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "RSS",
+    "slug": "rss",
+    "iconId": "builtin-rss",
+    "iconPath": "assets/icons/rss.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "RSS Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/rss/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "RSS API Specification",
+        "fileName": "rss-spec.md",
+        "filePath": "docs/specs/utilities-core/rss.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Rundeck",
+    "slug": "rundeck",
+    "iconId": "builtin-rundeck",
+    "iconPath": "assets/icons/rundeck.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Rundeck Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/rundeck/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Rundeck API Specification",
+        "fileName": "rundeck-spec.md",
+        "filePath": "docs/specs/developer-tools/rundeck.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Runway",
+    "slug": "runway",
+    "iconId": "builtin-runway",
+    "iconPath": "assets/icons/runway.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Runway Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/runway/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Runway API Specification",
+        "fileName": "runway-spec.md",
+        "filePath": "docs/specs/ai-ml/runway.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Sage",
+    "slug": "sage",
+    "iconId": "builtin-sage",
+    "iconPath": "assets/icons/sage.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Sage Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/sage/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Salesforce",
+    "slug": "salesforce",
+    "iconId": "builtin-salesforce",
+    "iconPath": "assets/icons/salesforce.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Salesforce Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/salesforce/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Salesforce API Specification",
+        "fileName": "salesforce-spec.md",
+        "filePath": "docs/specs/crm-marketing/salesforce.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "SAML/OAuth2 Tokens",
+    "slug": "saml-oauth2-tokens",
+    "iconId": "builtin-saml-oauth2-tokens",
+    "iconPath": "assets/icons/saml-oauth2-tokens.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "SAML/OAuth2 Tokens Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/saml-oauth2-tokens/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "SAML/OAuth2 Tokens API Specification",
+        "fileName": "saml-oauth2-tokens-spec.md",
+        "filePath": "docs/specs/security-identity/saml-oauth2-tokens.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "SearXNG",
+    "slug": "searxng",
+    "iconId": "builtin-searxng",
+    "iconPath": "assets/icons/searxng.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "SearXNG Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/searxng/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "SearXNG API Specification",
+        "fileName": "searxng-spec.md",
+        "filePath": "docs/specs/data-analytics/searxng.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Segment",
+    "slug": "segment",
+    "iconId": "builtin-segment",
+    "iconPath": "assets/icons/segment.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Segment Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/segment/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Segment API Specification",
+        "fileName": "segment-spec.md",
+        "filePath": "docs/specs/crm-marketing/segment.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Semantic Scholar Search",
+    "slug": "semantic-scholar",
+    "iconId": "builtin-semantic-scholar",
+    "iconPath": "assets/icons/semantic-scholar.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Semantic Scholar Search Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/semantic-scholar/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "SEMrush",
+    "slug": "semrush",
+    "iconId": "builtin-semrush",
+    "iconPath": "assets/icons/semrush.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "SEMrush Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/semrush/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "SEMrush API Specification",
+        "fileName": "semrush-spec.md",
+        "filePath": "docs/specs/crm-marketing/semrush.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Sendcloud",
+    "slug": "sendcloud",
+    "iconId": "builtin-sendcloud",
+    "iconPath": "assets/icons/sendcloud.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Sendcloud Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/sendcloud/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "SendGrid",
+    "slug": "sendgrid",
+    "iconId": "builtin-sendgrid",
+    "iconPath": "assets/icons/sendgrid.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "SendGrid Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/sendgrid/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "SendGrid API Specification",
+        "fileName": "sendgrid-spec.md",
+        "filePath": "docs/specs/communication-messaging/sendgrid.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Sendy",
+    "slug": "sendy",
+    "iconId": "builtin-sendy",
+    "iconPath": "assets/icons/sendy.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Sendy Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/sendy/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Sendy API Specification",
+        "fileName": "sendy-spec.md",
+        "filePath": "docs/specs/crm-marketing/sendy.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Sentry",
+    "slug": "sentry",
+    "iconId": "builtin-sentry",
+    "iconPath": "assets/icons/sentry.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Sentry Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/sentry/README.md"
+      }
+    ]
+  }
+]

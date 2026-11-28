@@ -1,0 +1,66 @@
+[
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "start.event",
+    "displayName": "None Start",
+    "slug": "bpmn-start-event",
+    "iconId": "builtin-bpmn-start-event",
+    "iconPath": "assets/bpmn-icons/start.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "None Start Event Documentation",
+        "fileName": "start.event.md",
+        "filePath": "assets/bpmn-docs/start.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "timer.start.event",
+    "displayName": "Timer Start",
+    "slug": "bpmn-timer-start-event",
+    "iconId": "builtin-bpmn-timer-start-event",
+    "iconPath": "assets/bpmn-icons/timer.start.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Timer Start Event Documentation",
+        "fileName": "timer.start.event.md",
+        "filePath": "assets/bpmn-docs/timer.start.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "exclusive.gateway",
+    "displayName": "Exclusive Gateway",
+    "slug": "bpmn-exclusive-gateway",
+    "iconId": "builtin-bpmn-exclusive-gateway",
+    "iconPath": "assets/bpmn-icons/exclusive.gateway.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Exclusive Gateway Documentation",
+        "fileName": "exclusive.gateway.md",
+        "filePath": "assets/bpmn-docs/exclusive.gateway.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "user.task",
+    "displayName": "User Task",
+    "slug": "bpmn-user-task",
+    "iconId": "builtin-bpmn-user-task",
+    "iconPath": "assets/bpmn-icons/user.task.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "User Task Documentation",
+        "fileName": "user.task.md",
+        "filePath": "assets/bpmn-docs/user.task.md"
+      }
+    ]
+  }
+]

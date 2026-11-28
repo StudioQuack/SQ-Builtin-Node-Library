@@ -1,0 +1,80 @@
+[
+  {
+    "matchBy": "name",
+    "matchValue": "Slack",
+    "slug": "slack",
+    "iconId": "builtin-slack",
+    "iconPath": "assets/icons/slack.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Slack Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/slack/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Slack API Specification",
+        "fileName": "slack-spec.md",
+        "filePath": "docs/specs/communication-messaging/slack.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "GitHub Search",
+    "slug": "github",
+    "iconId": "builtin-github",
+    "iconPath": "assets/icons/github.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "GitHub Search Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/github/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Stripe",
+    "slug": "stripe",
+    "iconId": "builtin-stripe",
+    "iconPath": "assets/icons/stripe.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Stripe Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/stripe/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Stripe API Specification",
+        "fileName": "stripe-spec.md",
+        "filePath": "docs/specs/finance-accounting/stripe.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "WhatsApp",
+    "slug": "whatsapp",
+    "iconId": "builtin-whatsapp",
+    "iconPath": "assets/icons/whatsapp.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "WhatsApp Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/whatsapp/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "WhatsApp API Specification",
+        "fileName": "whatsapp-spec.md",
+        "filePath": "docs/specs/communication-messaging/whatsapp.md"
+      }
+    ]
+  }
+]

@@ -1,0 +1,546 @@
+[
+  {
+    "matchBy": "name",
+    "matchValue": "Delay Node",
+    "matchCategory": "Utilities",
+    "displayName": "Delay Node",
+    "slug": "delay-node",
+    "iconId": "builtin-delay-node",
+    "iconPath": "assets/icons/delay-node.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "Delay Node Documentation",
+        "fileName": "delay-node.md",
+        "filePath": "assets/native-docs/delay-node.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Open-Meteo Weather",
+    "matchCategory": "weather",
+    "displayName": "Open-Meteo Weather",
+    "slug": "open-meteo-weather",
+    "iconId": "builtin-open-meteo-weather",
+    "iconPath": "assets/icons/open-meteo-weather.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "Open-Meteo Weather Documentation",
+        "fileName": "open-meteo-weather.md",
+        "filePath": "assets/native-docs/open-meteo-weather.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "DuckBot Start",
+    "matchCategory": "conversion",
+    "displayName": "DuckBot Start",
+    "slug": "duckbot-start",
+    "iconId": "builtin-duckbot-start",
+    "iconPath": "assets/icons/duckbot-start.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "DuckBot Start Documentation",
+        "fileName": "duckbot-start.md",
+        "filePath": "assets/native-docs/duckbot-start.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "DuckBot End",
+    "matchCategory": "conversion",
+    "displayName": "DuckBot End",
+    "slug": "duckbot-end",
+    "iconId": "builtin-duckbot-end",
+    "iconPath": "assets/icons/duckbot-end.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "DuckBot End Documentation",
+        "fileName": "duckbot-end.md",
+        "filePath": "assets/native-docs/duckbot-end.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "call.activity",
+    "matchCategory": "BPMN Tasks",
+    "displayName": "Call Activity",
+    "slug": "bpmn-call-activity",
+    "iconId": "builtin-bpmn-call-activity",
+    "iconPath": "assets/bpmn-icons/call.activity.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Call Activity Documentation",
+        "fileName": "call.activity.md",
+        "filePath": "assets/bpmn-docs/call.activity.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "end.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "None End",
+    "slug": "bpmn-end-event",
+    "iconId": "builtin-bpmn-end-event",
+    "iconPath": "assets/bpmn-icons/end.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "None End Event Documentation",
+        "fileName": "end.event.md",
+        "filePath": "assets/bpmn-docs/end.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "error.end.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Error End",
+    "slug": "bpmn-error-end-event",
+    "iconId": "builtin-bpmn-error-end-event",
+    "iconPath": "assets/bpmn-icons/error.end.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Error End Event Documentation",
+        "fileName": "error.end.event.md",
+        "filePath": "assets/bpmn-docs/error.end.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "escalation.end.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Escalation End",
+    "slug": "bpmn-escalation-end-event",
+    "iconId": "builtin-bpmn-escalation-end-event",
+    "iconPath": "assets/bpmn-icons/escalation.end.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Escalation End Event Documentation",
+        "fileName": "escalation.end.event.md",
+        "filePath": "assets/bpmn-docs/escalation.end.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "escalation.intermediate.throw.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Escalation Throw",
+    "slug": "bpmn-escalation-intermediate-throw-event",
+    "iconId": "builtin-bpmn-escalation-intermediate-throw-event",
+    "iconPath": "assets/bpmn-icons/escalation.intermediate.throw.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Escalation Throw Event Documentation",
+        "fileName": "escalation.intermediate.throw.event.md",
+        "filePath": "assets/bpmn-docs/escalation.intermediate.throw.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "event.based.gateway",
+    "matchCategory": "BPMN Gateways",
+    "displayName": "Event-Based Gateway",
+    "slug": "bpmn-event-based-gateway",
+    "iconId": "builtin-bpmn-event-based-gateway",
+    "iconPath": "assets/bpmn-icons/event.based.gateway.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Event-Based Gateway Documentation",
+        "fileName": "event.based.gateway.md",
+        "filePath": "assets/bpmn-docs/event.based.gateway.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "inclusive.gateway",
+    "matchCategory": "BPMN Gateways",
+    "displayName": "Inclusive Gateway",
+    "slug": "bpmn-inclusive-gateway",
+    "iconId": "builtin-bpmn-inclusive-gateway",
+    "iconPath": "assets/bpmn-icons/inclusive.gateway.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Inclusive Gateway Documentation",
+        "fileName": "inclusive.gateway.md",
+        "filePath": "assets/bpmn-docs/inclusive.gateway.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "link.intermediate.catch.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Link Catch",
+    "slug": "bpmn-link-intermediate-catch-event",
+    "iconId": "builtin-bpmn-link-intermediate-catch-event",
+    "iconPath": "assets/bpmn-icons/link.intermediate.catch.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Link Catch Event Documentation",
+        "fileName": "link.intermediate.catch.event.md",
+        "filePath": "assets/bpmn-docs/link.intermediate.catch.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "link.intermediate.throw.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Link Throw",
+    "slug": "bpmn-link-intermediate-throw-event",
+    "iconId": "builtin-bpmn-link-intermediate-throw-event",
+    "iconPath": "assets/bpmn-icons/link.intermediate.throw.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Link Throw Event Documentation",
+        "fileName": "link.intermediate.throw.event.md",
+        "filePath": "assets/bpmn-docs/link.intermediate.throw.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "message.end.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Message End",
+    "slug": "bpmn-message-end-event",
+    "iconId": "builtin-bpmn-message-end-event",
+    "iconPath": "assets/bpmn-icons/message.end.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Message End Event Documentation",
+        "fileName": "message.end.event.md",
+        "filePath": "assets/bpmn-docs/message.end.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "message.intermediate.catch.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Message Catch",
+    "slug": "bpmn-message-intermediate-catch-event",
+    "iconId": "builtin-bpmn-message-intermediate-catch-event",
+    "iconPath": "assets/bpmn-icons/message.intermediate.catch.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Message Catch Event Documentation",
+        "fileName": "message.intermediate.catch.event.md",
+        "filePath": "assets/bpmn-docs/message.intermediate.catch.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "message.intermediate.throw.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Message Throw",
+    "slug": "bpmn-message-intermediate-throw-event",
+    "iconId": "builtin-bpmn-message-intermediate-throw-event",
+    "iconPath": "assets/bpmn-icons/message.intermediate.throw.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Message Throw Event Documentation",
+        "fileName": "message.intermediate.throw.event.md",
+        "filePath": "assets/bpmn-docs/message.intermediate.throw.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "message.start.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Message Start",
+    "slug": "bpmn-message-start-event",
+    "iconId": "builtin-bpmn-message-start-event",
+    "iconPath": "assets/bpmn-icons/message.start.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Message Start Event Documentation",
+        "fileName": "message.start.event.md",
+        "filePath": "assets/bpmn-docs/message.start.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "none.intermediate.throw.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "None Throw",
+    "slug": "bpmn-none-intermediate-throw-event",
+    "iconId": "builtin-bpmn-none-intermediate-throw-event",
+    "iconPath": "assets/bpmn-icons/none.intermediate.throw.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "None Throw Event Documentation",
+        "fileName": "none.intermediate.throw.event.md",
+        "filePath": "assets/bpmn-docs/none.intermediate.throw.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "parallel.gateway",
+    "matchCategory": "BPMN Gateways",
+    "displayName": "Parallel Gateway",
+    "slug": "bpmn-parallel-gateway",
+    "iconId": "builtin-bpmn-parallel-gateway",
+    "iconPath": "assets/bpmn-icons/parallel.gateway.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Parallel Gateway Documentation",
+        "fileName": "parallel.gateway.md",
+        "filePath": "assets/bpmn-docs/parallel.gateway.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "signal.end.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Signal End",
+    "slug": "bpmn-signal-end-event",
+    "iconId": "builtin-bpmn-signal-end-event",
+    "iconPath": "assets/bpmn-icons/signal.end.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Signal End Event Documentation",
+        "fileName": "signal.end.event.md",
+        "filePath": "assets/bpmn-docs/signal.end.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "signal.intermediate.catch.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Signal Catch",
+    "slug": "bpmn-signal-intermediate-catch-event",
+    "iconId": "builtin-bpmn-signal-intermediate-catch-event",
+    "iconPath": "assets/bpmn-icons/signal.intermediate.catch.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Signal Catch Event Documentation",
+        "fileName": "signal.intermediate.catch.event.md",
+        "filePath": "assets/bpmn-docs/signal.intermediate.catch.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "signal.intermediate.throw.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Signal Throw",
+    "slug": "bpmn-signal-intermediate-throw-event",
+    "iconId": "builtin-bpmn-signal-intermediate-throw-event",
+    "iconPath": "assets/bpmn-icons/signal.intermediate.throw.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Signal Throw Event Documentation",
+        "fileName": "signal.intermediate.throw.event.md",
+        "filePath": "assets/bpmn-docs/signal.intermediate.throw.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "signal.start.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Signal Start",
+    "slug": "bpmn-signal-start-event",
+    "iconId": "builtin-bpmn-signal-start-event",
+    "iconPath": "assets/bpmn-icons/signal.start.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Signal Start Event Documentation",
+        "fileName": "signal.start.event.md",
+        "filePath": "assets/bpmn-docs/signal.start.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "terminate.end.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Terminate End",
+    "slug": "bpmn-terminate-end-event",
+    "iconId": "builtin-bpmn-terminate-end-event",
+    "iconPath": "assets/bpmn-icons/terminate.end.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Terminate End Event Documentation",
+        "fileName": "terminate.end.event.md",
+        "filePath": "assets/bpmn-docs/terminate.end.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
+    "matchValue": "timer.intermediate.catch.event",
+    "matchCategory": "BPMN Events",
+    "displayName": "Timer Catch",
+    "slug": "bpmn-timer-intermediate-catch-event",
+    "iconId": "builtin-bpmn-timer-intermediate-catch-event",
+    "iconPath": "assets/bpmn-icons/timer.intermediate.catch.event.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "Timer Catch Event Documentation",
+        "fileName": "timer.intermediate.catch.event.md",
+        "filePath": "assets/bpmn-docs/timer.intermediate.catch.event.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Clearbit",
+    "matchCategory": "CRM & Marketing",
+    "displayName": "Clearbit",
+    "slug": "clearbit",
+    "iconId": "builtin-clearbit",
+    "iconPath": "assets/icons/clearbit.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "Clearbit Documentation",
+        "fileName": "clearbit.md",
+        "filePath": "assets/native-docs/clearbit.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Code",
+    "matchCategory": "Utilities & Core",
+    "displayName": "Code",
+    "slug": "code",
+    "iconId": "builtin-code",
+    "iconPath": "assets/icons/code.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "Code Documentation",
+        "fileName": "code.md",
+        "filePath": "assets/native-docs/code.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Form",
+    "matchCategory": "Utilities & Core",
+    "displayName": "Form",
+    "slug": "form",
+    "iconId": "builtin-form",
+    "iconPath": "assets/icons/form.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "Form Documentation",
+        "fileName": "form.md",
+        "filePath": "assets/native-docs/form.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Git",
+    "matchCategory": "Utilities & Core",
+    "displayName": "Git",
+    "slug": "git",
+    "iconId": "builtin-git",
+    "iconPath": "assets/icons/git.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "Git Documentation",
+        "fileName": "git.md",
+        "filePath": "assets/native-docs/git.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "SSE",
+    "matchCategory": "Utilities & Core",
+    "displayName": "SSE",
+    "slug": "sse",
+    "iconId": "builtin-sse",
+    "iconPath": "assets/icons/sse.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "SSE Documentation",
+        "fileName": "sse.md",
+        "filePath": "assets/native-docs/sse.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "vLLM",
+    "matchCategory": "AI & Machine Learning",
+    "displayName": "vLLM",
+    "slug": "vllm",
+    "iconId": "builtin-vllm",
+    "iconPath": "assets/icons/vllm.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "vLLM Documentation",
+        "fileName": "vllm.md",
+        "filePath": "assets/native-docs/vllm.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Docling Document Converter",
+    "matchCategory": "tool",
+    "displayName": "Docling Document Converter",
+    "slug": "docling-document-converter",
+    "iconId": "builtin-docling-document-converter",
+    "iconPath": "assets/icons/docling-document-converter.png",
+    "documents": [
+      {
+        "docKey": "guide",
+        "title": "Docling Document Converter Documentation",
+        "fileName": "docling-document-converter.md",
+        "filePath": "assets/native-docs/docling-document-converter.md"
+      }
+    ]
+  }
+]

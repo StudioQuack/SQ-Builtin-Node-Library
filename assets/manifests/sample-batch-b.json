@@ -1,0 +1,53 @@
+[
+  {
+    "matchBy": "name",
+    "matchValue": "OpenAI Models",
+    "slug": "openai-models",
+    "iconId": "builtin-openai-models",
+    "iconPath": "assets/icons/openai-models.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "OpenAI Models Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/openai-models/README.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "Notion",
+    "slug": "notion",
+    "iconId": "builtin-notion",
+    "iconPath": "assets/icons/notion.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "Notion Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/notion/README.md"
+      },
+      {
+        "docKey": "spec",
+        "title": "Notion API Specification",
+        "fileName": "notion-spec.md",
+        "filePath": "docs/specs/productivity-collaboration/notion.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "name",
+    "matchValue": "AI Agent",
+    "slug": "ai-agent",
+    "iconId": "builtin-ai-agent",
+    "iconPath": "assets/icons/ai-agent.png",
+    "documents": [
+      {
+        "docKey": "readme",
+        "title": "AI Agent Documentation",
+        "fileName": "README.md",
+        "filePath": "nodes/ai-agent/README.md"
+      }
+    ]
+  }
+]
