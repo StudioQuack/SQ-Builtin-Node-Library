@@ -11,7 +11,11 @@ replay_pid*
 # IDE
 .idea/
 .vscode/
-.cursor/
+# public-repo-identity.mdc is tracked so published history stays attributed to studio-quack.
+.cursor/*
+!.cursor/rules/
+.cursor/rules/*
+!.cursor/rules/public-repo-identity.mdc
 *.iml
 *.ipr
 *.iws
