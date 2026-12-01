@@ -69,7 +69,8 @@ public final class FtpNode implements NodeHandler {
                 DataSupport.invalidInput("protocol must be sftp, ftp, or ftps");
             }
 
-            String host = ProtocolSupport.requireHost(in, cfg);
+            String knownHostsForHost = DataSupport.cfgStr(cfg, "known_hosts", null);
+            String host = ProtocolSupport.requireHost(in, cfg, knownHostsForHost);
             String user = ProtocolSupport.requireUser(cfg);
             int defaultPort = "sftp".equals(protocol) ? 22 : 21;
             int port = ProtocolSupport.portOf(cfg, defaultPort);

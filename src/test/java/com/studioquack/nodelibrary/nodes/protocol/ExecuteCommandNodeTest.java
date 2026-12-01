@@ -172,6 +172,22 @@ class ExecuteCommandNodeTest {
     }
 
     @Test
+    void resolveExecutableRejectsPathAndInterpreters() {
+        StudioQuackError path = assertThrows(StudioQuackError.class,
+                () -> ExecuteCommandNode.resolveExecutable("/bin/echo", Set.of("echo")));
+        assertEquals("INVALID_INPUT", path.errorCode());
+        assertTrue(path.getMessage().contains("path"), path.getMessage());
+        StudioQuackError win = assertThrows(StudioQuackError.class,
+                () -> ExecuteCommandNode.resolveExecutable("..\\echo", Set.of("echo")));
+        assertEquals("INVALID_INPUT", win.errorCode());
+        for (String denied : List.of("bash", "python3", "node", "curl", "nc", "wget")) {
+            StudioQuackError e = assertThrows(StudioQuackError.class,
+                    () -> ExecuteCommandNode.resolveExecutable(denied, Set.of(denied, "echo")));
+            assertEquals("INVALID_INPUT", e.errorCode(), denied);
+        }
+    }
+
+    @Test
     void resolveExecutableFindsEchoOnPath() {
         Path echo = ExecuteCommandNode.resolveExecutable("echo", Set.of("echo"));
         assertTrue(echo.isAbsolute());

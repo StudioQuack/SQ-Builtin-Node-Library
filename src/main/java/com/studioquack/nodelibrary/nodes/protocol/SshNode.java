@@ -59,12 +59,12 @@ public final class SshNode implements NodeHandler {
                 DataSupport.invalidInput("unknown operation: " + op + " (accepted: exec, download, upload)");
             }
 
-            String host = ProtocolSupport.requireHost(in, cfg);
+            String knownHosts = DataSupport.cfgStr(cfg, "known_hosts", null);
+            String host = ProtocolSupport.requireHost(in, cfg, knownHosts);
             String user = ProtocolSupport.requireUser(cfg);
             int port = ProtocolSupport.portOf(cfg, 22);
             int timeout = ProtocolSupport.clampTimeout(DataSupport.cfgInt(cfg, "timeout_seconds",
                     ProtocolSupport.DEFAULT_TIMEOUT_SECONDS));
-            String knownHosts = DataSupport.cfgStr(cfg, "known_hosts", null);
             String authType = DataSupport.cfgStr(cfg, "auth_type", "key");
             String command = "exec".equals(op) ? ProtocolSupport.requireRemoteCommand(in) : null;
             String remotePath = "exec".equals(op) ? null : ProtocolSupport.requireRemotePath(in, "remote_path");

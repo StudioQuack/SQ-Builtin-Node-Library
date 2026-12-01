@@ -52,6 +52,11 @@ public final class ExecuteCommandNode implements NodeHandler {
 
     static final String SAFE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin";
 
+    /** Interpreters and network clients are never resolved, even if allowlisted. */
+    private static final Set<String> DENIED_BASENAMES = Set.of(
+            "sh", "bash", "dash", "zsh", "python", "python3", "node", "tsx", "java",
+            "curl", "wget", "perl", "ruby", "nc", "ncat", "socat");
+
     private final String templateId;
     private final Path workspace;
 
@@ -188,8 +193,9 @@ public final class ExecuteCommandNode implements NodeHandler {
     }
 
     /**
-     * Resolve {@code token} to an absolute regular file whose basename is on the
-     * allowlist. Path-bearing tokens are accepted only when that basename matches.
+     * Resolve {@code token} to an absolute regular file on {@link #SAFE_PATH}
+     * whose basename is on the allowlist. Tokens that contain a path separator
+     * are refused, as are interpreter and network-client basenames.
      */
     static Path resolveExecutable(String token, Set<String> allowlist) {
         if (token == null || token.isBlank()) {
@@ -198,22 +204,16 @@ public final class ExecuteCommandNode implements NodeHandler {
         if (token.indexOf('\0') >= 0) {
             DataSupport.invalidInput("argv must not contain NUL");
         }
-        String base = basename(token);
-        if (base.isEmpty() || !allowlist.contains(base)) {
-            DataSupport.invalidInput("executable is not on the allowlist: "
-                    + (base.isEmpty() ? "<missing>" : base));
+        if (token.indexOf('/') >= 0 || token.indexOf('\\') >= 0) {
+            DataSupport.invalidInput("executable path is not allowed");
         }
-        Path raw = Path.of(token);
-        if (raw.isAbsolute() || token.indexOf('/') >= 0 || token.indexOf('\\') >= 0) {
-            Path abs = raw.toAbsolutePath().normalize();
-            String absBase = abs.getFileName() == null ? "" : abs.getFileName().toString();
-            if (!allowlist.contains(absBase)) {
-                DataSupport.invalidInput("executable is not on the allowlist: " + absBase);
-            }
-            if (!Files.isRegularFile(abs)) {
-                DataSupport.fail("executable not found");
-            }
-            return abs;
+        String base = basename(token);
+        if (base.isEmpty() || DENIED_BASENAMES.contains(base.toLowerCase(Locale.ROOT))
+                || base.toLowerCase(Locale.ROOT).startsWith("python")) {
+            DataSupport.invalidInput("executable is not allowed: " + (base.isEmpty() ? "<missing>" : base));
+        }
+        if (!allowlist.contains(base)) {
+            DataSupport.invalidInput("executable is not on the allowlist: " + base);
         }
         for (String dir : SAFE_PATH.split(":")) {
             Path cand = Path.of(dir).resolve(base).normalize();

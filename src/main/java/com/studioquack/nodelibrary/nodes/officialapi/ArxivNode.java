@@ -243,7 +243,7 @@ public final class ArxivNode implements NodeHandler {
         try {
             dbf.setFeature(name, value);
         } catch (ParserConfigurationException ignored) {
-            // optional hardening; parse still proceeds
+            // optional parser feature; parse still proceeds
         }
     }
 

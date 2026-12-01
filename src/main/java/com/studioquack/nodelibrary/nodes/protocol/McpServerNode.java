@@ -73,7 +73,17 @@ public final class McpServerNode implements NodeHandler {
             Map<String, Object> cfg = DataSupport.readConfig(request);
             Map<String, Object> in = DataSupport.readInput(request, helper);
             token = DataSupport.cfgStr(cfg, "auth_token", null);
-            return execute(cfg, in, token);
+            com.studioquack.nodelibrary.core.OutboundUrlGuard.Policy policy =
+                    com.studioquack.nodelibrary.core.OutboundUrlGuard.fromConfig(cfg);
+            String cfgUrl = DataSupport.cfgStr(cfg, "server_url", null);
+            String inUrl = DataSupport.inStr(in, "server_url", null);
+            String used = inUrl != null ? inUrl : cfgUrl;
+            if (cfgUrl != null && !cfgUrl.isBlank() && sameServer(used, cfgUrl)) {
+                policy = policy.withLocal();
+            }
+            try (var scope = com.studioquack.nodelibrary.core.OutboundUrlGuard.open(policy)) {
+                return execute(cfg, in, token);
+            }
         } catch (StudioQuackError e) {
             throw redactError(e, token);
         } catch (Exception e) {
@@ -627,6 +637,20 @@ public final class McpServerNode implements NodeHandler {
         }
         String t = s.trim();
         return t.length() <= 500 ? t : t.substring(0, 500);
+    }
+
+    private static boolean sameServer(String used, String configured) {
+        try {
+            URI a = URI.create(used.trim());
+            URI b = URI.create(configured.trim());
+            if (a.getHost() == null || b.getHost() == null) {
+                return false;
+            }
+            return a.getHost().equalsIgnoreCase(b.getHost()) && a.getPort() == b.getPort()
+                    && String.valueOf(a.getScheme()).equalsIgnoreCase(String.valueOf(b.getScheme()));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static String firstNonBlank(String a, String b) {

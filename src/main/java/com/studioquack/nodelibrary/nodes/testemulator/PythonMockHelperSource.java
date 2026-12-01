@@ -190,7 +190,7 @@ class StudioQuackHelper:
     def getConnections(self):
         return self.getCurrentNode().get('connectionList', [])
 
-    # Camunda-style mock: prints SQ_MOCK / SQ_FAIL markers and does not call the helper channel.
+    # Print-marker mock: prints SQ_MOCK / SQ_FAIL markers and does not call the helper channel.
 
     def fail(self, errorCode, message=None, data=None):
         code = _require_error_code(errorCode)

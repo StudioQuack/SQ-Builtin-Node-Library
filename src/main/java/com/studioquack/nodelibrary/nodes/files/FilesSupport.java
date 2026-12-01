@@ -1,6 +1,8 @@
 package com.studioquack.nodelibrary.nodes.files;
 
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
+import com.studioquack.nodelibrary.core.SafeRedirects;
 import com.studioquack.nodelibrary.nodes.testemulator.EmulatorUtil;
 import studioquack.Json;
 import studioquack.StudioQuackHelper;
@@ -56,7 +58,7 @@ public final class FilesSupport {
     private static final int DEFAULT_TIMEOUT = 30;
     private static final HttpClient CLIENT = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(30))
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .version(HttpClient.Version.HTTP_1_1)
             .build();
 
@@ -111,39 +113,61 @@ public final class FilesSupport {
     public static HttpResult exchange(String method, String url, Map<String, String> extraHeaders,
                                       byte[] bodyBytes, String contentType, int timeoutSeconds) {
         int timeout = timeoutSeconds > 0 ? timeoutSeconds : DEFAULT_TIMEOUT;
+        OutboundUrlGuard.Policy policy = OutboundUrlGuard.current();
         try {
-            HttpRequest.Builder b = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(timeout))
-                    .header("User-Agent", USER_AGENT);
-            if (extraHeaders != null) {
-                for (Map.Entry<String, String> e : extraHeaders.entrySet()) {
+            String verb = method == null ? "GET" : method.toUpperCase(Locale.ROOT);
+            URI current = URI.create(url);
+            byte[] payload = bodyBytes;
+            Map<String, String> headers = extraHeaders == null ? new LinkedHashMap<>() : new LinkedHashMap<>(extraHeaders);
+            String type = contentType;
+            for (int hop = 0; ; hop++) {
+                OutboundUrlGuard.check(current, policy);
+                HttpRequest.Builder b = HttpRequest.newBuilder()
+                        .uri(current)
+                        .timeout(Duration.ofSeconds(timeout))
+                        .header("User-Agent", USER_AGENT);
+                for (Map.Entry<String, String> e : headers.entrySet()) {
                     if (e.getKey() == null || e.getValue() == null
                             || e.getKey().isBlank() || e.getValue().isBlank()) {
                         continue;
                     }
                     b.header(e.getKey(), e.getValue());
                 }
-            }
-            String m = method == null ? "GET" : method.toUpperCase(Locale.ROOT);
-            boolean hasBody = "POST".equals(m) || "PUT".equals(m) || "PATCH".equals(m);
-            if (hasBody) {
-                byte[] payload = bodyBytes == null ? new byte[0] : bodyBytes;
-                if (contentType != null && !contentType.isBlank()
-                        && (extraHeaders == null || extraHeaders.get("Content-Type") == null)) {
-                    b.header("Content-Type", contentType);
+                boolean hasBody = "POST".equals(verb) || "PUT".equals(verb) || "PATCH".equals(verb);
+                if (hasBody) {
+                    byte[] bytes = payload == null ? new byte[0] : payload;
+                    if (type != null && !type.isBlank() && headerIgnoreCase(headers, "Content-Type") == null) {
+                        b.header("Content-Type", type);
+                    }
+                    b.method(verb, HttpRequest.BodyPublishers.ofByteArray(bytes));
+                } else if ("DELETE".equals(verb)) {
+                    b.method("DELETE", HttpRequest.BodyPublishers.noBody());
+                } else {
+                    b.GET();
                 }
-                b.method(m, HttpRequest.BodyPublishers.ofByteArray(payload));
-            } else if ("DELETE".equals(m)) {
-                b.method("DELETE", HttpRequest.BodyPublishers.noBody());
-            } else {
-                b.GET();
+                HttpResponse<InputStream> resp = CLIENT.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+                if (SafeRedirects.isRedirect(resp.statusCode())) {
+                    if (hop >= SafeRedirects.MAX_HOPS) {
+                        closeQuietly(resp.body());
+                        return new HttpResult(-1, new byte[0], Map.of(), "invalid URL");
+                    }
+                    String location = resp.headers().firstValue("location").orElse(null);
+                    closeQuietly(resp.body());
+                    SafeRedirects.Hop next = SafeRedirects.next(current, resp.statusCode(), location, verb, headers, policy);
+                    current = next.uri();
+                    verb = next.method();
+                    headers = next.headers();
+                    if (next.dropBody()) {
+                        payload = new byte[0];
+                        type = null;
+                    }
+                    continue;
+                }
+                byte[] body = readCapped(resp.body(), MAX_FILE_BYTES + 1);
+                Map<String, List<String>> hdrs = new LinkedHashMap<>();
+                resp.headers().map().forEach((k, v) -> hdrs.put(k.toLowerCase(Locale.ROOT), v));
+                return new HttpResult(resp.statusCode(), body, hdrs, null);
             }
-            HttpResponse<InputStream> resp = CLIENT.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
-            byte[] body = readCapped(resp.body(), MAX_FILE_BYTES + 1);
-            Map<String, List<String>> hdrs = new LinkedHashMap<>();
-            resp.headers().map().forEach((k, v) -> hdrs.put(k.toLowerCase(Locale.ROOT), v));
-            return new HttpResult(resp.statusCode(), body, hdrs, null);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new HttpResult(-1, new byte[0], Map.of(), "request interrupted");
@@ -154,6 +178,29 @@ public final class FilesSupport {
         } catch (Exception e) {
             return new HttpResult(-1, new byte[0], Map.of(),
                     "HTTP transport failed" + DataSupport.transportFailureDetail(e));
+        }
+    }
+
+    private static String headerIgnoreCase(Map<String, String> headers, String name) {
+        if (headers == null || name == null) {
+            return null;
+        }
+        for (Map.Entry<String, String> e : headers.entrySet()) {
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(name)) {
+                return e.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static void closeQuietly(InputStream in) {
+        if (in == null) {
+            return;
+        }
+        try {
+            in.close();
+        } catch (Exception ignored) {
+            // the next hop does not need this body
         }
     }
 

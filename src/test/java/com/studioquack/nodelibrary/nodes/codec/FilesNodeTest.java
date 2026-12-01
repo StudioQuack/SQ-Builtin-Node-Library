@@ -151,9 +151,18 @@ class FilesNodeTest {
     }
 
     @Test
-    void textInputInfersWriteWhenConfigIsRead() {
-        Map<String, Object> write = CodecTestSupport.run(node(), CodecTestSupport.request(
+    void configuredReadIgnoresText() {
+        Map<String, Object> read = CodecTestSupport.run(node(), CodecTestSupport.request(
                 CodecTestSupport.cfg("operation", "read"),
+                CodecTestSupport.input("path", "hello.txt", "text", "Hello, world!")));
+        assertTrue(CodecTestSupport.error(read) != null);
+        assertTrue(!Files.exists(sandbox.resolve("hello.txt")));
+    }
+
+    @Test
+    void textInfersWriteWhenOperationUnset() {
+        Map<String, Object> write = CodecTestSupport.run(node(), CodecTestSupport.request(
+                CodecTestSupport.cfg(),
                 CodecTestSupport.input("path", "hello.txt", "text", "Hello, world!")));
         assertTrue(CodecTestSupport.isOk(write), () -> CodecTestSupport.error(write));
         assertEquals("hello.txt", CodecTestSupport.data(write).get("path"));
@@ -162,7 +171,7 @@ class FilesNodeTest {
     @Test
     void writeEmptyTextCreatesFile() {
         Map<String, Object> write = CodecTestSupport.run(node(), CodecTestSupport.request(
-                CodecTestSupport.cfg("operation", "read"),
+                CodecTestSupport.cfg("operation", "write"),
                 CodecTestSupport.input("path", "empty.txt", "text", "")));
         assertTrue(CodecTestSupport.isOk(write), () -> CodecTestSupport.error(write));
         assertEquals(0, CodecTestSupport.data(write).get("size"));
@@ -199,6 +208,46 @@ class FilesNodeTest {
                 CodecTestSupport.cfg("operation", "read"),
                 CodecTestSupport.input("path", "nope.txt")));
         assertNotNull(CodecTestSupport.error(read));
+    }
+
+    @Test
+    void symlinkIsNotFollowed() throws Exception {
+        Path real = sandbox.resolve("real.txt");
+        Files.writeString(real, "secret");
+        Files.createSymbolicLink(sandbox.resolve("link.txt"), real);
+        Map<String, Object> read = CodecTestSupport.run(node(), CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "read"),
+                CodecTestSupport.input("path", "link.txt")));
+        assertNotNull(CodecTestSupport.error(read));
+        assertTrue(CodecTestSupport.error(read).contains("symbolic link"));
+    }
+
+    @Test
+    void defaultRootIsScopedByWorkflowId() throws Exception {
+        FilesNode scoped = new FilesNode(FilesNode.DEFAULT_ID, sandbox, true);
+        Map<String, Object> a = CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "write"),
+                CodecTestSupport.input("path", "note.txt", "text", "alpha"));
+        executionContext(a).put("workflowId", "workflow-a");
+        Map<String, Object> b = CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "write"),
+                CodecTestSupport.input("path", "note.txt", "text", "beta"));
+        executionContext(b).put("workflowId", "workflow-b");
+        assertTrue(CodecTestSupport.isOk(CodecTestSupport.run(scoped, a)));
+        assertTrue(CodecTestSupport.isOk(CodecTestSupport.run(scoped, b)));
+        assertTrue(!Files.exists(sandbox.resolve("note.txt")));
+        Map<String, Object> readA = CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "read"),
+                CodecTestSupport.input("path", "note.txt"));
+        executionContext(readA).put("workflowId", "workflow-a");
+        Map<String, Object> got = CodecTestSupport.run(scoped, readA);
+        assertTrue(CodecTestSupport.isOk(got), () -> CodecTestSupport.error(got));
+        assertArrayEqualsBytes("alpha", CodecTestSupport.outputFileBytes(got));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> executionContext(Map<String, Object> request) {
+        return (Map<String, Object>) request.get("executionContext");
     }
 
     private static void assertArrayEqualsBytes(String expected, byte[] actual) {

@@ -203,7 +203,7 @@ public final class StudioQuackHelper extends ExecutionContextStore {
         }
     }
 
-    // ---- Universal Webhook Ingress & Correlation SDK (TASK-06) ----
+    // ---- Universal Webhook Ingress & Correlation SDK ----
 
     /** True when invoked by an inbound webhook on the node's {@code webhook_key}. */
     public boolean isWebhookInvocation() {
@@ -748,6 +748,11 @@ public final class StudioQuackHelper extends ExecutionContextStore {
      */
     public HelperTransport.ConnectTunnel connect(String containerName, int port) {
         return transport.connect(containerName, port);
+    }
+
+    /** Close tunnels opened for this invocation. Idempotent. */
+    public void close() {
+        transport.close();
     }
 
     /**

@@ -51,8 +51,8 @@ public final class HelperTransport {
         return timeoutSec > 0 ? timeoutSec + "s" : "none";
     }
 
-    /** Reuse one local listener per {@code container:port} like the Python helper. */
-    private static final ConcurrentHashMap<String, ConnectTunnel> TUNNELS = new ConcurrentHashMap<>();
+    /** Reuse one local listener per {@code container:port} for this invocation. */
+    private final ConcurrentHashMap<String, ConnectTunnel> tunnels = new ConcurrentHashMap<>();
 
     /** Per-request override from the stateful body field {@code helperToken}. */
     private String helperTokenOverride;
@@ -85,12 +85,10 @@ public final class HelperTransport {
             return null;
         }
         String json = body instanceof String s ? s : Json.write(body);
-        // Container-log trace: a node parked on the helper channel (broker accepted the UDS
-        // connection but frames never reached the daemon — 2026-08-28 ai-agent 300s
-        // SANDBOX_DEADLINE) is otherwise invisible: podman logs showed the invoke arrive and
-        // nothing after. One line per call brackets exactly where the node stopped. The
-        // connect-tunnel recv/send poll loop is exempt (it would emit a line per chunk);
-        // its failures still trace. Never log the bearer or the body.
+        // One line per call so a node parked on the helper channel is visible between
+        // the invoke start and the next line. The connect-tunnel recv/send poll loop
+        // is exempt (it would emit a line per chunk); its failures still trace.
+        // Never log the bearer or the body.
         boolean quiet = path != null && path.startsWith("/v1/helper/connect/");
         long t0 = System.nanoTime();
         if (!quiet) {
@@ -270,7 +268,7 @@ public final class HelperTransport {
             return null;
         }
         String key = containerName + ":" + port;
-        ConnectTunnel existing = TUNNELS.get(key);
+        ConnectTunnel existing = tunnels.get(key);
         if (existing != null && !existing.closed) {
             return existing;
         }
@@ -278,8 +276,18 @@ public final class HelperTransport {
         if (tunnel == null) {
             return null;
         }
-        TUNNELS.put(key, tunnel);
+        tunnels.put(key, tunnel);
         return tunnel;
+    }
+
+    /** Close every tunnel opened by this transport. Idempotent. */
+    public void close() {
+        for (ConnectTunnel tunnel : tunnels.values()) {
+            if (tunnel != null) {
+                tunnel.close();
+            }
+        }
+        tunnels.clear();
     }
 
     /**

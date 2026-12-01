@@ -66,8 +66,47 @@ jobs:
         run: |
           set -euo pipefail
           # Pattern is stored base64-encoded so the names never appear verbatim in the repo.
-          p="$(printf '%s' 'bjhufHphcGllcnxpbnRlZ3JvbWF0fG1ha2VcLmNvbXxhY3RpdmVwaWVjZXN8cGlwZWRyZWFt' | base64 -d)"
+          p="$(printf '%s' 'bjhufHphcGllcnxpbnRlZ3JvbWF0fG1ha2VcLmNvbXxhY3RpdmVwaWVjZXN8cGlwZWRyZWFtfGNhbXVuZGF8dGVtcG9yYWx8YWlyZmxvd3xwcmVmZWN0fHdvcmthdG98dHJheVwuaW98Ym9vbWl8bXVsZXNvZnR8cG93ZXIgYXV0b21hdGU=' | base64 -d)"
           if git grep -n -i -E "$p"; then
             echo "::error::competitor product names must not appear in shipped files"
+            exit 1
+          fi
+
+  public-identity:
+    name: Commit identity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Reject cursoragent author, committer, or trailer
+        run: |
+          set -euo pipefail
+          git fetch origin main --depth=1 || true
+          if ! git rev-parse --verify origin/main >/dev/null 2>&1; then
+            echo "origin/main is not available; nothing to compare"
+            exit 0
+          fi
+          fail=0
+          for sha in $(git rev-list origin/main..HEAD); do
+            meta="$(git log -1 --format='%an%n%ae%n%cn%n%ce%n%B' "$sha")"
+            if printf '%s\n' "$meta" | grep -q 'cursoragent'; then
+              echo "::error::commit $sha records cursoragent in the author, committer, or message"
+              fail=1
+            fi
+          done
+          exit $fail
+
+  public-identifiers:
+    name: No internal identifiers in source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Scan src and helper-src
+        run: |
+          set -euo pipefail
+          p='SH-[0-9]+|TASK-[0-9]+|deep-audit|old-audit|sq-backend|dockquack|headscale'
+          if git grep -n -E -e "$p" -- src helper-src; then
+            echo "::error::source contains a disallowed identifier"
             exit 1
           fi

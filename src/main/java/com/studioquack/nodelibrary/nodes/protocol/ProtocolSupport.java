@@ -112,7 +112,26 @@ final class ProtocolSupport {
     }
 
     static String requireHost(Map<String, Object> in, Map<String, Object> cfg) {
-        String host = firstNonBlank(DataSupport.inStr(in, "host", null), DataSupport.cfgStr(cfg, "host", null));
+        return requireHost(in, cfg, null);
+    }
+
+    /**
+     * A bare fingerprint (no hostname prefix) is bound to {@code cfg.host}.
+     * A different {@code in.host} is refused. Full known_hosts content keeps
+     * the input host when it is set.
+     */
+    static String requireHost(Map<String, Object> in, Map<String, Object> cfg, String knownHosts) {
+        String cfgHost = DataSupport.cfgStr(cfg, "host", null);
+        String inHost = DataSupport.inStr(in, "host", null);
+        boolean bare = knownHosts != null && !knownHosts.isBlank() && !StrictHostKeys.looksLikeKnownHosts(knownHosts);
+        if (bare && cfgHost != null && !cfgHost.isBlank()
+                && inHost != null && !inHost.isBlank()
+                && !cfgHost.trim().equalsIgnoreCase(inHost.trim())) {
+            DataSupport.invalidInput("host is fixed by configuration");
+        }
+        String host = bare && cfgHost != null && !cfgHost.isBlank()
+                ? cfgHost
+                : firstNonBlank(inHost, cfgHost);
         if (host == null || host.isBlank()) {
             DataSupport.invalidInput("host is required");
         }

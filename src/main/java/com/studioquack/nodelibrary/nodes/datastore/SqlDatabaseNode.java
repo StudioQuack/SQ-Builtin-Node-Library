@@ -120,7 +120,10 @@ public final class SqlDatabaseNode implements NodeHandler {
         String password = DataSupport.cfgStr(cfg, "password", null);
         SqliteFile sqlite = null;
         try {
-            String op = DataSupport.inStr(in, "operation", "query").toLowerCase(Locale.ROOT);
+            String configured = DataSupport.cfgStr(cfg, "operation", "");
+            String op = (configured != null && !configured.isBlank()
+                    ? configured
+                    : DataSupport.inStr(in, "operation", "query")).toLowerCase(Locale.ROOT);
             if (!OPS.contains(op)) {
                 return DataSupport.invalidInput("unsupported operation: use query, execute or insert");
             }

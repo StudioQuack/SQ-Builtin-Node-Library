@@ -205,6 +205,9 @@ final class InvokeStreamSupport {
             emitter.complete(Map.of());
         } finally {
             CancellationRegistry.unregister(session == null ? "" : session.requestId());
+            if (helper != null) {
+                helper.close();
+            }
         }
     }
 

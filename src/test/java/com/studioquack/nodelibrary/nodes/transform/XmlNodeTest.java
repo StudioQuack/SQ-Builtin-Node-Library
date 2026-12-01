@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** XML node: json_to_xml / xml_to_json, XXE hardening. */
+/** XML node: json_to_xml / xml_to_json. */
 class XmlNodeTest {
 
     private final XmlNode node = new XmlNode();

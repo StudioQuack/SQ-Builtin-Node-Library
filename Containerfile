@@ -595,4 +595,17 @@ LABEL studioquack.sqs.nodes="1password,abbyy,abstract-api,abuseipdb,action-netwo
 LABEL studioquack.sqs.dispatch="1"
 
 # No EXPOSE: the daemon reaches the listener via exec → localhost.
+# The library image listens on loopback. Third-party images can override the bind.
+ENV SQ_DISPATCH_BIND=127.0.0.1
+
+# The runtime user can write scratch directories and cannot replace the application
+# or the language tools.
+RUN groupadd --gid 10001 sqnode \
+    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sqnode \
+    && mkdir -p /sandbox /data \
+    && chmod 1777 /sandbox /tmp /data \
+    && chown root:root /app/app.jar /app/sq-helper.jar \
+    && chmod 0644 /app/app.jar /app/sq-helper.jar
+
+USER 10001:10001
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

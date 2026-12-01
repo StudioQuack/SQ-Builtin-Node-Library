@@ -205,6 +205,15 @@ class SqlDatabaseNodeTest {
     }
 
     @Test
+    void configuredOperationWinsOverInput() {
+        SqlDatabaseNode node = new SqlDatabaseNode(Dialect.POSTGRESQL);
+        StudioQuackError locked = assertThrows(StudioQuackError.class,
+                () -> node.handle(request(cfg("operation", "query"), Map.of("operation", "nope")), null));
+        assertEquals("INVALID_INPUT", locked.errorCode());
+        assertTrue(locked.getMessage().contains("query is required"), locked.getMessage());
+    }
+
+    @Test
     void invalidRequestsFailBeforeConnecting() {
         SqlDatabaseNode node = new SqlDatabaseNode(Dialect.POSTGRESQL);
         Map<String, Object> config = cfg("host", "127.0.0.1", "port", "1", "password", "s3cret-pw");

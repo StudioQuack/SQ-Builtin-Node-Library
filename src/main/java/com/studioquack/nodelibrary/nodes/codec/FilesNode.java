@@ -6,9 +6,12 @@ import com.studioquack.nodelibrary.nodes.files.FilesSupport;
 import studioquack.StudioQuackHelper;
 
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.nio.file.PathMatcher;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -36,19 +39,112 @@ public final class FilesNode implements NodeHandler {
 
     private final String templateId;
     private final Path root;
+    private final boolean scopeDefaultRoot;
+    private static final ThreadLocal<Path> ACTIVE_ROOT = new ThreadLocal<>();
 
     public FilesNode() {
         this(DEFAULT_ID);
     }
 
     public FilesNode(String templateId) {
-        this(templateId, defaultRoot());
+        this(templateId, defaultRoot(), builtInRoot());
     }
 
-    /** Test seam: explicit sandbox root. */
+    /** Test seam: explicit sandbox root. Not scoped by workflow id. */
     public FilesNode(String templateId, Path root) {
+        this(templateId, root, false);
+    }
+
+    FilesNode(String templateId, Path root, boolean scopeDefaultRoot) {
         this.templateId = (templateId == null || templateId.isBlank()) ? DEFAULT_ID : templateId;
         this.root = root.toAbsolutePath().normalize();
+        this.scopeDefaultRoot = scopeDefaultRoot;
+    }
+
+    private static boolean builtInRoot() {
+        String env = System.getenv("SQ_FILES_ROOT");
+        return env == null || env.isBlank();
+    }
+
+    private Path root() {
+        Path active = ACTIVE_ROOT.get();
+        return active == null ? root : active;
+    }
+
+    private Path activeRoot(Map<String, Object> request, StudioQuackHelper helper) {
+        if (!scopeDefaultRoot) {
+            return root;
+        }
+        String wf = workflowId(request, helper);
+        if (wf.isBlank()) {
+            return root;
+        }
+        return root.resolve(digest(wf));
+    }
+
+    static String workflowId(Map<String, Object> request, StudioQuackHelper helper) {
+        if (helper != null) {
+            try {
+                String id = helper.getWorkflowId();
+                if (id != null && !id.isBlank()) {
+                    return id.trim();
+                }
+            } catch (RuntimeException ignored) {
+                // fall through to the request map
+            }
+        }
+        if (request == null) {
+            return "";
+        }
+        Object ctx = request.get("executionContext");
+        if (ctx instanceof Map<?, ?> m) {
+            Object id = m.get("workflowId");
+            if (id != null && !String.valueOf(id).isBlank()) {
+                return String.valueOf(id).trim();
+            }
+        }
+        return "";
+    }
+
+    private static String digest(String value) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                hex.append(Character.forDigit((b >> 4) & 0xf, 16));
+                hex.append(Character.forDigit(b & 0xf, 16));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            return "unscoped";
+        }
+    }
+
+    private static String linkRefusal(Path base, Path target) {
+        if (base == null || target == null) {
+            return null;
+        }
+        try {
+            if (Files.isSymbolicLink(base)) {
+                return "refusing to follow a symbolic link";
+            }
+            if (!target.startsWith(base)) {
+                return null;
+            }
+            Path cur = base;
+            for (Path part : base.relativize(target)) {
+                if (part.toString().isEmpty() || ".".equals(part.toString())) {
+                    continue;
+                }
+                cur = cur.resolve(part);
+                if (Files.isSymbolicLink(cur)) {
+                    return "refusing to follow a symbolic link";
+                }
+            }
+        } catch (Exception e) {
+            return "refusing to follow a symbolic link";
+        }
+        return null;
     }
 
     private static Path defaultRoot() {
@@ -68,8 +164,9 @@ public final class FilesNode implements NodeHandler {
         }
         Map<String, Object> cfg = DataSupport.readConfig(request);
         Map<String, Object> in = DataSupport.readInput(request, helper);
+        ACTIVE_ROOT.set(activeRoot(request, helper));
         try {
-            String op = effectiveOperation(CodecSupport.op(cfg, in), in);
+            String op = effectiveOperation(cfg, in);
             if (op == null || op.isBlank()) {
                 return CodecSupport.error("operation is required. Accepted: [read, write, list, delete, watch]");
             }
@@ -102,6 +199,8 @@ public final class FilesNode implements NodeHandler {
             throw e;
         } catch (Exception e) {
             return CodecSupport.error("Error: " + e.getClass().getSimpleName());
+        } finally {
+            ACTIVE_ROOT.remove();
         }
     }
 
@@ -113,8 +212,12 @@ public final class FilesNode implements NodeHandler {
             return CodecSupport.error(resolved.error);
         }
         Path target = resolved.path;
+        String link = linkRefusal(baseDir(cfg), target);
+        if (link != null) {
+            return CodecSupport.error(link);
+        }
         try {
-            if (!Files.isRegularFile(target)) {
+            if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
                 return CodecSupport.error("file not found: " + relative(target));
             }
             long size = Files.size(target);
@@ -144,6 +247,10 @@ public final class FilesNode implements NodeHandler {
         }
         Path target = resolved.path;
         Path base = baseDir(cfg);
+        String link = linkRefusal(base, target);
+        if (link != null) {
+            return CodecSupport.error(link);
+        }
         if (base != null && target.equals(base)) {
             return CodecSupport.error("path must name a file, not the base_dir itself");
         }
@@ -191,6 +298,10 @@ public final class FilesNode implements NodeHandler {
             return CodecSupport.error(resolved.error);
         }
         Path target = resolved.path;
+        String link = linkRefusal(baseDir(cfg), target);
+        if (link != null) {
+            return CodecSupport.error(link);
+        }
         String glob = DataSupport.cfgStr(cfg, "watch_glob", null);
         PathMatcher matcher = null;
         if (glob != null) {
@@ -212,8 +323,8 @@ public final class FilesNode implements NodeHandler {
                 Map<String, Object> row = new java.util.LinkedHashMap<>();
                 row.put("name", name);
                 row.put("path", relative(p));
-                row.put("directory", Files.isDirectory(p));
-                row.put("size", Files.isRegularFile(p) ? Files.size(p) : 0);
+                row.put("directory", Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS));
+                row.put("size", Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS) ? Files.size(p) : 0);
                 row.put("last_modified", Files.getLastModifiedTime(p).toMillis());
                 entries.add(row);
                 if (entries.size() >= MAX_LIST_ENTRIES) {
@@ -243,11 +354,15 @@ public final class FilesNode implements NodeHandler {
             return CodecSupport.error(resolved.error);
         }
         Path target = resolved.path;
-        if (target.equals(baseDir(cfg)) || target.equals(root)) {
+        if (target.equals(baseDir(cfg)) || target.equals(root())) {
             return CodecSupport.error("refusing to delete the base_dir / sandbox root itself");
         }
+        String link = linkRefusal(baseDir(cfg), target);
+        if (link != null) {
+            return CodecSupport.error(link);
+        }
         try {
-            if (!Files.exists(target)) {
+            if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 return CodecSupport.error("path not found: " + relative(target));
             }
             Files.delete(target); // non-empty directories fail here — by design
@@ -276,34 +391,30 @@ public final class FilesNode implements NodeHandler {
         if (b.isAbsolute()) {
             return null; // host paths rejected
         }
-        Path resolved = root.resolve(b).normalize();
-        if (!resolved.startsWith(root)) {
+        Path resolved = root().resolve(b).normalize();
+        if (!resolved.startsWith(root())) {
             return null;
         }
         return resolved;
     }
 
     /**
-     * Agent tools often send {@code text} without {@code operation}; treat that as
-     * {@code write} even when instance config defaults to {@code read}.
+     * An explicit configuration operation wins. {@code text} implies {@code write}
+     * only when configuration does not set an operation.
      */
-    static String effectiveOperation(String configured, Map<String, Object> in) {
+    static String effectiveOperation(Map<String, Object> cfg, Map<String, Object> in) {
+        String configured = DataSupport.cfgStr(cfg, "operation", null);
+        if (configured != null && !configured.isBlank()) {
+            return configured.trim().toLowerCase(Locale.ROOT);
+        }
         String fromInput = in == null ? null : DataSupport.inStr(in, "operation", null);
         if (fromInput != null && !fromInput.isBlank()) {
             return fromInput.trim().toLowerCase(Locale.ROOT);
         }
-        if (configured != null && !configured.isBlank()) {
-            String c = configured.trim().toLowerCase(Locale.ROOT);
-            if (!"read".equals(c)) {
-                return c;
-            }
-        }
-        if (in != null && in.containsKey("text")) {
+        if (in != null && in.containsKey("text") && in.get("text") != null) {
             return "write";
         }
-        return configured == null || configured.isBlank()
-                ? "read"
-                : configured.trim().toLowerCase(Locale.ROOT);
+        return "read";
     }
 
     private record ResolveResult(Path path, String error) {
@@ -378,7 +489,7 @@ public final class FilesNode implements NodeHandler {
 
     private String relative(Path p) {
         Path abs = p.toAbsolutePath().normalize();
-        String rel = abs.startsWith(root) ? root.relativize(abs).toString() : abs.toString();
+        String rel = abs.startsWith(root()) ? root().relativize(abs).toString() : abs.toString();
         return rel.replace('\\', '/');
     }
 

@@ -98,7 +98,8 @@ public final class WebBrowserNode implements NodeHandler {
     @Override
     public Map<String, Object> handle(Map<String, Object> request, StudioQuackHelper unusedHelper) {
         HelperClient helper = WebNodeSupport.helperClient(request);
-        try {
+        try (var scope = com.studioquack.nodelibrary.core.OutboundUrlGuard.open(
+                com.studioquack.nodelibrary.core.OutboundUrlGuard.fromConfig(WebNodeSupport.readConfig(request)))) {
             return port(run(request, helper));
         } catch (StudioQuackError e) {
             throw e;

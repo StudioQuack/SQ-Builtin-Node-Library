@@ -45,7 +45,7 @@ public final class DataSupport {
 
     private static final HttpClient CLIENT = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(30))
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
     private DataSupport() {
@@ -680,42 +680,9 @@ public final class DataSupport {
                                          Map<String, String> extraHeaders, byte[] body, int timeoutSeconds) {
         int timeout = timeoutSeconds > 0 ? timeoutSeconds : 25;
         HttpClient http = client == null ? CLIENT : client;
+        OutboundUrlGuard.Policy policy = OutboundUrlGuard.current();
         try {
-            HttpRequest.Builder b = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(timeout))
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", "application/json");
-            if (extraHeaders != null) {
-                for (Map.Entry<String, String> e : extraHeaders.entrySet()) {
-                    if (e.getKey() == null || e.getValue() == null
-                            || e.getKey().isBlank() || e.getValue().isBlank()) {
-                        continue;
-                    }
-                    // User-Agent / Accept already set; caller may override.
-                    b.header(e.getKey(), e.getValue());
-                }
-            }
-            String m = method == null ? "GET" : method.toUpperCase();
-            boolean hasEntity = body != null && body.length > 0
-                    && !"GET".equals(m) && !"HEAD".equals(m);
-            if ("GET".equals(m)) {
-                b.GET();
-            } else if ("HEAD".equals(m)) {
-                b.method("HEAD", HttpRequest.BodyPublishers.noBody());
-            } else if ("DELETE".equals(m) && !hasEntity) {
-                b.DELETE();
-            } else {
-                // POST/PUT/PATCH/DELETE-with-body plus WebDAV verbs.
-                byte[] payload = body == null ? new byte[0] : body;
-                String ct = extraHeaders != null && extraHeaders.get("Content-Type") != null
-                        ? extraHeaders.get("Content-Type") : "application/json";
-                if (extraHeaders == null || extraHeaders.get("Content-Type") == null) {
-                    b.header("Content-Type", ct);
-                }
-                b.method(m, HttpRequest.BodyPublishers.ofByteArray(payload));
-            }
-            HttpResponse<String> resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> resp = sendFollowing(http, method, url, extraHeaders, body, timeout, policy);
             String respBody = resp.body() == null ? "" : resp.body();
             if (respBody.length() > MAX_BODY_CHARS) {
                 respBody = respBody.substring(0, MAX_BODY_CHARS);
@@ -731,6 +698,83 @@ public final class DataSupport {
         } catch (Exception e) {
             return new HttpResp(-1, "", "HTTP transport failed" + transportFailureDetail(e));
         }
+    }
+
+    /**
+     * Send with redirects disabled on the client, then follow at most
+     * {@link SafeRedirects#MAX_HOPS} hops after re-checking each Location.
+     */
+    private static HttpResponse<String> sendFollowing(HttpClient http, String method, String url,
+                                                      Map<String, String> extraHeaders, byte[] body,
+                                                      int timeout, OutboundUrlGuard.Policy policy) throws Exception {
+        String verb = method == null ? "GET" : method.toUpperCase(Locale.ROOT);
+        URI current = URI.create(url);
+        byte[] payload = body;
+        Map<String, String> headers = extraHeaders == null ? new LinkedHashMap<>() : new LinkedHashMap<>(extraHeaders);
+        for (int hop = 0; ; hop++) {
+            OutboundUrlGuard.check(current, policy);
+            HttpRequest.Builder b = HttpRequest.newBuilder()
+                    .uri(current)
+                    .timeout(Duration.ofSeconds(timeout))
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "application/json");
+            applyHeaders(b, headers);
+            boolean hasEntity = payload != null && payload.length > 0
+                    && !"GET".equals(verb) && !"HEAD".equals(verb);
+            if ("GET".equals(verb)) {
+                b.GET();
+            } else if ("HEAD".equals(verb)) {
+                b.method("HEAD", HttpRequest.BodyPublishers.noBody());
+            } else if ("DELETE".equals(verb) && !hasEntity) {
+                b.DELETE();
+            } else {
+                byte[] bytes = payload == null ? new byte[0] : payload;
+                if (headerIgnoreCase(headers, "Content-Type") == null) {
+                    b.header("Content-Type", "application/json");
+                }
+                b.method(verb, HttpRequest.BodyPublishers.ofByteArray(bytes));
+            }
+            HttpResponse<String> resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (!SafeRedirects.isRedirect(resp.statusCode())) {
+                return resp;
+            }
+            if (hop >= SafeRedirects.MAX_HOPS) {
+                throw new IllegalArgumentException("outbound target is not allowed");
+            }
+            String location = resp.headers().firstValue("location").orElse(null);
+            SafeRedirects.Hop next = SafeRedirects.next(current, resp.statusCode(), location, verb, headers, policy);
+            current = next.uri();
+            verb = next.method();
+            headers = next.headers();
+            if (next.dropBody()) {
+                payload = new byte[0];
+            }
+        }
+    }
+
+    private static void applyHeaders(HttpRequest.Builder b, Map<String, String> headers) {
+        if (headers == null) {
+            return;
+        }
+        for (Map.Entry<String, String> e : headers.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null
+                    || e.getKey().isBlank() || e.getValue().isBlank()) {
+                continue;
+            }
+            b.header(e.getKey(), e.getValue());
+        }
+    }
+
+    private static String headerIgnoreCase(Map<String, String> headers, String name) {
+        if (headers == null || name == null) {
+            return null;
+        }
+        for (Map.Entry<String, String> e : headers.entrySet()) {
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(name)) {
+                return e.getValue();
+            }
+        }
+        return null;
     }
 
     /**
@@ -798,22 +842,36 @@ public final class DataSupport {
      */
     public static BytesResp fetchBytes(String url, int timeoutSeconds) {
         int timeout = timeoutSeconds > 0 ? timeoutSeconds : 25;
+        OutboundUrlGuard.Policy policy = OutboundUrlGuard.current();
         try {
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(timeout))
-                    .header("User-Agent", USER_AGENT)
-                    .GET()
-                    .build();
-            HttpResponse<byte[]> resp = CLIENT.send(req, HttpResponse.BodyHandlers.ofByteArray());
-            byte[] body = resp.body() == null ? new byte[0] : resp.body();
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                return new BytesResp(new byte[0], "HTTP " + resp.statusCode());
+            URI current = URI.create(url);
+            for (int hop = 0; ; hop++) {
+                OutboundUrlGuard.check(current, policy);
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(current)
+                        .timeout(Duration.ofSeconds(timeout))
+                        .header("User-Agent", USER_AGENT)
+                        .GET()
+                        .build();
+                HttpResponse<byte[]> resp = CLIENT.send(req, HttpResponse.BodyHandlers.ofByteArray());
+                if (SafeRedirects.isRedirect(resp.statusCode())) {
+                    if (hop >= SafeRedirects.MAX_HOPS) {
+                        return new BytesResp(new byte[0], "invalid URL");
+                    }
+                    String location = resp.headers().firstValue("location").orElse(null);
+                    SafeRedirects.Hop next = SafeRedirects.next(current, resp.statusCode(), location, "GET", Map.of(), policy);
+                    current = next.uri();
+                    continue;
+                }
+                byte[] body = resp.body() == null ? new byte[0] : resp.body();
+                if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                    return new BytesResp(new byte[0], "HTTP " + resp.statusCode());
+                }
+                if (body.length > MAX_FETCH_BYTES) {
+                    return new BytesResp(new byte[0], "file too large");
+                }
+                return new BytesResp(body, null);
             }
-            if (body.length > MAX_FETCH_BYTES) {
-                return new BytesResp(new byte[0], "file too large");
-            }
-            return new BytesResp(body, null);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new BytesResp(new byte[0], "request interrupted");

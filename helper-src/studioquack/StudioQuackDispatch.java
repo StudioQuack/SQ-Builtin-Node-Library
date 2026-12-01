@@ -9,6 +9,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
+import java.security.MessageDigest;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
@@ -49,8 +50,8 @@ import java.util.zip.ZipInputStream;
  * In-container multi-app dispatch for stateful BYO-runtime images.
  *
  * <h2>The single-listener trap</h2>
- * <p>One instance hosts exactly <b>one</b> listener: {@code 0.0.0.0:$SQ_APP_PORT$SQ_APP_PATH}
- * (defaults {@code 8080} / {@code /invoke}). Every node whose execution target is this
+ * <p>One instance hosts exactly <b>one</b> listener: {@code $SQ_DISPATCH_BIND:$SQ_APP_PORT$SQ_APP_PATH}
+ * (defaults {@code 0.0.0.0:8080} / {@code /invoke}). Every node whose execution target is this
  * instance POSTs to that same endpoint. The request body's {@code templateId} is the
  * dispatch key. This class is the Java helper for that contract: a <b>master</b> app
  * owns the process listener and routes other ids to <b>client</b> apps running as
@@ -126,6 +127,49 @@ public final class StudioQuackDispatch {
 
     /** One in-flight compile+spawn per templateId; waiters share the same lock object. */
     private static final ConcurrentHashMap<String, Object> COMPILE_LOCKS = new ConcurrentHashMap<>();
+
+    /**
+     * When non-null, replaces {@code SQ_INVOKE_TOKEN} for this process.
+     * {@code null} means read the environment.
+     */
+    static volatile String invokeTokenOverride;
+
+    static String dispatchBind() {
+        String env = System.getenv("SQ_DISPATCH_BIND");
+        if (env != null && !env.isBlank()) {
+            return env.trim();
+        }
+        return "0.0.0.0";
+    }
+
+    static String configuredInvokeToken() {
+        if (invokeTokenOverride != null) {
+            return invokeTokenOverride;
+        }
+        String env = System.getenv("SQ_INVOKE_TOKEN");
+        return env == null ? "" : env.trim();
+    }
+
+    static boolean rejectIfUnauthorized(HttpExchange ex) {
+        if (ex == null) {
+            return true;
+        }
+        String expected = configuredInvokeToken();
+        if (expected.isEmpty()) {
+            return false;
+        }
+        String got = ex.getRequestHeaders() == null ? "" : ex.getRequestHeaders().getFirst("X-SQ-Invoke-Token");
+        if (got == null) {
+            got = "";
+        }
+        boolean ok = MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                got.getBytes(StandardCharsets.UTF_8));
+        if (!ok) {
+            sendJson(ex, 401, Map.of("error", "unauthorized"));
+        }
+        return !ok;
+    }
 
     /** Liveness probe: 1s connect. Any HTTP status = alive. */
     private static final HttpClient PROBE_HTTP = HttpClient.newBuilder()
@@ -234,8 +278,12 @@ public final class StudioQuackDispatch {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.setExecutor(exec);
             server.createContext(appPath(), ex -> handleLocalExchange(ex, handler));
-            server.createContext(streamPath(), ex -> InvokeStreamSupport.handle(
-                    ex, tid -> InvokeStreamSupport.wrapUnary(handler)));
+            server.createContext(streamPath(), ex -> {
+                if (rejectIfUnauthorized(ex)) {
+                    return;
+                }
+                InvokeStreamSupport.handle(ex, tid -> InvokeStreamSupport.wrapUnary(handler));
+            });
             server.createContext(cancelPath(), StudioQuackDispatch::handleCancel);
             server.start();
         } catch (Exception e) {
@@ -430,8 +478,8 @@ public final class StudioQuackDispatch {
         }
 
         /**
-         * Bind {@code 0.0.0.0:$SQ_APP_PORT} (default 8080), context {@code $SQ_APP_PATH}
-         * (default {@code /invoke}), then block forever.
+         * Bind {@code $SQ_DISPATCH_BIND:$SQ_APP_PORT} (defaults {@code 0.0.0.0} and 8080),
+         * context {@code $SQ_APP_PATH} (default {@code /invoke}), then block forever.
          */
         public void serve() {
             if (this.selfHandler == null) {
@@ -439,8 +487,9 @@ public final class StudioQuackDispatch {
             }
             int port = envInt("SQ_APP_PORT", Integer.parseInt(DEFAULT_PORT));
             String path = appPath();
+            String bind = dispatchBind();
             try {
-                HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", port), 0);
+                HttpServer server = HttpServer.create(new InetSocketAddress(bind, port), 0);
                 server.createContext(path, this::handleExchange);
                 server.createContext(streamPath(), this::handleStreamExchange);
                 server.createContext(cancelPath(), StudioQuackDispatch::handleCancel);
@@ -451,9 +500,9 @@ public final class StudioQuackDispatch {
                 }));
                 server.start();
                 System.out.println("StudioQuackDispatch dispatcher " + selfTemplateId
-                        + " on 0.0.0.0:" + port + path + " and " + streamPath());
+                        + " on " + bind + ":" + port + path + " and " + streamPath());
             } catch (Exception e) {
-                System.err.println("StudioQuackDispatch: bind failed on 0.0.0.0:" + port + path
+                System.err.println("StudioQuackDispatch: bind failed on " + bind + ":" + port + path
                         + " (" + describe(e) + ")");
                 System.exit(1);
                 return;
@@ -483,6 +532,9 @@ public final class StudioQuackDispatch {
         }
 
         private void handleStreamExchange(HttpExchange ex) {
+            if (rejectIfUnauthorized(ex)) {
+                return;
+            }
             StreamHandlerLookup lookup = this.streamLookup;
             if (lookup == null) {
                 InvokeHandler self = this.selfHandler;
@@ -497,6 +549,9 @@ public final class StudioQuackDispatch {
         }
 
         private void handleExchange(HttpExchange ex) {
+            if (rejectIfUnauthorized(ex)) {
+                return;
+            }
             try {
                 dispatch(ex);
             } catch (Exception | OutOfMemoryError e) {
@@ -535,6 +590,9 @@ public final class StudioQuackDispatch {
     }
 
     private static void handleLocalExchange(HttpExchange ex, InvokeHandler handler) {
+        if (rejectIfUnauthorized(ex)) {
+            return;
+        }
         try {
             ParsedInvoke parsed = parseInvoke(ex);
             if (parsed == null) {
@@ -614,6 +672,9 @@ public final class StudioQuackDispatch {
             sendJson(ex, 200, Map.of());
         } finally {
             CancellationRegistry.unregister(Json.str(body.get("requestId")));
+            if (helper != null) {
+                helper.close();
+            }
         }
     }
 
@@ -623,6 +684,9 @@ public final class StudioQuackDispatch {
      */
     static void handleCancel(HttpExchange ex) {
         if (ex == null) {
+            return;
+        }
+        if (rejectIfUnauthorized(ex)) {
             return;
         }
         String method = ex.getRequestMethod();

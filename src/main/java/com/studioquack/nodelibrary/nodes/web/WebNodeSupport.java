@@ -1,5 +1,7 @@
 package com.studioquack.nodelibrary.nodes.web;
 
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
+import com.studioquack.nodelibrary.core.SafeRedirects;
 import com.studioquack.nodelibrary.nodes.testemulator.EmulatorConfig;
 import com.studioquack.nodelibrary.nodes.testemulator.HelperClient;
 import studioquack.Json;
@@ -169,54 +171,88 @@ public final class WebNodeSupport {
                                   HttpClient.Redirect redirect) throws Exception {
         int timeout = Math.max(1, timeoutSeconds);
         Duration dur = Duration.ofSeconds(timeout);
-        HttpRequest.Builder rb = HttpRequest.newBuilder(uri).timeout(dur);
-        HttpRequest.BodyPublisher pub = (body == null || body.length == 0)
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofByteArray(body);
-        rb.method(method, pub);
-        if (headers != null) {
-            for (Map.Entry<String, String> e : headers.entrySet()) {
-                if (e.getKey() == null || e.getKey().isBlank() || e.getValue() == null) {
-                    continue;
-                }
-                try {
-                    // JDK forbids Host/Content-Length/Connection/etc. Skip rather than fail the node.
-                    rb.header(e.getKey(), e.getValue());
-                } catch (IllegalArgumentException ignored) {
-                    // restricted header — omit
-                }
-            }
-        }
+        boolean follow = redirect != HttpClient.Redirect.NEVER;
+        OutboundUrlGuard.Policy policy = OutboundUrlGuard.current();
         HttpClient.Builder cb = HttpClient.newBuilder()
                 .connectTimeout(dur)
-                .followRedirects(redirect == null ? HttpClient.Redirect.NORMAL : redirect);
+                .followRedirects(HttpClient.Redirect.NEVER);
         if (!verifyTls) {
             cb.sslContext(insecureSslContext());
             SSLParameters params = new SSLParameters();
             params.setEndpointIdentificationAlgorithm("");
             cb.sslParameters(params);
         }
-        HttpRequest request = rb.build();
+        String verb = method == null ? "GET" : method;
+        URI current = uri;
+        byte[] payload = body;
+        Map<String, String> currentHeaders = headers == null ? new LinkedHashMap<>() : new LinkedHashMap<>(headers);
         try (HttpClient client = cb.build()) {
-            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            int cap = maxBodyBytes > 0 ? maxBodyBytes : 2_000_000;
-            LimitedBody limited = readLimited(response.body(), cap);
-            Charset charset = charsetOf(response.headers().firstValue("Content-Type").orElse(""));
-            String text = new String(limited.bytes, charset);
-            Map<String, String> respHeaders = new LinkedHashMap<>();
-            response.headers().map().forEach((k, vals) -> {
-                if (k != null && vals != null && !vals.isEmpty()) {
-                    respHeaders.put(k, vals.get(0));
+            for (int hop = 0; ; hop++) {
+                OutboundUrlGuard.check(current, policy);
+                HttpRequest.Builder rb = HttpRequest.newBuilder(current).timeout(dur);
+                HttpRequest.BodyPublisher pub = (payload == null || payload.length == 0)
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofByteArray(payload);
+                rb.method(verb, pub);
+                for (Map.Entry<String, String> e : currentHeaders.entrySet()) {
+                    if (e.getKey() == null || e.getKey().isBlank() || e.getValue() == null) {
+                        continue;
+                    }
+                    try {
+                        // JDK forbids Host/Content-Length/Connection/etc. Skip rather than fail the node.
+                        rb.header(e.getKey(), e.getValue());
+                    } catch (IllegalArgumentException ignored) {
+                        // restricted header — omit
+                    }
                 }
-            });
-            URI finalUri = response.uri();
-            return new HttpResult(
-                    response.statusCode(),
-                    finalUri == null ? uri.toString() : finalUri.toString(),
-                    text,
-                    response.headers().firstValue("Content-Type").orElse(""),
-                    respHeaders,
-                    limited.truncated);
+                HttpResponse<InputStream> response = client.send(rb.build(), HttpResponse.BodyHandlers.ofInputStream());
+                if (follow && SafeRedirects.isRedirect(response.statusCode())) {
+                    if (hop >= SafeRedirects.MAX_HOPS) {
+                        closeQuietly(response.body());
+                        throw new IllegalArgumentException("outbound target is not allowed");
+                    }
+                    String location = response.headers().firstValue("location").orElse(null);
+                    closeQuietly(response.body());
+                    SafeRedirects.Hop next = SafeRedirects.next(
+                            current, response.statusCode(), location, verb, currentHeaders, policy);
+                    current = next.uri();
+                    verb = next.method();
+                    currentHeaders = next.headers();
+                    if (next.dropBody()) {
+                        payload = new byte[0];
+                    }
+                    continue;
+                }
+                int cap = maxBodyBytes > 0 ? maxBodyBytes : 2_000_000;
+                LimitedBody limited = readLimited(response.body(), cap);
+                Charset charset = charsetOf(response.headers().firstValue("Content-Type").orElse(""));
+                String text = new String(limited.bytes, charset);
+                Map<String, String> respHeaders = new LinkedHashMap<>();
+                response.headers().map().forEach((k, vals) -> {
+                    if (k != null && vals != null && !vals.isEmpty()) {
+                        respHeaders.put(k, vals.get(0));
+                    }
+                });
+                URI finalUri = response.uri() == null ? current : response.uri();
+                return new HttpResult(
+                        response.statusCode(),
+                        finalUri.toString(),
+                        text,
+                        response.headers().firstValue("Content-Type").orElse(""),
+                        respHeaders,
+                        limited.truncated);
+            }
+        }
+    }
+
+    private static void closeQuietly(InputStream in) {
+        if (in == null) {
+            return;
+        }
+        try {
+            in.close();
+        } catch (Exception ignored) {
+            // the next hop does not need this body
         }
     }
 

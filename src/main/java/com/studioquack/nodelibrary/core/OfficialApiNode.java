@@ -312,7 +312,7 @@ public final class OfficialApiNode implements NodeHandler {
                 throw invalidInput(authErr);
             }
         }
-        int timeout = DataSupport.cfgInt(cfg, spec.timeoutConfigKey, spec.defaultTimeout);
+        int timeout = clampTimeout(DataSupport.cfgInt(cfg, spec.timeoutConfigKey, spec.defaultTimeout));
         bodySrc = mergeCalendlyUserFromMeIfNeeded(op, bodySrc, cfg, headers, timeout);
         Instant now = Instant.now(clock);
         // top extraHeaders → op extraHeaders → stream.extraHeaders (last). Unresolvable
@@ -346,7 +346,7 @@ public final class OfficialApiNode implements NodeHandler {
             if (signErr != null) {
                 throw invalidInput(signErr);
             }
-            try {
+            try (var scope = OutboundUrlGuard.open(apiPolicy(cfg, url))) {
                 return OfficialApiStream.execute(
                         op.stream, op.method, url, headers, prepared.bytes(), timeout, helper);
             } catch (StudioQuackError e) {
@@ -370,7 +370,10 @@ public final class OfficialApiNode implements NodeHandler {
         if (signErr != null) {
             throw invalidInput(signErr);
         }
-        DataSupport.HttpResp resp = DataSupport.exchangeBytes(null, op.method, url, headers, payload, timeout);
+        DataSupport.HttpResp resp;
+        try (var scope = OutboundUrlGuard.open(apiPolicy(cfg, url))) {
+            resp = DataSupport.exchangeBytes(null, op.method, url, headers, payload, timeout);
+        }
         if (resp.error() != null && !resp.error().isBlank()) {
             String err = enrichTransportError(resp.error(), url);
             throw new StudioQuackError("REQUEST_FAILED", redactSecrets(err, cfg, cfgTypes));
@@ -605,10 +608,9 @@ public final class OfficialApiNode implements NodeHandler {
         base = applyNewRelicDataRegionHosts(spec.key, base, cfg);
         base = resolvePostHogBaseUrl(spec.key, op, base);
         base = resolveTursoBaseUrl(spec.key, base, cfg);
-        // baseUrl may carry {config} placeholders (e.g. https://{dc}.api.mailchimp.com/3.0);
-        // host placeholders stay literal. Path placeholders are URL-encoded;
-        // multi-segment keys keep '/' (see encodePathValue).
-        base = substitute(base, in, cfg, spec.placeholderDefaults, false);
+        // baseUrl placeholders come only from configuration and spec defaults.
+        // Path placeholders stay URL-encoded; multi-segment keys keep '/' (see encodePathValue).
+        base = substituteBase(base, cfg, spec.placeholderDefaults);
         String pathTemplate = op.path == null ? "" : op.path;
         if (stream != null && stream.path != null && !stream.path.isBlank()) {
             pathTemplate = stream.path;
@@ -666,6 +668,146 @@ public final class OfficialApiNode implements NodeHandler {
     }
 
     record StreamPlan(boolean stream, String url, Map<String, String> headers, String body, String port) {
+    }
+
+    /** Replace {@code {var}} in a base URL from configuration, then spec defaults. Never from runtime input. */
+    private static String substituteBase(String text, Map<String, Object> cfg, Map<String, String> placeholderDefaults) {
+        if (text == null || !text.contains("{")) {
+            return text;
+        }
+        Matcher m = PATH_VAR.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String key = m.group(1);
+            String val = queryScalar(cfg, key);
+            if (val == null && placeholderDefaults != null) {
+                String d = placeholderDefaults.get(key);
+                val = d == null || d.isBlank() ? null : d;
+            }
+            if (val == null) {
+                throw new IllegalArgumentException("url parameter {" + key + "} is required");
+            }
+            validateBasePlaceholder(text, m.start(), m.end(), key, val);
+            m.appendReplacement(sb, Matcher.quoteReplacement(val));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static void validateBasePlaceholder(String template, int tokenStart, int tokenEnd,
+                                                String key, String value) {
+        String before = template.substring(0, tokenStart);
+        String after = template.substring(tokenEnd);
+        boolean bare = before.isBlank() && after.isBlank();
+        boolean urlKey = bare || key.endsWith("_url") || "base_url".equals(key) || "api_server".equals(key);
+        boolean valueIsUrl = startsWithHttp(value);
+        if (urlKey || (bare && valueIsUrl)) {
+            validateAbsoluteHttpUrl(value);
+            return;
+        }
+        if (valueIsUrl) {
+            throw new IllegalArgumentException("url parameter {" + key + "} must not be an absolute URL");
+        }
+        if (embeddedHostLabel(before, after)) {
+            requireDnsLabel(value, key);
+            return;
+        }
+        if (entireHost(before, after)) {
+            requireHostToken(value, key);
+            return;
+        }
+        requireNoBreakout(value, key);
+    }
+
+    private static boolean startsWithHttp(String value) {
+        return value.regionMatches(true, 0, "http://", 0, 7)
+                || value.regionMatches(true, 0, "https://", 0, 8);
+    }
+
+    private static boolean inHost(String before) {
+        int scheme = before.indexOf("://");
+        if (scheme < 0) {
+            return false;
+        }
+        String rest = before.substring(scheme + 3);
+        return rest.indexOf('/') < 0 && rest.indexOf('?') < 0 && rest.indexOf('#') < 0;
+    }
+
+    private static boolean embeddedHostLabel(String before, String after) {
+        if (!inHost(before)) {
+            return false;
+        }
+        return before.endsWith(".") || after.startsWith(".");
+    }
+
+    private static boolean entireHost(String before, String after) {
+        return before.endsWith("://") && (after.isEmpty() || after.startsWith("/") || after.startsWith("?"));
+    }
+
+    private static void validateAbsoluteHttpUrl(String value) {
+        if (value.indexOf('\\') >= 0 || value.indexOf(' ') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+            throw new IllegalArgumentException("url parameter is not a valid http(s) URL");
+        }
+        URI uri;
+        try {
+            uri = URI.create(value.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("url parameter is not a valid http(s) URL");
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
+            throw new IllegalArgumentException("url parameter is not a valid http(s) URL");
+        }
+        if (uri.getUserInfo() != null || uri.getRawFragment() != null || uri.getRawQuery() != null) {
+            throw new IllegalArgumentException("url parameter is not a valid http(s) URL");
+        }
+        if (uri.getHost() == null || uri.getHost().isBlank() || uri.getHost().contains("..")) {
+            throw new IllegalArgumentException("url parameter is not a valid http(s) URL");
+        }
+    }
+
+    private static void requireDnsLabel(String value, String key) {
+        if (!value.matches("[A-Za-z0-9.-]+") || value.contains("..")
+                || value.startsWith(".") || value.endsWith(".")
+                || value.startsWith("-") || value.endsWith("-")) {
+            throw new IllegalArgumentException("url parameter {" + key + "} is not a valid host label");
+        }
+    }
+
+    private static void requireHostToken(String value, String key) {
+        int colon = value.lastIndexOf(':');
+        String host = value;
+        if (colon > 0 && value.indexOf(':') == colon) {
+            String port = value.substring(colon + 1);
+            if (!port.matches("[0-9]{1,5}")) {
+                throw new IllegalArgumentException("url parameter {" + key + "} is not a valid host");
+            }
+            int p = Integer.parseInt(port);
+            if (p < 1 || p > 65535) {
+                throw new IllegalArgumentException("url parameter {" + key + "} is not a valid host");
+            }
+            host = value.substring(0, colon);
+        }
+        requireDnsLabel(host, key);
+    }
+
+    private static void requireNoBreakout(String value, String key) {
+        if (value.contains("..") || value.indexOf('/') >= 0 || value.indexOf('\\') >= 0
+                || value.indexOf('?') >= 0 || value.indexOf('#') >= 0 || value.indexOf('@') >= 0
+                || value.indexOf(':') >= 0 || value.chars().anyMatch(Character::isWhitespace)) {
+            throw new IllegalArgumentException("url parameter {" + key + "} contains illegal characters");
+        }
+    }
+
+    private OutboundUrlGuard.Policy apiPolicy(Map<String, Object> cfg, String url) {
+        return OutboundUrlGuard.forOperatorUrl(cfg, spec.placeholderDefaults, spec.key, url);
+    }
+
+    private static int clampTimeout(int seconds) {
+        if (seconds < 1) {
+            return 1;
+        }
+        return Math.min(seconds, 300);
     }
 
     /** Replace {@code {var}} placeholders from input then config, then {@link OfficialApiSpec#placeholderDefaults}. */

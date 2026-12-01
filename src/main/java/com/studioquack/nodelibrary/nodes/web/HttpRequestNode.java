@@ -99,7 +99,7 @@ public final class HttpRequestNode implements NodeHandler {
         Map<String, Object> input = readInput(request);
         Map<String, Object> config = readConfig(request);
 
-        int timeoutSeconds = toInt(config.get("timeoutSecondsDefault"), 20);
+        int timeoutSeconds = clampTimeout(toInt(config.get("timeoutSecondsDefault"), 20));
         boolean tls = verifyTls(config.get("verifyTLSDefault"), true);
 
         String method = trim(input.get("method")).toUpperCase(Locale.ROOT);
@@ -138,9 +138,15 @@ public final class HttpRequestNode implements NodeHandler {
         log(logHelper, "http-request " + method + " timeoutSeconds=" + timeoutSeconds);
 
         WebNodeSupport.HttpResult resp;
-        try {
+        Object followRaw = config.get("followRedirects");
+        if (followRaw == null) {
+            followRaw = input.get("followRedirects");
+        }
+        boolean follow = WebNodeSupport.asBool(followRaw, true);
+        try (var scope = com.studioquack.nodelibrary.core.OutboundUrlGuard.open(
+                com.studioquack.nodelibrary.core.OutboundUrlGuard.fromConfig(config))) {
             resp = send(method, uri, headers, bodyBytes, timeoutSeconds, tls,
-                    SAFE_BODY_PREVIEW, HttpClient.Redirect.NORMAL);
+                    SAFE_BODY_PREVIEW, follow ? HttpClient.Redirect.NORMAL : HttpClient.Redirect.NEVER);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return DataSupport.fail(DataSupport.redact(
@@ -317,5 +323,12 @@ public final class HttpRequestNode implements NodeHandler {
         }
         String m = e.getMessage();
         return m == null || m.isBlank() ? e.getClass().getSimpleName() : m;
+    }
+
+    private static int clampTimeout(int seconds) {
+        if (seconds < 1) {
+            return 1;
+        }
+        return Math.min(seconds, 300);
     }
 }

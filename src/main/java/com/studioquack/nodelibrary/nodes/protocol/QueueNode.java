@@ -84,7 +84,7 @@ public final class QueueNode implements NodeHandler {
             int ttl = DataSupport.cfgInt(cfg, "ttl_seconds", 0);
             int timeout = clampTimeout(DataSupport.cfgInt(cfg, "timeout_seconds", DEFAULT_TIMEOUT));
             return switch (backend) {
-                case "memory" -> memory(op, key, in, maxLen, ttl);
+                case "memory" -> memory(op, memoryKey(key, request, helper), key, in, maxLen, ttl);
                 default -> redis(op, key, in, url, password, maxLen, ttl, timeout);
             };
         } catch (StudioQuackError e) {
@@ -182,17 +182,41 @@ public final class QueueNode implements NodeHandler {
         MEMORY.clear();
     }
 
-    private static Map<String, Object> memory(String op, String key, Map<String, Object> in,
-                                              int maxLen, int ttl) {
+    static String memoryKey(String key, Map<String, Object> request, StudioQuackHelper helper) {
+        String wf = "";
+        if (helper != null) {
+            try {
+                String id = helper.getWorkflowId();
+                if (id != null && !id.isBlank()) {
+                    wf = id.trim();
+                }
+            } catch (RuntimeException ignored) {
+                wf = "";
+            }
+        }
+        if (wf.isBlank() && request != null && request.get("executionContext") instanceof Map<?, ?> ctx) {
+            Object id = ctx.get("workflowId");
+            if (id != null && !String.valueOf(id).isBlank()) {
+                wf = String.valueOf(id).trim();
+            }
+        }
+        if (wf.isBlank()) {
+            return key;
+        }
+        return wf + ":" + key;
+    }
+
+    private static Map<String, Object> memory(String op, String storageKey, String publicKey,
+                                              Map<String, Object> in, int maxLen, int ttl) {
         return switch (op) {
             case "enqueue" -> {
                 String value = requireValue(in);
-                int length = MEMORY.enqueue(key, value, maxLen, ttl);
-                yield ok(Map.of("key", key, "length", length));
+                int length = MEMORY.enqueue(storageKey, value, maxLen, ttl);
+                yield ok(Map.of("key", publicKey, "length", length));
             }
-            case "dequeue" -> ok(mapOf("key", key, "value", MEMORY.dequeue(key)));
-            case "peek" -> ok(mapOf("key", key, "value", MEMORY.peek(key)));
-            default -> ok(Map.of("key", key, "length", MEMORY.length(key)));
+            case "dequeue" -> ok(mapOf("key", publicKey, "value", MEMORY.dequeue(storageKey)));
+            case "peek" -> ok(mapOf("key", publicKey, "value", MEMORY.peek(storageKey)));
+            default -> ok(Map.of("key", publicKey, "length", MEMORY.length(storageKey)));
         };
     }
 

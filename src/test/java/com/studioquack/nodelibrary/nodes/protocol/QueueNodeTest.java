@@ -44,6 +44,29 @@ class QueueNodeTest {
     }
 
     @Test
+    void memoryKeysAreIsolatedByWorkflow() {
+        Map<String, Object> cfg = Map.of("operation", "enqueue", "backend", "memory", "key", "jobs");
+        Map<String, Object> a = request(cfg, Map.of("value", "from-a"));
+        executionContext(a).put("workflowId", "wf-a");
+        Map<String, Object> b = request(cfg, Map.of("value", "from-b"));
+        executionContext(b).put("workflowId", "wf-b");
+        assertEquals("ok", output(node.handle(a, null)).get("status"));
+        assertEquals("ok", output(node.handle(b, null)).get("status"));
+        Map<String, Object> peekA = request(Map.of("operation", "peek", "backend", "memory", "key", "jobs"), Map.of());
+        executionContext(peekA).put("workflowId", "wf-a");
+        assertEquals("from-a", data(output(node.handle(peekA, null))).get("value"));
+        assertEquals("wf-a:jobs", QueueNode.memoryKey("jobs", peekA, null));
+        assertEquals("jobs", QueueNode.memoryKey("jobs", Map.of(), null));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> executionContext(Map<String, Object> request) {
+        Map<String, Object> ctx = new LinkedHashMap<>((Map<String, Object>) request.get("executionContext"));
+        request.put("executionContext", ctx);
+        return ctx;
+    }
+
+    @Test
     void memoryEnqueueDequeuePeekLength() {
         Map<String, Object> cfg = Map.of("operation", "enqueue", "backend", "memory", "key", "jobs");
         Map<String, Object> enq = output(node.handle(request(cfg, Map.of("value", Map.of("n", 1))), null));

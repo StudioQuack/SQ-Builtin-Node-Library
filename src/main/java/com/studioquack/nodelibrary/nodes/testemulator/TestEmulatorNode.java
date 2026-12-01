@@ -54,6 +54,9 @@ public final class TestEmulatorNode implements NodeHandler {
             if (req == null) {
                 return errorPorts("request body must be a JSON object");
             }
+            if (!testInvocation(req)) {
+                return errorPorts("node test emulator requires a test invocation");
+            }
             helper = new HelperClient(EmulatorUtil.str(req.get("helperToken")));
             Map<String, Object> nodeParams = EmulatorConfig.readNodeParams(req);
             // Per-test configuration is inside the input port; parse a first-pass config
@@ -92,6 +95,26 @@ public final class TestEmulatorNode implements NodeHandler {
             return errorPorts(
                     e.getClass().getSimpleName() + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * Designer test runs and unit fixtures set {@code jobMode=test} or {@code inDesign=true}
+     * on the invoke body or its execution context. Other invokes are refused.
+     */
+    static boolean testInvocation(Map<String, Object> req) {
+        if (req == null) {
+            return false;
+        }
+        if (flagged(req)) {
+            return true;
+        }
+        Object ctx = req.get("executionContext");
+        return ctx instanceof Map<?, ?> m && flagged(m);
+    }
+
+    private static boolean flagged(Map<?, ?> req) {
+        return "test".equalsIgnoreCase(String.valueOf(req.get("jobMode")))
+                || "true".equalsIgnoreCase(String.valueOf(req.get("inDesign")));
     }
 
     /** OUTPUT ports populated when the emulator cannot even start the test. */
