@@ -140,6 +140,11 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.4</version>
+                <configuration>
+                    <systemPropertyVariables>
+                        <sq.outbound.allowEphemeralLoopback>true</sq.outbound.allowEphemeralLoopback>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
             <!-- Unshaded helper jar (classifier helper → app-helper.jar). No Main-Class. -->
             <plugin>

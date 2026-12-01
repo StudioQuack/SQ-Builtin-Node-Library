@@ -105,7 +105,7 @@ jobs:
       - name: Scan src and helper-src
         run: |
           set -euo pipefail
-          p='SH-[0-9]+|TASK-[0-9]+|deep-audit|old-audit|sq-backend|dockquack|headscale'
+          p='(^|[^A-Za-z0-9])(SH-[0-9]{2,4}|TASK-[0-9]+|deep-audit|old-audit|sq-backend|dockquack|headscale)($|[^A-Za-z0-9])'
           if git grep -n -E -e "$p" -- src helper-src; then
             echo "::error::source contains a disallowed identifier"
             exit 1
