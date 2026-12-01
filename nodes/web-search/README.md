@@ -165,7 +165,7 @@ Outbound POST `https://api.tavily.com/search`:
 
 ```json
 {
-  "result": "1. Exclusive Gateway - https://www.omg.org/spec/BPMN/2.0/\nAn Exclusive Gateway is used to create alternative paths within a Process flow.\n\n2. BPMN Gateways - https://camunda.com/bpmn/reference/\nExclusive (XOR) gateways route the flow to exactly one outgoing branch."
+  "result": "1. Exclusive Gateway - https://www.omg.org/spec/BPMN/2.0/\nAn Exclusive Gateway is used to create alternative paths within a Process flow.\n\n2. BPMN Gateways - https://en.wikipedia.org/wiki/Business_Process_Model_and_Notation\nExclusive (XOR) gateways route the flow to exactly one outgoing branch."
 }
 ```
 

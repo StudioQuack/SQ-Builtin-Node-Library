@@ -66,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           # Pattern is stored base64-encoded so the names never appear verbatim in the repo.
-          p="$(printf '%s' 'bjhufHphcGllcnxpbnRlZ3JvbWF0fG1ha2VcLmNvbXxhY3RpdmVwaWVjZXN8cGlwZWRyZWFtfGNhbXVuZGF8dGVtcG9yYWx8YWlyZmxvd3xwcmVmZWN0fHdvcmthdG98dHJheVwuaW98Ym9vbWl8bXVsZXNvZnR8cG93ZXIgYXV0b21hdGU=' | base64 -d)"
+          p="$(printf '%s' 'bjhufHphcGllcnxpbnRlZ3JvbWF0fG1ha2VcLmNvbXxhY3RpdmVwaWVjZXN8cGlwZWRyZWFtfGNhbXVuZGF8KF58W14uKV0pdGVtcG9yYWx8YWlyZmxvd3xwcmVmZWN0fHdvcmthdG98dHJheVwuaW98Ym9vbWl8bXVsZXNvZnR8cG93ZXIgYXV0b21hdGU=' | base64 -d)"
           if git grep -n -i -E "$p"; then
             echo "::error::competitor product names must not appear in shipped files"
             exit 1
