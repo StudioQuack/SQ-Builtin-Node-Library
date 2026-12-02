@@ -1,63 +1,108 @@
-# Azure Translator
+AZURE TRANSLATOR
 
-Official Azure AI Translator node (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_AZURE_TRANSLATOR`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
 
-## Official API
+Official Azure Translator REST api-version=2026-06-06 (GA, not backward compatible with v3.0) on INPUT input to OUTPUT output. Remaining operations: translate (POST /translate) and transliterate (POST /transliterate).
 
-- **Name / version:** Translator REST **api-version=2026-06-06** (GA). Researched 2026-08-22.
-- **Origin:** `https://api.cognitive.microsofttranslator.com`
-- **Docs:** [migrate to 2026-06-06](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/how-to/migrate-to-2026-06-06) · [translate](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/2026-06-06/translate-api) · [transliterate](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/2026-06-06/transliterate-api) · [overview](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/2026-06-06/overview)
-- **Auth:** StudioQuack secret `subscription_key` → `Ocp-Apim-Subscription-Key`. Optional `region` → `Ocp-Apim-Subscription-Region` (omitted when blank). Never on INPUT. Never logged.
+How it works
 
-## Migration from v3.0
+Calls go to https://api.cognitive.microsofttranslator.com. The node sends the header Ocp-Apim-Subscription-Key set to the subscription_key setting, with no scheme added in front. Store it as a secret. It is never logged. Pick an operation, then send the fields that operation needs. A successful call returns the output fields below. A failed call raises a workflow error you can catch with an error boundary event.
 
-`2026-06-06` is **not backward compatible**. Body uses `{ "inputs": [ { "text", "targets": [ { "language" } ] } ] }` (response key `value`).
+Operations
 
-**Removed in 2026-06-06 (this node deleted these operations):**
+translate
+POST /translate?api-version=2026-06-06. Requires inputs.
 
-| Former v3.0 op | Replacement |
-|---|---|
-| `detect` | [Azure AI Language detection](https://learn.microsoft.com/en-us/azure/ai-services/language-service/language-detection/how-to/call-api) |
-| `dictionary_lookup` | Adaptive custom translation / application glossary |
-| BreakSentence (never packaged) | Local NLP / delimiter |
-| Dictionary examples (never packaged) | Adaptive custom translation |
+transliterate
+POST /transliterate?api-version=2026-06-06. Requires language, fromScript, toScript, and inputs. Query fields: language, fromScript, and toScript.
 
-## Operations
+Input port: input
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `translate` | POST | `/translate?api-version=2026-06-06` | Body `inputs` required |
-| `transliterate` | POST | `/transliterate?api-version=2026-06-06` | Query `language`, `fromScript`, `toScript`; body `inputs` |
+This port is required. Send one object. Per-operation fields. translate requires body inputs (official array of {text, language?, targets:[{language}]}).
 
-## Ports
+language
+transliterate query language (ISO). Example: ja.
+Optional on the form. Required for transliterate.
+Allowed values: text.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation fields. No secrets. |
-| `output` | OUTPUT | object | `{status, http_status, data}`. Secrets redacted. |
+fromScript
+transliterate source script. Example: Jpan.
+Optional on the form. Required for transliterate.
+Allowed values: text.
 
-FUNCTION ports: none.
+toScript
+transliterate target script. Example: Latn.
+Optional on the form. Required for transliterate.
+Allowed values: text.
 
-## Configuration parameters
+inputs
+Official Translator JSON array. translate: [{"text":"Hello","targets":["es"]}]. transliterate: [{"text":"こんにちは","language":"ja","fromScript":"Jpan","toScript":"Latn"}].
+Optional on the form. Required for translate and transliterate.
+Allowed values: an object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | translate | no | Official Translator 2026-06-06 verb. EXACT: translate / transliterate. Default translate = POST /translate?api-version=2026-06-06. detect and dictionary_lookup were removed in t... |
-| `subscription_key` | password | yes |  | yes | Azure Translator / Foundry key. Sent as Ocp-Apim-Subscription-Key. StudioQuack secret only. Never logged. Empty → error 'subscription_key is required'. |
-| `region` | string | no |  | no | Resource region for multi-service / regional keys (e.g. westeurope). Sent as Ocp-Apim-Subscription-Region when set; omitted when blank. Global Translator resources can leave thi... |
-| `inputs` | object | no |  | no | Official Translator JSON array. translate: [{"text":"Hello","targets":["es"]}]. transliterate: [{"text":"こんにちは","language":"ja","fromScript":"Jpan","toScript":"Latn"}]. |
-| `toScript` | string | no |  | no | transliterate target script. Example: Latn. |
-| `language` | string | no |  | no | transliterate query language (ISO). Example: ja. |
-| `fromScript` | string | no |  | no | transliterate source script. Example: Jpan. |
-| `timeout_seconds` | number | no | 25 | no | HTTP timeout. Default 25. Floor 1. |
+Output port: output
 
-## Legal
+You receive this object when the call succeeds. Success: status=ok, http_status, data (Translator JSON array). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ and the status code, REQUEST_FAILED); secrets are redacted.
 
-- [Azure legal](https://azure.microsoft.com/support/legal/)
-- [Product Terms](https://www.microsoft.com/licensing/terms)
-- Operator is the Azure subscriber. Translated text leaves the daemon toward Microsoft. DPIA if the workflow handles identifiable content.
+status
+ok on HTTP 2xx. Absent on failure.
+Optional.
+Allowed values: text.
 
-## Implementation notes
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number.
 
-- JDK HTTP via `OfficialApiNode`. Pass official `inputs` array on INPUT.
-- HTTP 4xx/5xx → `{error}` on OUTPUT. Never log `subscription_key`.
+data
+Parsed Translator JSON.
+Optional.
+Allowed values: an object.
+
+Settings
+
+Operation
+Official Translator 2026-06-06 verb. EXACT: translate, transliterate. Default translate = POST /translate?api-version=2026-06-06.
+Required.
+Default: translate.
+Allowed values: translate, transliterate.
+
+Subscription Key
+Azure Translator / Foundry key. Sent as Ocp-Apim-Subscription-Key. StudioQuack secret only.
+Required.
+Allowed values: a secret value. It is never logged.
+
+Region
+Resource region for multi-service / regional keys (e.g. westeurope). Sent as Ocp-Apim-Subscription-Region when set; omitted when blank.
+Optional.
+Allowed values: text.
+
+Inputs
+Official Translator JSON array. translate: [{"text":"Hello","targets":["es"]}]. transliterate: [{"text":"こんにちは","language":"ja","fromScript":"Jpan","toScript":"Latn"}].
+Optional.
+Allowed values: an object.
+
+Toscript
+transliterate target script. Example: Latn.
+Optional.
+Allowed values: text.
+
+Language
+transliterate query language (ISO). Example: ja.
+Optional.
+Allowed values: text.
+
+Fromscript
+transliterate source script. Example: Jpan.
+Optional.
+Allowed values: text.
+
+Timeout (seconds)
+HTTP timeout. Default 25. Floor 1.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+The workflow raises an error for an error boundary event. The code is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ plus the status code, or REQUEST_FAILED. Secrets are removed from the message. Check the credential in the settings and every field that operation requires. A 401 or 403 means the credential is missing, expired, or not allowed to call that action. A 404 means the id or path does not match a record. A 429 means the vendor is limiting the call. Retry later.

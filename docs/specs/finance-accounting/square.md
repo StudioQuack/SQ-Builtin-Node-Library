@@ -1,161 +1,152 @@
-# Square
+SQUARE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/finance-accounting.md`
-- **Folder when built:** `nodes/square/`
-- **Researched:** 2026-08-20
-- **Official API:** Square REST, pin **2026-08-19** (`Square-Version` header). (Catalog research cited 2026-07-15; live reference on 2026-08-20 is **2026-08-19**.)
-- **Docs:** https://developer.squareup.com/reference/square
-- **Auth:** api_key — secret binding: `access_token` (`Authorization: Bearer`). Webhooks: `webhook_signature_key`
+What this node is for
+This node takes a payment, reads a payment, refunds a payment, creates and reads an order, creates and reads a customer, creates an invoice, and lists catalog objects in Square. Card numbers must never be sent. source_id is a payment token, or the words CASH or EXTERNAL when you are recording money the seller already received.
 
-## Scope
+How it works
+The default host is https://connect.squareup.com. The sandbox host is https://connect.squareupsandbox.com. The access token is sent as a bearer token. The node is labeled Square API 2026-07-15. The create payment page sends a Square-Version header, and the example on that page used 2026-11-18. This node's operation list does not add that header.
 
-One node for Square Payments, Refunds, Orders, Customers, Invoices, Catalog, plus `trigger`. Hosts: live `https://connect.squareup.com`, sandbox `https://connect.squareupsandbox.com`.
+Create payment is POST /v2/payments. The page requires source_id and idempotency_key. amount_money is the amount to accept, in the smallest currency unit, plus the currency. Get payment is GET /v2/payments/ and the id. Refund is POST /v2/refunds. Create order is POST /v2/orders. Get order is GET /v2/orders/ and the id. Create customer is POST /v2/customers. Get customer is GET /v2/customers/ and the id. Create invoice is POST /v2/invoices. List catalog is GET /v2/catalog/list.
 
-**PCI:** `source_id` = Web Payments SDK nonce / token / card-on-file id (`cnon:…`, `ccof:…`). NEVER raw PAN. Reject card number fields on INPUT.
+The location id setting is sent on payment create. It is not an input field.
 
-## Operations (`operation` config values)
+If you choose trigger, the node does not call Square. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `payment_create` | POST | `/v2/payments` | Charge a token (`source_id`) |
-| `payment_get` | GET | `/v2/payments/{payment_id}` | Retrieve a payment |
-| `refund_create` | POST | `/v2/refunds` | Refund a payment |
-| `order_create` | POST | `/v2/orders` | Create an order |
-| `order_get` | GET | `/v2/orders/{order_id}` | Retrieve an order |
-| `customer_create` | POST | `/v2/customers` | Create a customer |
-| `customer_get` | GET | `/v2/customers/{customer_id}` | Retrieve a customer |
-| `invoice_create` | POST | `/v2/invoices` | Create an invoice (order must exist) |
-| `catalog_list` | GET | `/v2/catalog/list` | List catalog objects |
-| `trigger` | — | verify `x-square-hmacsha256-signature` | Webhook after HMAC |
+If the input leaves operation blank, the operation setting is used. The environment on the input overrides the setting when you set it.
 
-## Configuration parameters
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token or a card number on this port.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `payment_create` | no | Chooses the row above |
-| `access_token` | password | yes (except `trigger`) | empty | yes | Seller OAuth / PAT |
-| `env` | select | no | `sandbox` | no | `sandbox` \| `live` |
-| `location_id` | string | no | empty | no | Default location |
-| `api_version` | string | no | `2026-08-19` | no | `Square-Version` |
-| `webhook_signature_key` | password | yes if `trigger` | empty | yes | Subscription signature key |
-| `webhook_notification_url` | string | yes if `trigger` | empty | no | Exact URL Square signed (must match subscription) |
-| `timeout_seconds` | number | no | `30` | no | HTTP timeout |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: payment_create, payment_get, refund_create, order_create, order_get, customer_create, customer_get, invoice_create, catalog_list, trigger.
 
-## Ports
+environment
+Which Square host to call. Optional. Default connect.squareup.com.
+Allowed values: connect.squareup.com or connect.squareupsandbox.com.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets, no PAN |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never tokens |
+id
+The payment, order, or customer id. Optional on the port. Required for payment_get, order_get, and customer_get.
+Allowed values: the Square id for that call.
 
-FUNCTION ports: none.
+source_id
+Where the payment funds come from. Optional on the port. Required for payment_create.
+Allowed values: a payment token from the Web Payments SDK, a card on file id, CASH, or EXTERNAL. The create payment page documents those. Never a card number. Minimum length 1.
 
-## Input fields (by operation)
+idempotency_key
+A unique key so a retry does not create a second payment, refund, order, or invoice. Optional on the port. Required for payment_create and refund_create. Also sent on order_create and invoice_create.
+Allowed values: a unique string. The node describes it as a UUID. The create payment page allows any unique string from 1 to 45 characters. Use the same key when you retry a failed payment.
 
-### `operation = payment_create`
+amount_money
+How much to take or refund. Optional on the port. Required for payment_create and refund_create.
+Allowed values: an object with amount and currency. amount is the smallest unit. An example is amount 100 and currency USD for 1.00 USD.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `source_id` | string | yes | Nonce / token / card-on-file id — never PAN |
-| `amount` | number | yes | Amount in smallest unit |
-| `currency` | string | yes | ISO 4217 (e.g. `USD`) |
-| `idempotency_key` | string | yes | UUID; Square requires it |
-| `location_id` | string | no | Else config `location_id` |
-| `customer_id` | string | if card-on-file | Customer id |
-| `order_id` | string | no | Attach to order |
-| `note` | string | no | Payment note |
+payment_id
+The payment to refund. Optional on the port. Required for refund_create.
+Allowed values: the payment id.
 
-### `operation = payment_get` | `order_get` | `customer_get`
+order
+The order to create. Optional on the port. Required for order_create.
+Allowed values: an object with location_id and line_items. Each line item can include name, quantity, and base_price_money.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Resource id (`payment_id` / `order_id` / `customer_id` aliases) |
+given_name
+Customer first name. Optional. Sent on customer_create.
+Allowed values: text.
 
-### `operation = refund_create`
+family_name
+Customer last name. Optional. Sent on customer_create.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `payment_id` | string | yes | Payment to refund |
-| `amount` | number | yes | Smallest unit |
-| `currency` | string | yes | ISO currency |
-| `idempotency_key` | string | yes | UUID |
-| `reason` | string | no | Refund reason |
+email_address
+Customer email. Optional. Sent on customer_create. This is personal data. Do not log it.
+Allowed values: an email address.
 
-### `operation = order_create`
+invoice
+The invoice to create. Optional on the port. Required for invoice_create.
+Allowed values: an object with location_id, order_id, primary_recipient, and payment_requests.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `location_id` | string | yes | Location |
-| `line_items` | array | yes | `{ name, quantity, base_price_money: { amount, currency } }` |
-| `idempotency_key` | string | no | Recommended |
-| `customer_id` | string | no | Buyer |
-| `reference_id` | string | no | Merchant reference |
+types
+Which catalog types to list. Optional. Sent on catalog_list.
+Allowed values: a comma-separated list. The node names ITEM, ITEM_VARIATION, CATEGORY, TAX, DISCOUNT, MODIFIER, and IMAGE.
 
-### `operation = customer_create`
+autocomplete
+Whether to capture the payment immediately. Optional. Sent on payment_create.
+Allowed values: true or false. True captures now. The node says that is the default. False only authorizes. The create payment page says a delayed capture uses false, and some gift-card options cannot be combined with true.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `given_name` | string | no | First name |
-| `family_name` | string | no | Last name |
-| `email_address` | string | no | Email |
-| `phone_number` | string | no | Phone |
-| `idempotency_key` | string | no | Recommended |
-| `reference_id` | string | no | External id |
+customer_id
+A Square customer on the payment. Optional. Sent on payment_create.
+Allowed values: the customer id.
 
-### `operation = invoice_create`
+reference_id
+Your own reference. Optional. Sent on payment_create and customer_create.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `location_id` | string | yes | Location |
-| `order_id` | string | yes | Existing order |
-| `idempotency_key` | string | yes | UUID |
-| `delivery_method` | string | no | e.g. `EMAIL` |
-| `scheduled_at` | string | no | RFC 3339 |
+note
+A note. Optional. Sent on payment_create and customer_create.
+Allowed values: text.
 
-### `operation = catalog_list`
+reason
+Why you are refunding. Optional. Sent on refund_create.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `types` | string | no | Comma types (`ITEM,ITEM_VARIATION,…`) |
-| `cursor` | string | no | Pagination |
+phone_number
+Customer phone. Optional. Sent on customer_create. This is personal data. Do not log it.
+Allowed values: text.
 
-### `operation = trigger`
+company_name
+Customer company. Optional. Sent on customer_create.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `raw_body` | string | yes | Exact forwarded body |
-| `square_signature` | string | yes | `x-square-hmacsha256-signature` |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. The token and card data are never included.
 
-## Output fields (by operation)
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Square returns a status from 200 to 299. A payment can still be declined inside data.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | resource ops | Square id |
-| `resource_status` | string | payment / refund / order / invoice | Provider status |
-| `amount` | number | money ops | Smallest unit |
-| `currency` | string | money ops | Currency |
-| `objects` | array | `catalog_list` | Catalog objects (ids, type, name) |
-| `cursor` | string | list | Next page |
-| `event_id` | string | `trigger` | Event id |
-| `event_type` | string | `trigger` | e.g. `payment.updated` |
-| `event_data` | object | `trigger` | Object ids/status, no secrets |
-| `error` | string | failure | Redacted (`errors[].detail`) |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx | Honor `Retry-After` |
+http_status
+The status code from Square.
+Allowed values: a number. The stored default before a call is 0.
 
-## Legal
+data
+The parsed body, or the webhook event.
+Allowed values: an object.
 
-- Developer terms: https://squareup.com/us/en/legal/general/developer
-- PCI via Square Web Payments SDK. Seller holds the Square account.
-- Rate limits: Square returns 429; honor `Retry-After`. Application-level throttles apply per token.
-- PII: customer email/phone stored at Square. GDPR/CCPA on the seller.
-- Marketplace / POS apps may need App Marketplace review.
+Settings
 
-## Implementation notes
+Operation
+Required. The call used when input operation is blank. Default payment_create.
+Allowed values: payment_create, payment_get, refund_create, order_create, order_get, customer_create, customer_get, invoice_create, catalog_list, trigger.
 
-- JDK `HttpClient` only. No Square Java SDK. Headers: `Authorization: Bearer {access_token}`, `Square-Version: {api_version}`, `Content-Type: application/json`.
-- `trigger`: HMAC-SHA256 over `notificationUrl + rawBody`, Base64 digest, constant-time compare to header. URL must match Square subscription **exactly** (scheme, trailing slash).
-- Retry once on 429/5xx with jitter. 4xx → `{ error }`. Body cap 1_000_000. Timeout 30 s.
-- Logs: operation, status, ids — never access_token, signature key, PAN, source_id beyond length.
+Access Token
+Required. Sent as a bearer token. Never log it. Use a sandbox token with the sandbox host.
+Allowed values: the Square access token.
+
+Location Id
+Optional. Sent as location_id on payment create. Orders and invoices carry their own location_id inside the order or invoice object.
+Allowed values: the Square location id, or empty.
+
+Environment
+Optional. The host. Default connect.squareup.com.
+Allowed values: connect.squareup.com or connect.squareupsandbox.com.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means a payment is missing source_id, idempotency_key, or amount_money, a refund is missing the payment id or the key, an order or invoice object is missing, or a get is missing id. An idempotency key longer than 45 characters is rejected by the create payment page.
+
+AUTH_FAILED means the token was rejected or it does not match the host.
+
+RATE_LIMITED means Square asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Square returned an error status. Read http_status. Retry a payment with the same idempotency key. Do not mint a new key for the same attempt.
+
+REQUEST_FAILED means the call did not finish, such as a timeout. The create payment page says a temporary internal error can be retried with the same key.

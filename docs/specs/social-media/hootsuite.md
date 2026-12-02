@@ -1,115 +1,127 @@
-# Hootsuite
+Hootsuite
 
-- **Status:** done
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/hootsuite/`
-- **Researched:** 2026-08-20
-- **Official API:** Hootsuite REST API **1.0** (`https://platform.hootsuite.com/v1`)
-- **Docs:** https://developer.hootsuite.com/docs/api-overview — Getting started https://developer.hootsuite.com/docs/getting-started-with-the-rest-api — Auth https://developer.hootsuite.com/docs/api-authentication — Schedule https://developer.hootsuite.com/docs/message-scheduling — Media https://developer.hootsuite.com/docs/uploading-media — Analytics overview https://developer.hootsuite.com/docs/analytics-overview — Rate limits https://developer.hootsuite.com/docs/api-rate-limits — Reference https://platform.hootsuite.com/docs/api/index.html
-- **Auth:** oauth2 — secret bindings: `client_id`, `client_secret`, `access_token`, `refresh_token`. Authorization Code (`scope` includes `offline` for refresh). Token `POST https://platform.hootsuite.com/oauth2/token`. Custom grants `member_app` / `organization_app` exist for **installed** apps (org grant: Enterprise install).
+What this node is for
 
-## Scope
+Hootsuite REST, schedule, list, analytics. Official Hootsuite REST API 1.0 at https://platform.hootsuite.com/v1. the engine: POST /messages, GET /messages, POST /analytics/posts. Supports com.hootsuite.messages.event.v1 webhooks.
 
-Enterprise-oriented social scheduler. `message_schedule` is `POST /v1/messages`; `message_list` is `GET /v1/messages` (outbound, max **4 weeks** window). Media: `POST /v1/media` → PUT bytes to the returned `uploadUrl` → attach `media[].id` on the message. `analytics_get` uses the Analytics API (`POST /v1/analytics/posts` and related) and requires the **Advanced Analytics** add-on plus OAuth scope **`analytics:read`**. `trigger` is Hootsuite **HTTP webhooks** (`com.hootsuite.messages.event.v1`), not a scrape. Publishing API **does not** support TikTok, YouTube, or Bluesky (overview, updated 2026-06-24). A **Developer** account may require Hootsuite approval (email when approved). First Dev Portal use can require a **developer review**. Honest: this is not an anonymous public API.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://platform.hootsuite.com/v1. Analytics needs Advanced Analytics and scope analytics:read. Customer owns the Developer Portal app.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `message_schedule` | POST | `/v1/messages` | Schedule text (+ optional media) to `socialProfileIds`. `scheduledSendTime` ISO-8601 **UTC ending in Z**, ≥ 5 minutes ahead (videos: ≥ 15 minutes; large videos: prefer ~1 hour) |
-| `message_list` | GET | `/v1/messages` | Outbound messages; required `startTime` + `endTime` (end ≤ start + 4 weeks) |
-| `analytics_get` | POST | `/v1/analytics/posts` | List published posts + lifetime metrics (Advanced Analytics). Profile daily metrics: `/v1/analytics/profiles` per using-the-api |
-| `trigger` | inbound POST | Hootsuite webhook to the workflow listen URL | Message state changes (`com.hootsuite.messages.event.v1`) |
+The calls you can run
 
-## Configuration parameters
+message_schedule
+Message Schedule. Method POST. Path /messages. The call requires text and scheduledSendTime. Body fields: text, scheduledSendTime, socialProfileIds, and emailNotification.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `message_list` | no | Chooses the row above |
-| `client_id` | string | yes | empty | no | App from Developer Portal |
-| `client_secret` | password | yes | empty | yes | Token / member_app |
-| `access_token` | password | yes | empty | yes | Bearer. Never on INPUT. |
-| `refresh_token` | password | no | empty | yes | Refresh tokens are **single-use** |
-| `member_id` | string | no | empty | no | `member_app` grant |
-| `timeout_seconds` | number | no | `30` | no | Floor 1 s. Upload PUT may use 60 s. |
+message_list
+Message List. Method GET. Path /messages. The call requires startTime and endTime. Query fields: startTime, endTime, state, and limit.
 
-## Ports
+analytics_get
+Analytics Get. Method POST. Path /analytics/posts. The call requires filters. Body fields: filters, limit, and cursor.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | `trigger` input is the webhook JSON. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | No secrets |
+trigger
+Trigger (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-FUNCTION ports: none.
+Input port: input
 
-## Input fields (by operation)
+This port is required. Send one object. Per-operation fields. No secrets. Example: {"text":"Hello","scheduledSendTime":"2026-08-21T15:00:00Z","socialProfileIds":["123"]}.
 
-### `operation = message_schedule`
+operation
+When this is not empty, it overrides the setting. Accepted values: message_schedule, message_list, analytics_get, trigger. trigger (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port).
+Optional.
+Allowed values: message_schedule (Message Schedule), message_list (Message List), analytics_get (Analytics Get), or trigger (Trigger (Incoming)). Default is message_schedule.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `text` | string | yes | Message body |
-| `social_profile_ids` | array | yes | Hootsuite profile **id**s (not `socialNetworkId`) from `GET /v1/socialProfiles` |
-| `scheduled_send_time` | string | yes | UTC ISO-8601 with `Z` |
-| `email_notification` | boolean | no | Default false |
+text
+Message_schedule body. Message text.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = message_list`
+scheduledSendTime
+Message_schedule body. UTC ISO-8601 ending in Z, at least 5 minutes ahead (videos: at least 15 minutes).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `start_time` | string | yes | ISO-8601 |
-| `end_time` | string | yes | ISO-8601; not later than 4 weeks after start |
-| `state` | string | no | `PENDING_APPROVAL` \| `REJECTED` \| `SENT` \| `SCHEDULED` \| `SEND_FAILED_PERMANENTLY` |
-| `social_profile_ids` | array | no | Repeat query key |
-| `limit` | number | no | Default 50; max 100 |
-| `cursor` | string | no | Pagination |
+socialProfileIds
+Message_schedule body. Array of Hootsuite profile ids (not socialNetworkId). Resolve via GET /v1/socialProfiles.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-### `operation = analytics_get`
+startTime
+Message_list query. ISO-8601. Required with endTime. Window max 4 weeks.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `kind` | string | no | `posts` (default) \| `profiles` |
-| `filters` | object | yes | Body as Analytics docs: social profile ids (**max 10** per call), reporting period (≤ 2 years history), network type |
-| `limit` | number | no | Max 100 |
-| `cursor` | string | no | Pagination |
+endTime
+Message_list query. ISO-8601. Not later than startTime + 4 weeks.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = trigger`
+filters
+Analytics_get body. Profile ids (max 10), reporting period (≤ 2 years), network type per Analytics docs.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `payload` | object | yes | Webhook body (`type`, `data.state`, `data.message.id`) |
+limit
+Analytics_get body. Max 100.
+Optional.
+Allowed values: a number. Default is 0.
 
-Ping events (`com.hootsuite.ping.event.v1`): accept and return `{ status: "ok" }` without treating as a message.
+cursor
+Analytics_get body pagination cursor.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Output fields (by operation)
+emailNotification
+Message_schedule emailNotification.
+Optional.
+Allowed values: yes or no. Default is no.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `messages` | array | schedule / list | `data[]` (id, state, text, scheduledSendTime) |
-| `analytics` | object | `analytics_get` | Provider JSON (cap body) |
-| `event_type` | string | `trigger` | e.g. `com.hootsuite.messages.event.v1` |
-| `message_id` | string | `trigger` | `data.message.id` |
-| `state` | string | `trigger` | Message state |
-| `error` | string | failure | Actionable, no secret |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx |
+state
+Message_list state.
+Optional.
+Allowed values: SCHEDULED, PENDING_APPROVAL, SENT, or DELETED. Leave it empty when you do not need it.
 
-## Legal
+Output port: output
 
-- Developer portal: https://developer.hootsuite.com — first-time **developer review** may apply; community signup is approval-gated.
-- API ToS: https://hootsuite.com/legal/api-terms-of-service — Developer terms also cited in OpenAPI as https://hootsuite.com/legal/dev-api-terms
-- Rate limits: **20 requests/second**, **100,000 calls/day**. Headers `X-Account-Quota`, `X-Account-Quota-Used`, `X-Account-Rate-Limit-Requests-Remaining`. HTTP **429** body may include `code` 1003 “Account plan limit exceeded”.
-- Analytics: user must have **Advanced Analytics**; app scope `analytics:read`. `POST /v1/analytics/posts` requires `profileId` in filters; `lastModified` ≤ 30 days; `reportingPeriod` ≤ 2 years. Max **10** social profile ids per analytics call. Paid analytics (`POST /v1/analytics/paid/{campaigns|adsets|ads}`) is a separate surface — do not fold it into organic `analytics_get`.
-- Messages and analytics contain social-network PII and copyrighted posts. Destination-network ToS still apply. No dashboard scrape.
+This port is required. You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound webhook events () emit normalized event data on output. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-## Implementation notes
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- JDK `HttpClient` only. Base `https://platform.hootsuite.com`. Authorize `https://platform.hootsuite.com/oauth2/auth`. Token `POST https://platform.hootsuite.com/oauth2/token`. Header `Authorization: Bearer {access_token}`. JSON `Content-Type: application/json;charset=utf-8` except media PUT to the returned `uploadUrl` (`Content-Type` + `Content-Length` must match `sizeBytes`).
-- Resolve profile ids with `GET /v1/socialProfiles` (or `GET /v1/me`) before schedule. Empty token → `{ error }` no HTTP.
-- Envelope: success `{ data, errors }`. Partial failure may return both. Map `errors[]` to `{ error }` (code, message, id) with secrets stripped.
-- Response cap **1_000_000** bytes. Timeout 30 s (60 s upload).
-- 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch. Truncate 240 chars; redact Bearer.
-- Do not auto-retry. Honor 429 with `retry_after_seconds`.
-- Webhooks: https://developer.hootsuite.com/docs/webhooks — `trigger` accepts `com.hootsuite.messages.event.v1` (and ignores ping). Message `webhookUrls` may be set on `POST /v1/messages` to push state changes.
-- Logs: operation, status, message ids, sizes — never tokens or file bytes.
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+Provider JSON (messages envelope or analytics).
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation when input.operation is blank. Accepted values: message_schedule, message_list, analytics_get, trigger. Selecting trigger (incoming webhook) reveals webhook_key (the webhook key), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: message_schedule (Message Schedule), message_list (Message List), analytics_get (Analytics Get), or trigger (Trigger (Incoming)). Default is message_list.
+
+Access token
+Hootsuite OAuth access token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT. Empty to no HTTP. Refresh tokens are single-use, rotate out of band.
+Required.
+Allowed values: the secret value.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 30. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional. The form shows this when the operation is trigger.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

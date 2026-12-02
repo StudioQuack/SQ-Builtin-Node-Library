@@ -1,155 +1,348 @@
-# Google Gemini
+GOOGLE GEMINI
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/google-gemini/`
-- **Researched:** 2026-08-20
-- **Official API:** Gemini API (Google AI Studio / Generative Language API) **v1beta** REST at `https://generativelanguage.googleapis.com/v1beta`
-- **Docs:** [Gemini API docs](https://ai.google.dev/gemini-api/docs) · [API reference](https://ai.google.dev/api) · [All methods](https://ai.google.dev/api/all-methods) · [Embeddings](https://ai.google.dev/gemini-api/docs/embeddings) · [Image generation](https://ai.google.dev/gemini-api/docs/image-generation) · [Video](https://ai.google.dev/gemini-api/docs/video)
-- **Auth:** `api_key` — secret binding: `api_key` (header `x-goog-api-key`)
+What this node is for
+Official Gemini API (Google AI Studio / Generative Language v1beta) on the v2 agent
+model contract (INPUT llm_input → OUTPUT llm_output). operation selects generateContent,
+Veo predictLongRunning, LRO poll, or embedContent.
 
-## Scope
+How it works
+Thinking models (gemini-2.5 / gemini-3+) auto-get generationConfig.thinkingConfig
+{includeThoughts:true, thinkingBudget:-1} unless the caller set one, so thought
+summaries stream on the thinking channel. Auth is StudioQuack secret api_key sent as
+x-goog-api-key. Image/audio/video/PDF use type file (platform ref-id). Docs:
+https://ai.google.dev/gemini-api/docs. Terms: https://ai.google.dev/gemini-api/terms.
+Never log api_key. The usual host is https://generativelanguage.googleapis.com. The
+api_key setting is sent in the x-goog-api-key header. If timeout_seconds is empty, the
+call waits 300 seconds. Each operation does one call. The public Gemini text guide also
+describes an Interactions API. This node calls generateContent on
+generativelanguage.googleapis.com with the model ids in its settings.
 
-First-party **Gemini API** (AI Studio keys), **not** Vertex / Agent Platform. One node; `operation` selects the HTTP method. Chat, audio, image, and video **understanding** all use `generateContent` (multimodal `contents.parts`). Native image/video **generation** also uses `generateContent` with image/video models as of 2026-08-20. The node exposes **IN `llm_input` / OUT `llm_output`** only.
+chat
+Sends POST
+https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent. This
+call needs messages.
 
-**Interactions API** (`POST /v1beta/interactions`) is GA and Google-recommended for new apps; **do not use it in v1 of this node** — `generateContent` maps 1:1 onto the Agent `model` port without server-side conversation state.
+generate_image
+Sends POST
+https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent. This
+call needs messages.
 
-**Imagen `:predict`:** official Imagen docs state models are **deprecated and shut down on 2026-08-17**. Do **not** call `imagen-*:predict`. Use Nano Banana / Gemini image models via `generate_image` → `:generateContent`.
+generate_video
+Sends POST
+https://generativelanguage.googleapis.com/v1beta/models/{model}:predictLongRunning. This
+call has no required input fields of its own.
 
-**Dropped catalog verbs:** `analyze_audio`, `transcribe`, `analyze_image`, `analyze_video` — not distinct RPCs; they are `chat` with audio/image/video `parts` (Files API or inline, resolved from platform `file` refs).
+download_video
+Sends GET https://generativelanguage.googleapis.com/v1beta/{operation_name}. This call
+needs operation_name.
 
-## Operations (`operation` config values)
+embeddings
+Sends POST https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent.
+This call has no required input fields of its own.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `chat` | POST | `/v1beta/models/{model}:generateContent` (stream: `:streamGenerateContent`) | Text + multimodal understanding + tools. Default Agent model op. |
-| `generate_image` | POST | `/v1beta/models/{model}:generateContent` | Image models (e.g. `gemini-3.1-flash-image`, `gemini-3-pro-image`). Not Imagen. |
-| `generate_video` | POST | `/v1beta/models/{model}:generateContent` | Veo / Gemini Omni video models per [Video generation](https://ai.google.dev/gemini-api/docs/video). If the chosen model still documents `:predictLongRunning`, use that RPC instead (same operation). |
-| `download_video` | GET | `/v1beta/{name}` (Operations) then fetch the generated file URI / Files resource | Poll a long-running video job; store result as platform `file`. |
-| `embeddings` | POST | `/v1beta/models/{model}:embedContent` | Vectors (`gemini-embedding-2` / `gemini-embedding-001`). |
+Input port: llm_input
+This port is required. v2 LLM request so this node can sit on the AI Agent model
+FUNCTION port. Shape: {messages, tools?, contents?, generationConfig?, instances?,
+operation_name?, file?}. Image/audio/video/PDF use type file (platform ref-id), never
+inline bytes. Do not put api_key here.
 
-Retired / unofficial verbs are omitted, not listed as "later".
+messages
+Conversation for chat / generate_image. Gemini REST field is contents (role user,
+model). this node does not remap messages→contents; send contents as well when the
+engine does not. Example: [{"role":"user","content":"Hello"}].
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Configuration parameters
+contents
+GenerateContentRequest.contents. Prefer this for a faithful REST body.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `chat` | no | Row above |
-| `api_key` | password | yes at runtime | | **yes** | AI Studio key. Header `x-goog-api-key`. Never on INPUT. |
-| `model` | string | yes for generate/embed | `gemini-3.5-flash` | no | Model id in the URL path (`models/{model}`) |
-| `base_url` | string | no | `https://generativelanguage.googleapis.com` | no | Host only |
-| `api_version` | string | no | `v1beta` | no | Path prefix. `v1` is valid for some generateContent image examples; default **v1beta** matches the live reference curl. |
-| `top_p` | number | no | omit | no | `generationConfig.topP` |
-| `top_k` | number | no | omit | no | `generationConfig.topK` |
-| `max_output_tokens` | number | no | omit | no | `generationConfig.maxOutputTokens` |
-| `response_mime_type` | string | no | omit | no | e.g. `application/json` for structured output |
-| `safety_settings` | string | no | omit | no | JSON array of `{category, threshold}` as in GenerateContentRequest |
-| `stream` | select | no | `true` | no | `chat` only. Port override wins. |
-| `timeout_seconds` | number | no | `300` | no | Read timeout; video generate/poll may need 600 |
+tools
+Optional functionDeclarations / Google tools. Omit or [] sends no tools. Do not enable
+googleSearch unless the operator opts in (separate terms).
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-File payloads use type `file` (platform ref-id), never inline bytes, on both this table and the ports below.
+file
+Platform file ref-id for multimodal parts (image/audio/video/PDF). Never inline bytes.
+This field is optional.
+Allowed values: a file.
 
-## Ports
+operation_name
+LRO name from generate_video for download_video (GET /v1beta/{operation_name}).
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | v2 LLM object + per-operation fields | Same unwrap rules as OpenAI Models |
-| `llm_output` | OUTPUT | `{ result }` | Failures in `result.error`. No secrets. |
+inputFiles
+user-uploaded files and voice clips for the model
+This field is optional.
+Allowed values: a file.
 
-FUNCTION ports: none.
+kind
+Part of inputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-## Input fields (by operation)
+mime_type
+Part of inputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-### `operation = chat`
+source
+Part of inputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-**POST** `{base}/{api_version}/models/{model}:generateContent`  
-Stream: **POST** `...:streamGenerateContent` (`alt=sse` or JSON stream as documented).
+data
+Part of inputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | list | yes | Map roles: `user`/`model` (Gemini uses `model` not `assistant`). `system` → `systemInstruction`. `tool` → `functionResponse` parts. Content blocks: `text`; `inline_data` from platform `file` (image/audio/video/PDF) with MIME; or `file_data.file_uri` after Files upload. |
-| `tools` | list | no | `{name, description, request}` → `functionDeclarations`. Optional Google tools (`googleSearch`, etc.) only if explicitly present in `options.google_tools` — do not enable Search by default (separate ToS). |
-| `tool_config` | object | no | `functionCallingConfig.mode`: `AUTO` / `ANY` / `NONE` |
-| `system_instruction` | string | no | Overrides system messages |
-| `generation_config` | object | no | Merged over instance knobs: `temperature`, `topP`, `topK`, `maxOutputTokens`, `stopSequences`, `candidateCount` (use 1), `responseMimeType`, `responseSchema`, `thinkingConfig` |
-| `safety_settings` | list | no | Overrides config JSON |
-| `cached_content` | string | no | Resource name of a context cache |
-| `stream` | boolean | no | |
+name
+Part of inputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
 
-Do not put `data:` base64 in graph JSON. Inline only on the HTTPS body after resolving a `file` ref. Files API: resumable **POST** `/upload/{api_version}/files` then reference `files/{id}` (documented max ~2 GB / 48h persistence).
+systemInstruction
+Request-body parameter systemInstruction for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-### `operation = generate_image`
+generationConfig
+Request-body parameter generationConfig for operations: chat, generate_image.
+This field is optional.
+Allowed values: any text.
 
-Same RPC as `chat`. Default model if config still points at a text Flash id: require an image-capable id (operator sets `model`).
+safetySettings
+Request-body parameter safetySettings for operations: chat, generate_image.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | list | yes | Last user text = prompt. Optional image `file` parts for edit/compose. |
-| `generation_config` | object | no | Image size / aspect via current `imageConfig` / `generationConfig` fields documented for that model (e.g. aspect ratio, resolution 512/1K/2K/4K where supported). |
-| `n` | number | no | Prefer `candidateCount` 1; extra candidates only if the model documents it. |
+toolConfig
+Request-body parameter toolConfig for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-### `operation = generate_video`
+cachedContent
+Request-body parameter cachedContent for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | list | yes | Text prompt; optional image `file` for image-to-video. |
-| `model` | string | no | Veo / Omni video model id |
-| `generation_config` | object | no | Duration, aspect, audio (Veo native audio) as documented for that model |
-| `operation_name` | string | no | Unused on create |
+instances
+Request-body parameter instances for operation: generate_video.
+This field is optional.
+Allowed values: a list.
 
-If the live model card still requires **POST** `/v1beta/models/{model}:predictLongRunning` with `{instances:[{prompt}], parameters}`, send that body instead of GenerateContentRequest. Record the returned Operation `name` on `result`.
+parameters
+Request-body parameter parameters for operation: generate_video.
+This field is optional.
+Allowed values: an object.
 
-### `operation = download_video`
+prompt
+Request-body parameter prompt for operation: generate_video.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `operation_name` | string | yes | e.g. `operations/…` from `generate_video` |
-| `poll_timeout_seconds` | number | no | Cap wait inside this invoke (default 120; remaining polls are a new invoke) |
+content
+Request-body parameter content for operation: embeddings.
+This field is optional.
+Allowed values: any text.
 
-Handler: GET `{base}/{api_version}/{operation_name}` until `done`. On success, download the video URI / Files resource into a platform `file` ref (never return raw bytes on the port). If `generateContent` already returned inline video, this op is unnecessary — return `error` explaining the result is already on `generate_video`.
+embedContentConfig
+Embedding options object for operation embeddings, sent as body field embedContentConfig
+(replaces the deprecated top-level taskType / title / outputDimensionality). Keys:
+taskType (RETRIEVAL_QUERY, RETRIEVAL_DOCUMENT, SEMANTIC_SIMILARITY, CLASSIFICATION,
+CLUSTERING, QUESTION_ANSWERING, FACT_VERIFICATION, CODE_RETRIEVAL_QUERY), title (only
+with RETRIEVAL_DOCUMENT), outputDimensionality (integer), autoTruncate (boolean).
+Example:
+{"taskType":"RETRIEVAL_DOCUMENT","title":"Handbook","outputDimensionality":768}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### `operation = embeddings`
+Output port: llm_output
+This port is required. v2 LLM response envelope. Success includes status/data from this
+node. Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-**POST** `/v1beta/models/{model}:embedContent`
+status
+ok on HTTP 2xx. Absent on failure.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` or `text` | list / string | one required | `content.parts[].text` (and optional image/audio/PDF parts for `gemini-embedding-2`) |
-| `task_type` | string | no | e.g. `RETRIEVAL_QUERY`, `RETRIEVAL_DOCUMENT`, `SEMANTIC_SIMILARITY`, `CLASSIFICATION`, `CLUSTERING` |
-| `title` | string | no | Document title when task is retrieval document |
-| `output_dimensionality` | number | no | `gemini-embedding-2`: 128–3072 (docs recommend 768 / 1536 / 3072) |
+data
+Parsed Gemini JSON (GenerateContentResponse, Operation, or EmbedContentResponse).
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Output fields (by operation)
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `result.role` | string | chat / image / video text | `assistant` |
-| `result.content` | list | success | Concatenated `candidates[0].content.parts` text |
-| `result.tool_calls` | list | functionCall parts | `{id, name, args, type:"tool_call"}` |
-| `result.thoughts` | list | thinking parts | |
-| `result.output_files` | list | image/video | `{type, mime_type, source:"file", data:<ref-id>, name}` — **not** inline base64 on the port |
-| `result.finish_reason` | string | chat | Map `finishReason`: `STOP`→`stop`, `MAX_TOKENS`→`length`, `SAFETY`→`content_filter`, `RECITATION`, etc. |
-| `result.usage` | object | when `usageMetadata` present | `promptTokenCount`→`prompt_tokens`, `candidatesTokenCount`→`completion_tokens`, `totalTokenCount` |
-| `result.safety_ratings` | list | when present | Pass through categories/probabilities (no extra logging of prompt text) |
-| `result.embedding` | list of number | embeddings | First `embedding.values` |
-| `result.embeddings` | list | embeddings batch if used | |
-| `result.operation_name` | string | generate_video LRO | For `download_video` |
-| `result.error` | string | failure | Redacted |
+outputFiles
+files produced by the model, e.g. generated images/audio
+This field is optional.
+Allowed values: a file.
 
-## Legal
+kind
+Part of outputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-- ToS: [Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms) **and** [Google APIs Terms](https://developers.google.com/terms). Paid vs unpaid data-use rules differ (unpaid / AI Studio may allow Google to use prompts to improve products; paid Cloud-billed quota generally does not — operator must read the live Additional Terms).
-- Grounding with Google Search is a **separate** Service with extra terms; do not turn it on unless the operator opts in.
-- Rate limits: per-project RPM/TPM published in AI Studio / [rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) (page fetch timed out on 2026-08-20 — implementer must copy current free/paid tables from that URL at build time). HTTP 429 → `result.error`, no automatic backoff storm.
-- PII / residency: traffic goes to Google Generative Language. Not the same DPA as Vertex. PHI only with a covering agreement. Minimize.
-- Official-API-first: no scrape of AI Studio UI.
+mime_type
+Part of outputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-## Implementation notes
+source
+Part of outputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-- JDK HTTP only. Header `x-goog-api-key` (do not put the key in query strings in logs/URLs that get logged).
-- Connect 15s; read `timeout_seconds`. Video LRO: poll every 5s, jitter, stop at `poll_timeout_seconds`.
-- Stream: SSE `data:` JSON chunks of `GenerateContentResponse`; `emitPartial` for text/thinking.
-- Retry: none on 429; one retry on 503/500.
-- Inline payload cap: prefer Files API above **20 MB**; documented inline ceiling up to **100 MB** (50 MB PDFs) — still resolve from `file` refs, never graph JSON.
-- Error mapping: JSON `error.message` / `error.status` (`INVALID_ARGUMENT`, `UNAUTHENTICATED`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE`) → `result.error`. Redact API keys.
-- Egress: `generativelanguage.googleapis.com:443`.
+data
+Part of outputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
+
+name
+Part of outputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
+
+Settings
+
+Operation
+Official Gemini verb. EXACT values: chat, generate_image, generate_video,
+download_video, embeddings. Default chat = POST /v1beta/models/{model}:generateContent.
+This setting is required. The default is chat.
+Allowed values: chat, generate_image, generate_video, download_video, or embeddings.
+
+API Key
+Stored name: api_key. Google AI Studio API key. Sent as header x-goog-api-key.
+StudioQuack secret binding only. Never logged. Empty → error 'api_key is required'.
+This setting is required.
+Allowed values: a secret value.
+
+Model
+Model id in the URL path (models/{model}). Default gemini-3.7-flash (latest stable
+Flash). Chat: gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash,
+gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-3.1-pro-preview,
+gemini-3-flash-preview; previous gemini-2.5-flash / gemini-2.5-pro /
+gemini-2.5-flash-lite (shutdown 2026-10-16). Image: gemini-3.1-flash-image (Nano Banana
+2), gemini-3.1-flash-lite-image, gemini-3-pro-image, gemini-2.5-flash-image. Video:
+veo-3.1-generate-preview / veo-3.1-lite-generate-preview. Embeddings:
+gemini-embedding-2-preview / gemini-embedding-001. Verify live list in AI Studio. Docs:
+https://ai.google.dev/gemini-api/docs/models .
+This setting is optional. The default is gemini-3.7-flash.
+Allowed values: gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash,
+gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-3.1-pro-preview,
+gemini-3-flash-preview, gemini-2.5-flash, gemini-2.5-pro, gemini-2.5-flash-lite,
+gemini-3.1-flash-image, gemini-3.1-flash-lite-image, gemini-3-pro-image,
+gemini-2.5-flash-image, veo-3.1-generate-preview, veo-3.1-lite-generate-preview,
+gemini-embedding-2-preview, or gemini-embedding-001.
+
+Generationconfig
+Request-body parameter generationConfig for operations: chat, generate_image.
+This setting is optional.
+Allowed values: any text.
+
+Messages
+Conversation for chat / generate_image. Gemini REST field is contents (role user,
+model). this node does not remap messages→contents; send contents as well when the
+engine does not. Example: [{"role":"user","content":"Hello"}].
+This setting is optional.
+Allowed values: an object.
+
+Cachedcontent
+Request-body parameter cachedContent for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Contents
+GenerateContentRequest.contents. Prefer this for a faithful REST body.
+This setting is optional.
+Allowed values: an object.
+
+Systeminstruction
+Request-body parameter systemInstruction for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Tools
+Optional functionDeclarations / Google tools. Omit or [] sends no tools. Do not enable
+googleSearch unless the operator opts in (separate terms).
+This setting is optional.
+Allowed values: a list.
+
+Safetysettings
+Request-body parameter safetySettings for operations: chat, generate_image.
+This setting is optional.
+Allowed values: any text.
+
+Toolconfig
+Request-body parameter toolConfig for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Parameters
+Request-body parameter parameters for operation: generate_video.
+This setting is optional.
+Allowed values: an object.
+
+Instances
+Request-body parameter instances for operation: generate_video.
+This setting is optional.
+Allowed values: a list.
+
+Prompt
+Request-body parameter prompt for operation: generate_video.
+This setting is optional.
+Allowed values: any text.
+
+Operation Name
+Stored name: operation_name. LRO name from generate_video for download_video (GET
+/v1beta/{operation_name}).
+This setting is optional.
+Allowed values: any text.
+
+Content
+Request-body parameter content for operation: embeddings.
+This setting is optional.
+Allowed values: any text.
+
+Embedcontentconfig
+Embedding options object for operation embeddings, sent as body field embedContentConfig
+(replaces the deprecated top-level taskType / title / outputDimensionality). Keys:
+taskType (RETRIEVAL_QUERY, RETRIEVAL_DOCUMENT, SEMANTIC_SIMILARITY, CLASSIFICATION,
+CLUSTERING, QUESTION_ANSWERING, FACT_VERIFICATION, CODE_RETRIEVAL_QUERY), title (only
+with RETRIEVAL_DOCUMENT), outputDimensionality (integer), autoTruncate (boolean).
+Example:
+{"taskType":"RETRIEVAL_DOCUMENT","title":"Handbook","outputDimensionality":768}.
+This setting is optional.
+Allowed values: an object.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 300. Floor 1. Video LRO may need
+600.
+This setting is optional. The default is 300.
+Allowed values: a number.
+
+Stream
+Purpose: controls whether Google Gemini requests a streamed completion and fans live
+deltas through helper emitPartial. Canonical flag. When true the node POSTs stream:true,
+parses SSE data: lines, emitPartial("thinking", delta) for reasoning/thinking and
+emitPartial("answer", delta) for content; thoughts also appear on
+llm_output.result.thoughts / thinking; finish_reason, usage and tool_calls are assembled
+at the end. Accepted: select true, false. Default: true. Invalid/blank → true. Example:
+true.
+This setting is optional. The default is true.
+Allowed values: true or false.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

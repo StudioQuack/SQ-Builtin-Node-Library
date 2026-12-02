@@ -1,143 +1,296 @@
-# Perplexity
+PERPLEXITY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/perplexity/`
-- **Researched:** 2026-08-20
-- **Official API:** Perplexity AI API **1.0.0** (OpenAPI `info.version`); host `https://api.perplexity.ai`
-- **Docs:** [Sonar quickstart](https://docs.perplexity.ai/docs/sonar/quickstart), [Sonar POST /v1/sonar](https://docs.perplexity.ai/api-reference/sonar-post), [OpenAI compatibility](https://docs.perplexity.ai/docs/sonar/openai-compatibility), [Search API](https://docs.perplexity.ai/docs/search/quickstart), [Search POST /search](https://docs.perplexity.ai/api-reference/search-post), [Agent API](https://docs.perplexity.ai/docs/agent-api/quickstart.md), [Agent POST /v1/agent](https://docs.perplexity.ai/api-reference/agent-post.md)
-- **Auth:** api_key — secret binding: `api_key`
+What this node is for
+Official Perplexity Agent + Search APIs on the v2 agent model contract (INPUT llm_input
+→ OUTPUT llm_output). operation selects chat (POST /v1/agent, grounded answer with
+citations; successor to POST /v1/sonar which retires 2026-09-27) or search (POST
+/search, ranked results[]).
 
-## Scope
+How it works
+Chat body field is Agent input (string or [{role,content}] items), not Sonar messages.
+Auth is StudioQuack secret api_key sent as Bearer. Docs:
+https://docs.perplexity.ai/docs/agent-api/quickstart. Terms:
+https://www.perplexity.ai/hub/legal/perplexity-api-terms-of-service. Never log api_key.
+The usual host is https://api.perplexity.ai. The api_key setting is sent in the
+Authorization header as a bearer token. If timeout_seconds is empty, the call waits 300
+seconds. Each operation does one call. The public Perplexity Agent API quickstart is the
+chat operation. This node sends that call to POST /v1/agent and also has a search
+operation. The key is a bearer token.
 
-One node for Perplexity AI, Inc. Two **different** first-party HTTP APIs:
+chat
+Sends POST https://api.perplexity.ai/v1/agent. This call has no required input fields of
+its own.
 
-1. **Chat (grounded answer)** — OpenAI-compatible Sonar chat, canonical `POST /v1/sonar` (alias `POST /chat/completions`). Returns prose + citations, not a `results[]` array.
-2. **Search** — `POST /search`. Returns ranked `{title, url, snippet, date, last_updated}`. This is **not** invented: it is a separate Search API.
+search
+Sends POST https://api.perplexity.ai/search. This call needs query.
 
-Ports are `llm_input` / `llm_output` so `chat` can sit on the Agent `model` port.
+Input port: llm_input
+This port is required. v2 LLM request so this node can sit on the AI Agent model
+FUNCTION port. Shape: {input, messages?, tools?, stream?, model?, query?}. Chat requires
+Agent input. Do not put api_key here.
 
-**Sonar deprecation (official, 2026-08-20):** docs state “Sonar Chat Completions is now Agent API. Sonar will be supported until **September 27, 2026**.” New StudioQuack work should default `chat_surface=agent` (`POST /v1/agent`, alias `POST /v1/responses`). Keep `chat_surface=sonar` until that sunset so existing OpenAI-shaped `messages` map 1:1. After 2026-09-27, drop Sonar.
+messages
+v2 AI Agent transcript. Agent API chat does not send this field, copy the same
+{role,content} items (or a string prompt) onto input. Kept for port-schema stability.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-Do not scrape perplexity.ai web search. Do not call OpenRouter for Perplexity.
+input
+Required for operation=chat (POST /v1/agent). String prompt or list of {role, content}
+items (type:message optional). Example: [{"role":"user","content":"What is quantum
+computing?"}]. Copy v2 messages here. Do not put api_key here.
+This field is optional.
+Allowed values: an object.
 
-## Operations (`operation` config values)
+query
+Search string (or string[]) for operation=search. Required for search. Example: official
+Perplexity API rate limits.
+This field is optional.
+Allowed values: any text.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `chat` | POST | `/v1/agent` (default) or `/v1/sonar` | Grounded answer / Agent model port |
-| `search` | POST | `/search` | Raw web results for the workflow to rank |
+file
+Platform file ref-id if a later Agent path accepts documents. Never inline bytes.
+This field is optional.
+Allowed values: a file.
 
-## Configuration parameters
+inputFiles
+user-uploaded files and voice clips for the model
+This field is optional.
+Allowed values: a file.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `chat` | no | `chat` \| `search` |
-| `api_key` | password | yes | — | **yes** | `Authorization: Bearer`. Never on INPUT. Never log. |
-| `model` | string | `chat` | `sonar-pro` (sonar) / required for agent | no | Sonar enum: `sonar`, `sonar-pro`, `sonar-deep-research`, `sonar-reasoning-pro`. Agent: `provider/model` e.g. `openai/gpt-5.6-sol`. |
-| `chat_surface` | select | no | `agent` | no | `agent` \| `sonar`. Sonar sunset 2026-09-27. |
-| `return_images` | boolean | no | false | no | Sonar |
-| `return_related_questions` | boolean | no | false | no | Sonar |
-| `disable_search` | boolean | no | false | no | Sonar: answer from weights only |
-| `temperature` | number | no | omit | no | Sonar 0–2 |
-| `max_tokens` | number | no | omit | no | Sonar max 128000 |
-| `stream` | select | no | `true` for `chat` | no | SSE. Search is non-stream. |
-| `timeout_seconds` | number | no | `300` | no | Deep research needs the full budget. Connect 15s. |
+kind
+Part of inputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-## Ports
+mime_type
+Part of inputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | object | Chat: messages/tools. Search: `query` or last user text. |
-| `llm_output` | OUTPUT | `{ result: … }` | Include `citations` / `search_results` on chat; `results` on search |
+source
+Part of inputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-FUNCTION ports: none.
+data
+Part of inputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
 
-## Input fields (by operation)
+name
+Part of inputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
 
-### `operation = chat` + `chat_surface=sonar`
+instructions
+Request-body parameter instructions for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-`POST /v1/sonar` body (`ApiChatCompletionsRequest`):
+models
+Request-body parameter models for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `model` | string | yes | `sonar` \| `sonar-pro` \| `sonar-deep-research` \| `sonar-reasoning-pro` |
-| `messages` | list | yes | Conversation; OpenAI chat roles |
-| `max_tokens` | integer | no | >0, ≤128000 |
-| `stream` | boolean | no | default false on API |
-| `stop` | string \| string[] | no | |
-| `temperature` | number | no | 0–2 |
-| `top_p` | number | no | 0–1 |
-| `response_format` | object | no | `text` or `json_schema` |
-| `web_search_options` | object | no | Search knobs object |
-| `search_mode` | string | no | `web` \| `academic` \| `sec` |
-| `return_images` | boolean | no | Image hits in response |
-| `return_related_questions` | boolean | no | Follow-ups |
-| `enable_search_classifier` | boolean | no | Model decides whether to search |
-| `disable_search` | boolean | no | No web search |
-| `search_domain_filter` | string[] | no | Allowlist domains |
-| `search_language_filter` | string[] | no | ISO 639-1 |
-| `search_recency_filter` | string | no | `hour`\|`day`\|`week`\|`month`\|`year` |
-| `search_after_date_filter` / `search_before_date_filter` | string | no | `MM/DD/YYYY` |
-| `last_updated_after_filter` / `last_updated_before_filter` | string | no | `MM/DD/YYYY` |
-| `image_format_filter` / `image_domain_filter` | string[] | no | Image filters |
-| `stream_mode` | string | no | `full` \| `concise` |
+max_output_tokens
+Request-body parameter max_output_tokens for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-Map Agent `tools` to OpenAI function tools only if Sonar documents tool calling for that model; otherwise ignore tools and rely on built-in search. ⚠️ verify: tool calling on Sonar vs Agent API.
+max_tokens
+Request-body parameter max_tokens for operations: chat, search.
+This field is optional.
+Allowed values: any text.
 
-### `operation = chat` + `chat_surface=agent`
+max_steps
+Request-body parameter max_steps for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-`POST /v1/agent` body (`ResponsesRequest`): `input` (required; string or input items — convert `messages` to Agent `input`), `instructions` (system text), `model` or `models[]` (max 5) or `preset` (`fast`\|`low`\|`medium`\|`high`\|`xhigh`), `max_output_tokens` (**required** for `anthropic/*`), `max_steps` (1–100), `tools` (including `{type:"web_search", search_context_size?}`), `stream`, `background` (async + poll `GET /v1/responses/{id}` — v1 should keep `background=false` and wait).
+temperature
+Request-body parameter temperature for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-### `operation = search`
+top_p
+Request-body parameter top_p for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-`POST /search` body (`ApiSearchRequest`):
+tools
+Request-body parameter tools for operation: chat.
+This field is optional.
+Allowed values: a list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string \| string[] | **yes** | From `options.query` or last user message |
-| `max_results` | integer | no | 1–20, default 10 |
-| `search_context_size` | string | no | `low` \| `medium` \| `high` (default high). Omit if using token caps. |
-| `max_tokens` | integer | no | 1–1_000_000 total extract |
-| `max_tokens_per_page` | integer | no | 1–1_000_000 |
-| `country` | string | no | ISO 3166-1 alpha-2 |
-| `search_language_filter` | string[] | no | max 20, 2-char codes |
-| `search_domain_filter` | string[] | no | max 20 |
-| `search_recency_filter` | string | no | hour/day/week/month/year |
-| date filters | string | no | `MM/DD/YYYY` as documented |
+skills
+Request-body parameter skills for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+response_format
+Request-body parameter response_format for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `role` | string | always | `"assistant"` |
-| `content` | list | chat success | Answer text. Search: compact summary of hits. |
-| `citations` | list | sonar chat | Source URLs / citation objects Perplexity returns |
-| `search_results` | list | sonar when present | Structured hits alongside the answer |
-| `related_questions` | list | if requested | Follow-ups |
-| `images` | list | if `return_images` | Image URLs — do not fetch bytes unless the workflow asks; store as `file` if downloaded |
-| `results` | list | **search** | `{title, url, snippet, date?, last_updated?}` |
-| `id` | string | search / chat | Search `id`; chat completion id |
-| `finish_reason` | string | chat | |
-| `usage` | object | chat | Token usage when returned |
-| `error` | string | failure | Redacted. HTTP 422 → validation `detail[]` |
+reasoning
+Request-body parameter reasoning for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-Cite sources in `content` when citations exist (catalog: grounded-search ToS; cite sources).
+language_preference
+Request-body parameter language_preference for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-## Legal
+previous_response_id
+Request-body parameter previous_response_id for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-- ToS: [Perplexity API Terms of Service](https://www.perplexity.ai/hub/legal/perplexity-api-terms-of-service) (Sonar and Agentic Research API customers). Third-party models on Agent API have additional terms listed by Perplexity.
-- Search vs Sonar: different products and **pricing**. Search is metered per request/context size; Sonar/Agent add tokens + search. See [docs.perplexity.ai](https://docs.perplexity.ai/) pricing pages.
-- PII: queries and conversation leave the host to Perplexity (US). Customer is controller. Grounded answers include third-party web content — copyright stays with sources; cite; no paywall bypass.
-- Official-API-first: `api.perplexity.ai` only.
+background
+Request-body parameter background for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-## Implementation notes
+max_results
+Request-body parameter max_results for operation: search.
+This field is optional.
+Allowed values: a number.
 
-- JDK HTTP only. Connect 15s; 300s request (deep research may need 600s — expose `timeout_seconds`).
-- Headers: `Authorization: Bearer`, `Content-Type: application/json`.
-- Streaming: Sonar SSE; Agent SSE when `stream:true`. `emitPartial` for answer tokens.
-- No 429 retry. 422 is validation (do not retry).
-- `search` does not need an LLM model; ignore `model` or allow it unused.
-- Empty key → `Missing api_key configuration.` Chat without messages → `No input received on 'llm_input' port.` Search without query → `Missing query.`
-- Egress: `api.perplexity.ai:443`.
-- After 2026-09-27, fail `chat_surface=sonar` with a clear migration error pointing at Agent API.
+search_context_size
+Request-body parameter search_context_size for operation: search.
+This field is optional.
+Allowed values: a number.
+
+max_tokens_per_page
+Request-body parameter max_tokens_per_page for operation: search.
+This field is optional.
+Allowed values: a number.
+
+country
+Request-body parameter country for operation: search.
+This field is optional.
+Allowed values: any text.
+
+search_language_filter
+Request-body parameter search_language_filter for operation: search.
+This field is optional.
+Allowed values: any text.
+
+search_domain_filter
+Request-body parameter search_domain_filter for operation: search.
+This field is optional.
+Allowed values: any text.
+
+search_recency_filter
+Request-body parameter search_recency_filter for operation: search.
+This field is optional.
+Allowed values: any text.
+
+search_after_date_filter
+Request-body parameter search_after_date_filter for operation: search.
+This field is optional.
+Allowed values: any text.
+
+search_before_date_filter
+Request-body parameter search_before_date_filter for operation: search.
+This field is optional.
+Allowed values: any text.
+
+Output port: llm_output
+This port is required. v2 LLM response envelope. Chat is Agent API JSON (output_text /
+output[] / citations). Search includes results[]. Errors raise a BPMN error for the
+error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status,
+REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx. Absent on failure.
+This field is optional.
+Allowed values: any text.
+
+data
+Parsed Perplexity JSON (Agent response with output_text / citations, or Search
+results[]).
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+outputFiles
+files produced by the model, e.g. generated images/audio
+This field is optional.
+Allowed values: a file.
+
+kind
+Part of outputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
+
+mime_type
+Part of outputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
+
+source
+Part of outputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
+
+data
+Part of outputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
+
+name
+Part of outputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
+
+Settings
+
+Operation
+Official Perplexity verb. EXACT values: chat, search. Default chat = POST /v1/agent
+(Sonar POST /v1/sonar retires 2026-09-27). search = POST /search (separate Search API,
+not invented).
+This setting is required. The default is chat.
+Allowed values: chat or search.
+
+API Key
+Stored name: api_key. Perplexity API key. Sent as Authorization: Bearer. StudioQuack
+secret binding only. Never logged. Empty → error 'api_key is required'.
+This setting is required.
+Allowed values: a secret value.
+
+Model
+Agent API model id in provider/model format when not using preset. Official example:
+perplexity/sonar. Put on llm_input so this node sends it. Ignored for operation=search.
+Docs: https://docs.perplexity.ai/docs/agent-api/models .
+This setting is optional. The default is perplexity/sonar.
+Allowed values: perplexity/sonar.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 300. Floor 1. Deep research needs
+the full budget.
+This setting is optional. The default is 300.
+Allowed values: a number.
+
+Stream
+Agent API SSE (stream:true). Engine collector format is responses-sse (OpenAI Responses
+events: response.output_text.delta → answer; reasoning deltas → thinking). Default true
+so llm_input is merged and live emitPartial fans Agent deltas. Set false for a
+single-shot POST (then send fields on an input port, this node is llm_input-only).
+EXACT: true, false.
+This setting is optional. The default is true.
+Allowed values: true or false.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

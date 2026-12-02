@@ -1,195 +1,126 @@
-# GCP Secret Manager
+GCP SECRET MANAGER
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/gcp-secret-manager/`
-- **Researched:** 2026-08-20
-- **Official API:** Secret Manager API v1 (`secretmanager.googleapis.com`)
-- **Docs:** https://cloud.google.com/secret-manager/docs/reference/rest
-- **Auth:** serviceAccountJson | oauth2 — secret bindings: `serviceAccountJson`, `oauthAccessToken` / `oauthRefreshToken`+`oauthClientId`+`oauthClientSecret`
+What this node is for
+This node reads a secret version, adds a version, creates a secret, reads secret metadata, lists secrets, destroys a version, and deletes a secret in Google Secret Manager. The payload is secret material. Do not log it. Bind it into the secret store.
 
-## Scope
+How it works
+Calls go to https://secretmanager.googleapis.com/v1. The token is sent as a bearer token. This node does not mint a token from a service account file. Paths start with /projects/ and the project id.
 
-One node for Google Cloud Secret Manager. Calls REST v1 on `https://secretmanager.googleapis.com` (optional regional endpoint **UNVERIFIED** for this node: default global only unless `location` is set). Designer picks `operation`.
+Access is GET .../secrets/ and the secret id /versions/ and the version, then :access. The version default in settings is latest. Add version is POST .../secrets/ and the secret id :addVersion. The bytes are nested as payload.data. Create is POST .../secrets with the secret id on the query. Get is GET the secret. List is GET the secrets collection. Destroy is POST the version :destroy. Delete is DELETE the secret.
 
-**Secret-value rule:** `access-secret-version` returns metadata + `secretRef` — never `payload.data` on OUTPUT. `add-secret-version` / `create-secret` payload bytes come from SQ secret bindings. `get-secret` / `list-secrets` are metadata-only (Google does not return secret data on those methods). Never log secret material.
+Listen does not call Secret Manager. It is an inbound event. There is no webhook key on this node.
 
-Do not call Secret Manager v1beta1. Do not use a vendor SDK.
+If the input leaves operation blank, the operation setting is used. A blank version on access uses the Version setting, whose default is latest.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token or the secret bytes in a log.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `access-secret-version` | GET | `/v1/projects/{projectId}/secrets/{secretId}/versions/{version}:access` | Read version payload → `secretRef`. `latest` allowed |
-| `add-secret-version` | POST | `/v1/projects/{projectId}/secrets/{secretId}:addVersion` | Attach a new `SecretVersion` |
-| `create-secret` | POST | `/v1/projects/{projectId}/secrets?secretId={secretId}` | Create empty Secret (metadata + replication) |
-| `get-secret` | GET | `/v1/projects/{projectId}/secrets/{secretId}` | Secret metadata only |
-| `list-secrets` | GET | `/v1/projects/{projectId}/secrets` | List Secret resources (no payloads) |
-| `destroy-secret-version` | POST | `/v1/projects/{projectId}/secrets/{secretId}/versions/{version}:destroy` | Irreversible destroy of one version |
-| `delete-secret` | DELETE | `/v1/projects/{projectId}/secrets/{secretId}` | Delete the Secret and versions |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: access-secret-version, add-secret-version, create-secret, get-secret, list-secrets, destroy-secret-version, delete-secret, listen.
 
-Dropped: `disable`/`enable` version, `patch`, IAM (`getIamPolicy`/`setIamPolicy`/`testIamPermissions`), regional `projects.locations.*` unless `location` is implemented as a documented optional.
+secretId
+The secret id. This is the name, not the payload. Optional on the port. Required for every call except list-secrets and listen.
+Allowed values: the secret id.
 
-## Configuration parameters
+version
+The version. Optional. Required for access and destroy. A blank access uses the setting, default latest.
+Allowed values: a version number or the word latest.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `access-secret-version` | no | Chooses the row above |
-| `auth` | select | yes | `serviceAccountJson` | no | `serviceAccountJson` \| `oauth2` |
-| `projectId` | string | yes | empty | no | GCP project id (`projects/{projectId}`) |
-| `serviceAccountJson` | password | if `auth=serviceAccountJson` | empty | yes | Full service-account JSON (`client_email`, `private_key`, `token_uri`) |
-| `oauthAccessToken` | password | if `auth=oauth2` and no refresh | empty | yes | Bearer access token |
-| `oauthClientId` | string | if refresh | empty | no | OAuth client id |
-| `oauthClientSecret` | password | if refresh | empty | yes | OAuth client secret |
-| `oauthRefreshToken` | password | if using refresh | empty | yes | Refresh token |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout |
+payload
+A full payload object for add-secret-version. Optional. Used when the data field is empty.
+Allowed values: an object with data and dataCrc32c.
 
-OAuth scope (documented on methods): `https://www.googleapis.com/auth/cloud-platform`. Least-privilege IAM: Secret Manager Secret Accessor for access; Admin for create/delete. Header `Authorization: Bearer {access_token}`.
+replication
+Where the secret is stored. Optional on the port. The API requires it for create-secret.
+Allowed values: an object. Automatic is an object with automatic. User managed is an object with userManaged and a replicas list. A replica has a location such as us-central1.
 
-## Ports
+labels
+Labels on a new secret. Optional. Sent on create-secret.
+Allowed values: an object, such as env prod.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation; payload from secret-typed fields |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No `payload.data`, no SA JSON, no Bearer |
+expireTime
+When the secret expires. Optional. Sent on create-secret. Do not send this and ttl together.
+Allowed values: a time the API accepts, or empty.
 
-FUNCTION ports: none.
+pageSize
+How many secrets to list. Optional. Sent on list-secrets.
+Allowed values: a number.
 
-## Input fields (by operation)
+pageToken
+The next page. Optional. Sent on list-secrets.
+Allowed values: the token from the previous list.
 
-### `operation = access-secret-version`
+filter
+A list filter. Optional. Sent on list-secrets.
+Allowed values: a filter string.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `secretId` | string | yes | Secret id (path segment) |
-| `version` | string | no | Version id or `latest`. Default `latest` |
+etag
+A precondition. Optional. Sent on destroy as a body field and on delete as a query.
+Allowed values: the etag from a previous read, or empty.
 
-### `operation = add-secret-version`
+data
+The secret bytes, base64 encoded. Optional. The field type is a password. Nested as payload.data. Maximum 64 KiB.
+Allowed values: base64 text. An example of the encoding shape is c2VjcmV0. Never log it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `secretId` | string | yes | Parent secret |
-| `payload` | password / secret-typed | yes | Raw secret bytes/string. Handler base64-encodes as `payload.data`. Max **64 KiB** (Google documented limit) |
-| `dataCrc32c` | string | no | Optional CRC32C of the data (decimal string per API) |
+dataCrc32c
+A checksum of the raw bytes, not the base64 text. Optional. Nested as payload.dataCrc32c.
+Allowed values: a decimal integer as text, such as 163439259.
 
-Body: `{ "payload": { "data": "<base64>", "dataCrc32c": "…" } }`.
+ttl
+How long the secret lives. Optional. Sent on create-secret. Do not send this and expireTime together.
+Allowed values: a duration such as 86400s.
 
-### `operation = create-secret`
+annotations
+Annotations on a new secret. Optional. Sent on create-secret.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `secretId` | string | yes | Query `secretId`. Max 255; `[A-Za-z0-9_-]` |
-| `replication` | object | yes | Google `Secret.replication`: `{ "automatic": {} }` or `{ "userManaged": { "replicas": [ { "location": "us-central1" } ] } }` |
-| `labels` | object | no | String map |
-| `expireTime` | string | no | RFC3339 |
-| `ttl` | string | no | Duration string if API accepts on create — **UNVERIFIED** vs `expireTime`; prefer `expireTime` if both exist |
+Output port: output
+You receive this object when the call succeeds. The token is never included. Access puts the payload in data. Do not log it.
 
-Create does **not** add a version; follow with `add-secret-version`.
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Secret Manager returns a status from 200 to 299. It is absent when the call fails.
 
-### `operation = get-secret`
+http_status
+The status code from Secret Manager.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `secretId` | string | yes | Secret id |
+data
+The parsed body. Bind the secret. Do not print it.
+Allowed values: an object.
 
-### `operation = list-secrets`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pageSize` | number | no | Query `pageSize`. Server cap **25000** |
-| `pageToken` | string | no | Query `pageToken` |
-| `filter` | string | no | Query `filter` (List-operation filtering) |
+Operation
+Required. The call used when input operation is blank. Default access-secret-version.
+Allowed values: access-secret-version, add-secret-version, create-secret, get-secret, list-secrets, destroy-secret-version, delete-secret, listen.
 
-### `operation = destroy-secret-version`
+Access token
+Required. An OAuth token with the cloud-platform scope. Sent as a bearer token. Never log it.
+Allowed values: the access token.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `secretId` | string | yes | |
-| `version` | string | yes | Must be a numeric version, not `latest` if destroy of latest is ambiguous — Google allows specific version ids. **UNVERIFIED** whether `latest` is accepted; require numeric id |
-| `etag` | string | no | Body `{ "etag" }` |
+Project ID
+Required. The project in the path.
+Allowed values: the GCP project id.
 
-### `operation = delete-secret`
+Version
+Optional. The version used for access when the input version is empty. Default latest.
+Allowed values: latest or a version id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `secretId` | string | yes | |
-| `etag` | string | no | Query `etag` |
+Timeout (seconds)
+Optional. How long to wait. Default 25.
+Allowed values: a number of seconds.
 
-## Output fields (by operation)
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message. Do not log an access body.
 
-Common: `error`, `http_status`, `retry_after_seconds`. Google errors: `{ "error": { "code", "message", "status" } }` — pass `message`/`status` after redaction.
+INVALID_INPUT means project, secret, or version is missing, create is missing replication, or both ttl and expireTime are set. The payload must be base64 and at most 64 KiB.
 
-### `access-secret-version` (2xx)
+AUTH_FAILED means the token was rejected or it cannot access that secret.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `name` | string | 2xx | Resource name `projects/…/secrets/…/versions/…` |
-| `secretRef` | string | 2xx | Handle for decoded `payload.data`. **Do not** emit `payload` |
-| `dataCrc32c` | string | if present | Integrity checksum (not secret material) |
+RATE_LIMITED means Secret Manager asked you to slow down.
 
-### `add-secret-version` (2xx)
+A name that starts with HTTP_ and a status number means Secret Manager returned an error status. A destroyed version cannot be read. A stale etag fails a delete or destroy.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `name` | string | 2xx | Version resource name |
-| `state` | string | 2xx | e.g. `ENABLED` |
-| `createTime` | string | if present | |
-| `etag` | string | if present | |
-
-Do not echo payload.
-
-### `create-secret` / `get-secret` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `name` | string | 2xx | `projects/…/secrets/…` |
-| `replication` | object | if present | Policy metadata |
-| `createTime` | string | if present | |
-| `labels` | object | if present | |
-| `etag` | string | if present | |
-| `expireTime` | string | if present | |
-
-### `list-secrets` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `secrets` | array | 2xx | Metadata objects (`name`, `createTime`, `labels`, `replication`, `etag`) — no payloads |
-| `nextPageToken` | string | if present | |
-| `totalSize` | number | if present | 0 when `filter` is set (Google) |
-
-### `destroy-secret-version` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `name` | string | 2xx | |
-| `state` | string | 2xx | Expect `DESTROYED` |
-
-### `delete-secret` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-
-## Legal
-
-- REST reference: https://cloud.google.com/secret-manager/docs/reference/rest
-- Access: https://cloud.google.com/secret-manager/docs/access-secret-version
-- Create: https://cloud.google.com/secret-manager/docs/creating-and-accessing-secrets
-- Google Cloud Terms: https://cloud.google.com/terms
-- Google APIs Terms: https://developers.google.com/terms
-- Rate limits: per-project quotas (console). HTTP **429** / `RESOURCE_EXHAUSTED`. Secret payload max **64 KiB**.
-- PII: secret payloads may be credentials or personal data. Replication locations affect residency (operator chooses `automatic` vs `userManaged` replicas).
-- Official-API-first: no Cloud Console scrape.
-
-## Implementation notes
-
-- JDK HTTP. Token: JWT bearer grant to `https://oauth2.googleapis.com/token` from SA JSON (`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`) or refresh_token grant. Never log `private_key`.
-- Timeouts: connect 10 s, request `timeout_seconds`. Body cap **128 KiB** (payload 64 KiB + JSON). Response cap **1 MiB**.
-- Retry: no inner loop. 429 / 5xx / timeout → `{ error, http_status, retry_after_seconds }` (`Retry-After` or 30).
-- TLS verified. `Redirect.NEVER`.
-- IAM: Accessor vs Admin as catalog notes. Fail closed on 403.
+REQUEST_FAILED means the call did not finish, such as a timeout.

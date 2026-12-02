@@ -1,48 +1,189 @@
-# Emelia
+EMELIA
 
-Official [Emelia REST API v1](https://docs.emelia.io/docs/api-reference) via `OfficialApiNode` / `api_spec.json`.
+What this node is for
+This node uses the official Emelia REST API at https://api.emelia.io. API key in the
+Authorization header. Emelia REST API . outreach campaigns and contact lists.
 
-- **Docs:** https://docs.emelia.io/docs/api-reference
-- **Base:** `https://api.emelia.io`
-- **Auth:** `Authorization` header = API key (apiKey scheme; not a Bearer prefix)
-- **Account:** Customer owns the provider account. StudioQuack does not accept the provider ToS on the customer's behalf.
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is https://api.emelia.io.
+The node sends Api Key in the Authorization header. A successful call returns status ok, the
+HTTP status, and the provider body in data. Listen or trigger operations wait for an incoming
+event instead of calling out. The Emelia page uses https://api.emelia.io, JSON, and the API key
+in the Authorization header, which matches this node.
 
-Inbound provider callbacks are **not** a node socket. `trigger.listen` is `kind: ingress` — use a BPMN message start / catch / boundary event. StudioQuack webhook ingress correlates onto those events.
+Operations
 
-## Operations
+campaign.create
+Campaign Create. The node sends POST /advanced/campaigns. Required: name.
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `campaign.create` | POST | `/advanced/campaigns` | Official HTTP |
-| `campaign.get` | GET | `/advanced/campaigns/{campaignId}` | Official HTTP |
-| `campaign.list` | GET | `/advanced/campaigns` | Official HTTP |
-| `campaign.start` | POST | `/advanced/campaigns/{campaignId}/start` | Advanced multichannel campaigns (not legacy `/emails/campaigns`) |
-| `campaign.pause` | POST | `/advanced/campaigns/{campaignId}/pause` | Same scope as `campaign.get` |
-| `campaign.delete` | DELETE | `/advanced/campaigns/{campaignId}` | Permanently delete a campaign (cleanup / tests) |
-| `campaign.addContact` | POST | `/advanced/campaign/contacts` | Official HTTP (legacy email: `/emails/campaign/contacts`) |
-| `contactList.add` | POST | `/lists/list/{listId}/contacts` | Official HTTP |
-| `contactList.list` | GET | `/lists/list` | Official HTTP (list envelopes; `page` / `limit`) |
-| `trigger.listen` | ingress | — | BPMN message event (no socket) |
+campaign.get
+Campaign Get. The node sends GET /advanced/campaigns/campaignId. Required: campaignId.
 
-## Config
-| Name | Type | Required | Secret | Purpose |
-|---|---|---|---|---|
-| `operation` | select | yes | no | Default verb |
-| `api_key` | password | yes | yes | Emelia API key from account settings. Sent as Authorization header value. Never log or place on INPUT. |
-| `timeout_seconds` | number | no | no | Default 25 |
+campaign.list
+Campaign List. The node sends GET /advanced/campaigns. No extra field is required.
 
-## Ports
+campaign.start
+Campaign Start. The node sends POST /advanced/campaigns/campaignId/start. Required: campaignId.
 
-`input` / `output` only. Failures raise a BPMN error — never includes secrets.
+campaign.pause
+Campaign Pause. The node sends POST /advanced/campaigns/campaignId/pause. Required: campaignId.
 
-## Legal
+campaign.delete
+Campaign Delete. The node sends DELETE /advanced/campaigns/campaignId. Required: campaignId.
 
-- Minimize PII: send only fields the operation needs. Do not log emails, phones, message bodies, or tokens.
-- Consent, unsubscribe, and suppression are the **customer's** duty (CAN-SPAM / CASL / GDPR where they apply).
-- Terms: https://emelia.io/cgv
-- Official API only. Do not scrape the provider dashboard.
-- **CAN-SPAM / CASL / GDPR:** Emelia is an outreach sender. The customer is the sender of record: lawful basis, physical postal address in the footer where required, working unsubscribe, and no purchased/scraped recipient lists. StudioQuack does not send on the customer's behalf except via the customer's own Emelia account.
-- Sender reputation (domain authentication, bounce/complaint rates) is the customer's operational duty.
-- Profile-URL fields on contacts remain subject to that destination network's terms; this node does not scrape.
-- Create webhook HTTP is POST /webhook; inbound delivery still uses a BPMN message event (`trigger.listen`).
+campaign.addContact
+Campaign AddContact. The node sends POST /advanced/campaign/contacts. Required: campaignId,
+email.
 
+contactList.add
+ContactList Add. The node sends POST /lists/list/listId/contacts. Required: listId, email.
+
+contactList.list
+ContactList List. The node sends GET /lists/list. No extra field is required.
+
+trigger.listen
+Listen (Incoming). This waits for an incoming event and does not call out.
+
+Input port: input
+This port is required. Send one object.
+
+operation
+Overrides config operation when non-blank. Accepted values: campaign.create, campaign.get,
+campaign.list, campaign.start, campaign.pause, campaign.delete, campaign.addContact,
+contactList.add, contactList.list, trigger.listen.
+Optional. Text.
+Allowed values: campaign.create (Campaign Create), campaign.get (Campaign Get), campaign.list
+(Campaign List), campaign.start (Campaign Start), campaign.pause (Campaign Pause),
+campaign.delete (Campaign Delete), campaign.addContact (Campaign AddContact), contactList.add
+(ContactList Add), contactList.list (ContactList List), trigger.listen (Listen (Incoming)).
+
+campaignId
+Campaign id for get/start/pause/addContact. Required for campaign.get, campaign.delete,
+campaign.start, campaign.pause, campaign.addContact.
+Optional. Text.
+
+listId
+Contact list id for contactList.any . Contacts added to a list used by campaigns are attached to
+those campaigns. Required for contactList.add.
+Optional. Text.
+
+name
+Required for campaign.create (unique per account). Wire field name. Aliases campaignName / title
+are accepted. Required for campaign.create.
+Optional. Text.
+
+email
+Contact email. Outreach: only addresses the customer has permission to contact. Required for
+campaign.addContact, contactList.add.
+Optional. Text.
+
+firstName
+Contact given name. Used by campaign.addContact, contactList.add.
+Optional. Text.
+
+lastName
+Contact family name. Used by campaign.addContact, contactList.add.
+Optional. Text.
+
+phone
+Phone (PII). Minimize. Used by campaign.addContact, contactList.add.
+Optional. Text.
+
+linkedinUrlProfile
+Optional profile URL on contactList.add (provider field linkedinUrlProfile). Customer's duty to
+comply with that destination network's terms. This node does not scrape. Used by
+contactList.add.
+Optional. Text.
+
+updateIfExists
+contactList.add: update a duplicate instead of ignoring it. Used by contactList.add.
+Optional. Yes or no.
+
+page
+contactList.list page. Used by contactList.list.
+Optional. A number.
+
+limit
+contactList.list page size. Used by contactList.list.
+Optional. A number.
+
+recipients
+campaign.create recipients.lists / excludedLists per current schema. Used by campaign.create.
+Optional. An object.
+
+sequence
+campaign.create sequence steps. Do not put purchased lists here. Used by campaign.create.
+Optional. An object.
+
+sender
+Sent with the call as sender. Used by campaign.create.
+Optional. Text.
+
+settings
+Sent with the call as settings. Used by campaign.create.
+Optional. An object.
+
+_empty
+Sent with the call as empty. Used by campaign.start, campaign.pause.
+Optional. Text.
+
+customVariables
+campaign.addContact customVariables map. Official customVariables. Used by campaign.addContact.
+Optional. An object.
+
+companyName
+Sent with the call as companyName. Used by contactList.add.
+Optional. Text.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+Exact 'ok' on HTTP 2xx.
+Optional. Text.
+
+http_status
+Upstream status code.
+Optional. A number.
+
+data
+Provider JSON. Log ids only . bodies may contain PII.
+Optional. An object.
+
+Settings
+
+Operation
+Default operation when input.operation is blank. Accepted values: campaign.create, campaign.get,
+campaign.list, campaign.start, campaign.pause, campaign.delete, campaign.addContact,
+contactList.add, contactList.list, trigger.listen.
+Required. A choice.
+Allowed values: campaign.create (Campaign Create), campaign.get (Campaign Get), campaign.list
+(Campaign List), campaign.start (Campaign Start), campaign.pause (Campaign Pause),
+campaign.delete (Campaign Delete), campaign.addContact (Campaign AddContact), contactList.add
+(ContactList Add), contactList.list (ContactList List), trigger.listen (Listen (Incoming)).
+
+Api Key
+Emelia API key from account settings. Sent as Authorization header value. Never log or place on
+INPUT. Store this as a secret. Do not send it on the input.
+Required. A secret.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; 0 or less becomes 25. Keep below the engine invoke
+budget.
+Optional. A number.
+Default: 25.
+
+Webhook Key
+Identifies the incoming address for this node so an outside service can deliver events here. Use
+it with a listen or trigger operation. Do not send this value on the input.
+Optional. A webhook binding.
+Shown when the operation is trigger.listen.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

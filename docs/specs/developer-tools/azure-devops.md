@@ -1,192 +1,446 @@
-# Azure DevOps
+AZURE DEVOPS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/azure-devops/`
-- **Researched:** 2026-08-20
-- **Official API:** Azure DevOps Services REST API — default **api-version 7.1** (stable); **7.2** is the current vNext / Azure DevOps Server vNext line. Query parameter `api-version` is **required** on every call.
-- **Docs:** https://learn.microsoft.com/en-us/rest/api/azure/devops/?view=azure-devops-rest-7.1
-- **Auth:** `pat` | `oauth2` — secret binding: `accessToken`
+What this node is for
 
-## Scope
+This node is for Azure DevOps. Azure DevOps REST API.
+Docs: https://learn.microsoft.com/en-us/rest/api/azure/devops/?view=azure-devops-rest-7.2.
+Operations: workitem_create, workitem_get, workitem_update, workitem_query, workitem_comment, workitem_link, pr_create, pr_get, build_queue, build_get, release_get, git_push_listen, listen.
+release_get uses per-op baseUrl https://vsrm.dev.azure.com (GET /{organization}/{project}/_apis/release/releases/{releaseId}).
+Auth secret personal_access_token is instance config only (never on INPUT, never logged).
 
-One node for **Azure DevOps** (Boards work items, Git pull requests, Builds, classic Releases, service-hook `listen`). Host `https://dev.azure.com/{organization}` (and `https://vsrm.dev.azure.com/{organization}` for Release Management). **Do not include Azure Resource Manager**, Storage, Functions, Key Vault, or any ARM resource — those belong to the separate planned `azure` node. Optional on-prem Azure DevOps Server via `baseUrl` (`{server}/tfs/{collection}`).
+How it works
 
-`git_push_listen` is **not** a second node: it is an alias of `listen` with event filter `git.push`.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting personal_access_token is sent as HTTP Basic, with the key as the username and an empty password.
+The base address is https://dev.azure.com.
+Choosing git_push_listen or listen waits for an incoming webhook and does not use the input port. The incoming request must carry the secret in the x-azure-devops-token header.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `workitem_create` | POST | `/{project}/_apis/wit/workitems/${type}?api-version=7.1` | Create a work item (JSON Patch body) |
-| `workitem_get` | GET | `/{project}/_apis/wit/workitems/{id}?api-version=7.1` | Get one work item |
-| `workitem_update` | PATCH | `/{project}/_apis/wit/workitems/{id}?api-version=7.1` | Update fields / relations (JSON Patch) |
-| `workitem_query` | POST | `/{project}/_apis/wit/wiql?api-version=7.1` | WIQL query (then optional batch get) |
-| `workitem_comment` | POST | `/{project}/_apis/wit/workItems/{id}/comments?api-version=7.1-preview.4` | Add a comment (Comments API) |
-| `workitem_link` | PATCH | `/{project}/_apis/wit/workitems/{id}?api-version=7.1` | Add a relation (`System.LinkTypes.*`) |
-| `pr_create` | POST | `/{project}/_apis/git/repositories/{repositoryId}/pullrequests?api-version=7.1` | Create a pull request |
-| `pr_get` | GET | `/{project}/_apis/git/repositories/{repositoryId}/pullrequests/{pullRequestId}?api-version=7.1` | Get a pull request |
-| `build_queue` | POST | `/{project}/_apis/build/builds?api-version=7.1` | Queue a build |
-| `build_get` | GET | `/{project}/_apis/build/builds/{buildId}?api-version=7.1` | Get a build |
-| `release_get` | GET | `https://vsrm.dev.azure.com/{org}/{project}/_apis/release/releases/{releaseId}?api-version=7.1` | Get a classic Release |
-| `listen` | POST | `/_apis/hooks/subscriptions?api-version=7.1` | Register a service hook; inbound maps onto `output` |
-| `git_push_listen` | POST | same as `listen` | Alias: `listen` with `eventType=git.push` only |
+workitem_create
+POST https://dev.azure.com/{organization}/{project}/_apis/wit/workitems/${type}
+Required fields: organization, project, type, fields.
+Query fields: api-version, validateOnly, bypassRules, suppressNotifications, $expand.
+Body fields: fields.
+fields is sent as $.
+Content type: application/json-patch+json.
 
-Dropped: ARM (`Microsoft.Resources`, VM power, AKS, Key Vault). Drop undocumented dashboard scrape.
+workitem_get
+GET https://dev.azure.com/{organization}/{project}/_apis/wit/workitems/{id}
+Required fields: organization, project, id.
+Query fields: api-version, $expand.
 
-## Configuration parameters
+workitem_update
+PATCH https://dev.azure.com/{organization}/{project}/_apis/wit/workitems/{id}
+Required fields: organization, project, id, operations.
+Query fields: api-version, validateOnly, bypassRules, suppressNotifications.
+Body fields: operations.
+operations is sent as $.
+Content type: application/json-patch+json.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `workitem_get` | no | Chooses the row above |
-| `organization` | string | yes | | no | Azure DevOps org name (`dev.azure.com/{organization}`) |
-| `project` | string | yes | | no | Default project name or GUID |
-| `authType` | select | yes | `pat` | no | `pat` Basic empty-user+PAT; `oauth2` Bearer (Entra / ADO OAuth) |
-| `accessToken` | password | yes | | yes | PAT or OAuth access token |
-| `apiVersion` | string | no | `7.1` | no | REST `api-version`. Allow `7.1` or `7.2`. Preview suffixes only when a verb documents them (comments) |
-| `baseUrl` | string | no | | no | Override host for Azure DevOps Server, e.g. `https://tfs.example.com/tfs/DefaultCollection`. Empty → `https://dev.azure.com/{organization}` |
-| `timeoutSeconds` | number | no | `30` | no | Connect + request timeout |
-| `insecureTls` | boolean | no | `false` | no | Lab-only for Server TLS |
-| `webhookSecret` | password | no | | yes | Service-hook HTTP headers / Basic secret used to verify inbound |
+workitem_query
+POST https://dev.azure.com/{organization}/{project}/_apis/wit/wiql
+Required fields: organization, project.
+Query fields: api-version.
+Body fields: query.
 
-## Ports
+workitem_comment
+POST https://dev.azure.com/{organization}/{project}/_apis/wit/workItems/{id}/comments
+Required fields: organization, project, id.
+Query fields: api-version.
+Body fields: text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No PAT |
-| `output` | OUTPUT | object — `{ status: "ok", … }` or `{ error }` | Never secrets |
+workitem_link
+PATCH https://dev.azure.com/{organization}/{project}/_apis/wit/workitems/{id}
+Required fields: organization, project, id, operations.
+Query fields: api-version.
+Body fields: operations.
+operations is sent as $.
+Content type: application/json-patch+json.
 
-FUNCTION ports: none.
+pr_create
+POST https://dev.azure.com/{organization}/{project}/_apis/git/repositories/{repositoryId}/pullrequests
+Required fields: organization, project, repositoryId.
+Query fields: api-version.
+Body fields: sourceRefName, targetRefName, title, description, reviewers, isDraft.
 
-## Input fields (by operation)
+pr_get
+GET https://dev.azure.com/{organization}/{project}/_apis/git/repositories/{repositoryId}/pullrequests/{pullRequestId}
+Required fields: organization, project, repositoryId, pullRequestId.
+Query fields: api-version.
 
-### `operation = workitem_create`
+build_queue
+POST https://dev.azure.com/{organization}/{project}/_apis/build/builds
+Required fields: organization, project.
+Query fields: api-version.
+Body fields: definition, sourceBranch.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `project` | string | no | Override config project |
-| `type` | string | yes | Work item type (`Bug`, `Task`, `User Story`, …) — path uses `$` + type |
-| `fields` | object | yes | Map of reference names → values (`System.Title` required by most processes) |
-| `bypassRules` | boolean | no | Query `bypassRules` (needs elevated permission) |
+build_get
+GET https://dev.azure.com/{organization}/{project}/_apis/build/builds/{buildId}
+Required fields: organization, project, buildId.
+Query fields: api-version.
 
-Body: JSON Patch array `[{ "op":"add","path":"/fields/System.Title","value":"…" }, …]`. `Content-Type: application/json-patch+json`.
+release_get
+GET https://vsrm.dev.azure.com/{organization}/{project}/_apis/release/releases/{releaseId}
+Required fields: organization, project, releaseId.
+Query fields: api-version.
+This operation uses its own base address, shown above.
 
-### `operation = workitem_get`
+git_push_listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Work item id |
-| `$expand` | string | no | `all`, `relations`, `fields`, … |
+listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-### `operation = workitem_update`
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Work item id |
-| `patch` | array | yes | JSON Patch operations (`add`/`replace`/`remove` on `/fields/…`) |
+Input port: input
 
-### `operation = workitem_query`
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `wiql` | string | yes | WIQL string |
-| `expandWorkItems` | boolean | no | If true, follow with `workitemsbatch` (max 200 ids) |
+operation
+Optional. Text. Which official API call to run. Prefer the instance config operation select. Example: 'workitem_create'.
+Allowed values:
+workitem_create (Workitem Create)
+workitem_get (Workitem Get)
+workitem_update (Workitem Update)
+workitem_query (Workitem Query)
+workitem_comment (Workitem Comment)
+workitem_link (Workitem Link)
+pr_create (PR Create)
+pr_get (PR Get)
+build_queue (Build Queue)
+build_get (Build Get)
+release_get (Release Get)
+git_push_listen (Git Push (Incoming))
+listen (Listen (Incoming))
 
-### `operation = workitem_comment`
+id
+Optional. Text. Work item id path for workitem_get/update/comment/link. Example: 131489.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is workitem_get, workitem_update, workitem_comment, or workitem_link.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Work item id |
-| `text` | string | yes | Comment text (HTML allowed per Comments API) |
+type
+Optional. Text. Work item type path ${type} for workitem_create. Example: Bug or Task or User Story or Feature or Epic.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is workitem_create.
 
-### `operation = workitem_link`
+query
+Optional. Text. WIQL string body for workitem_query. Example: SELECT [System.Id] FROM WorkItems WHERE [System.WorkItemType] = 'Bug'.
+Allowed values: text. Leave it empty to omit it.
+Also sent on workitem_query as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Source work item |
-| `rel` | string | yes | e.g. `System.LinkTypes.Hierarchy-Forward` |
-| `url` | string | yes | Target work item URL (`…/_apis/wit/workItems/{id}`) |
-| `comment` | string | no | Relation attributes comment |
+api-version
+Optional. Text. REST api-version query on every call. Set 7.2 or 7.2-preview.3. Example: 7.2.
+Allowed values: text. Leave it empty to omit it.
+Also sent on:
+workitem_create as query
+workitem_get as query
+workitem_update as query
+workitem_query as query
+workitem_comment as query
+workitem_link as query
+pr_create as query
+pr_get as query
+build_queue as query
+build_get as query
+release_get as query
 
-### `operation = pr_create` / `pr_get`
+fields
+Optional. A list. JSON Patch array sent as the whole workitem_create body (Content-Type application/json-patch+json). Each item is {op, path, value}. System.Title is required: [{"op":"add","path":"/fields/System.Title","value":"Bug"}].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Required when the operation is workitem_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repositoryId` | string | yes | Repo GUID or name |
-| `title` | string | yes | `pr_create` |
-| `sourceRefName` | string | yes | `pr_create` e.g. `refs/heads/feature` |
-| `targetRefName` | string | yes | `pr_create` e.g. `refs/heads/main` |
-| `description` | string | no | `pr_create` |
-| `pullRequestId` | number | yes | `pr_get` |
-| `includeCommits` | boolean | no | `pr_get` |
-| `includeWorkItemRefs` | boolean | no | `pr_get` |
+operations
+Optional. A list. JSON Patch array sent as the whole workitem_update / workitem_link body. Example replace title: [{"op":"replace","path":"/fields/System.Title","value":"Fixed"}]. Link example: [{"op":"add","path":"/relations/-","value":{"rel":"System.LinkTypes.Hierarchy-Forward","url":"https://dev.azure.com/{org}/{project}/_apis/wit/workItems/42"}}].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Required when the operation is workitem_update or workitem_link.
 
-### `operation = build_queue` / `build_get`
+text
+Optional. Text. Comment HTML/text for workitem_comment (body text). Example: Please review.
+Allowed values: text. Leave it empty to omit it.
+Also sent on workitem_comment as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `definitionId` | number | yes | `build_queue` pipeline/definition id |
-| `sourceBranch` | string | no | `build_queue` |
-| `parameters` | string | no | `build_queue` JSON string of queue params |
-| `buildId` | number | yes | `build_get` |
+repositoryId
+Optional. Text. Git repository id for pr_create / pr_get.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pr_create or pr_get.
 
-### `operation = release_get`
+sourceRefName
+Optional. Text. Source branch ref for pr_create. Example: refs/heads/feature/login.
+Allowed values: text. Leave it empty to omit it.
+Also sent on pr_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `releaseId` | number | yes | Classic Release id |
+targetRefName
+Optional. Text. Target branch ref for pr_create. Example: refs/heads/main.
+Allowed values: text. Leave it empty to omit it.
+Also sent on pr_create as body.
 
-Uses **vsrm** host, not ARM. YAML Pipelines are `build_*`, not this verb.
+title
+Optional. Text. Pull request title for pr_create. Example: Add login.
+Allowed values: text. Leave it empty to omit it.
+Also sent on pr_create as body.
 
-### `operation = listen` / `git_push_listen`
+description
+Optional. Text. Pull request description for pr_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on pr_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `register` or `map` |
-| `ingressUrl` | string | yes when `register` | Message-event ingress URL |
-| `publisherId` | string | no | Default `tfs` |
-| `eventType` | string | no | Default `workitem.created`; `git_push_listen` forces `git.push` |
-| `resourceVersion` | string | no | e.g. `1.0` |
-| `repositoryId` | string | when git events | Filter repo |
-| `projectId` | string | no | Project GUID for the subscription filter |
+pullRequestId
+Optional. Text. Pull request id for pr_get.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pr_get.
 
-## Output fields (by operation)
+definition
+Optional. An object. Build definition for build_queue. Official shape {id: the definition id}. Example: {"id":12}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on build_queue as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `error` | string | failure | Never PAT |
-| `httpStatus` | number | HTTP error | Status |
-| `workItem` | object | WI create/get/update/link | `id`, `rev`, `fields` (subset: Title, State, AssignedTo, WorkItemType), `url` |
-| `workItemIds` | array | `workitem_query` | Ids from WIQL |
-| `workItems` | array | query + expand | Batch-get summaries (≤200) |
-| `comment` | object | `workitem_comment` | `id`, `text`, `createdBy` |
-| `pullRequest` | object | PR ops | `pullRequestId`, `title`, `status`, `url` |
-| `build` | object | build ops | `id`, `status`, `result`, `sourceBranch`, `_links.web.href` |
-| `release` | object | `release_get` | `id`, `name`, `status` |
-| `subscription` | object | `listen` register | `id`, `eventType`, `consumerInputs.url` (no secret) |
-| `eventType` | string | inbound | Service-hook event type |
-| `resource` | object | inbound | Publisher resource (push/work item/build) sanitized |
-| `payload` | object | inbound | Full JSON cap-truncated |
+sourceBranch
+Optional. Text. Branch to build for build_queue. Example: refs/heads/main.
+Allowed values: text. Leave it empty to omit it.
+Also sent on build_queue as body.
 
-## Legal
+buildId
+Optional. Text. Build id for build_get.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is build_get.
 
-- [Microsoft Services Agreement](https://www.microsoft.com/en-us/servicesagreement/) / Azure DevOps [usage](https://azure.microsoft.com/support/legal/)
-- REST: https://learn.microsoft.com/en-us/rest/api/azure/devops/
-- Auth (PAT / OAuth / MSAL): https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/authentication-guidance
-- Service hooks: https://learn.microsoft.com/en-us/azure/devops/service-hooks/services/webhooks
-- Rate limiting: Azure DevOps returns **HTTP 429** with `Retry-After` when usage is excessive (documented as delayed responses / 429 under consumption limits). Retry only 429/5xx. WIQL/batch: max **200** work items per batch get.
-- Do not call Azure Resource Manager from this node.
-- PII: work item fields and comments may contain personal data. Operator owns the org.
+releaseId
+Optional. Text. Release id for release_get (vsrm.dev.azure.com).
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is release_get.
 
-## Implementation notes
+$expand
+Optional. Text. Work item expand for workitem_get (and optional create).
+Allowed values: None, Relations, Fields, Links, or All.
+Also sent on workitem_create as query, workitem_get as query.
 
-- JDK HTTP only. **No** Azure DevOps .NET client libraries / `Microsoft.VisualStudio.Services.*` SDK.
-- Every URL includes `?api-version={apiVersion}` (`7.1` default). Do not omit it.
-- PAT: `Authorization: Basic` of `":" + pat` (empty username) UTF-8 Base64. OAuth: `Authorization: Bearer`. `Accept: application/json`. Work item mutate: `Content-Type: application/json-patch+json`.
-- Cloud org URL: `https://dev.azure.com/{organization}`. Server: `baseUrl` with no extra `/_apis` duplication. Release API: `https://vsrm.dev.azure.com/{organization}` (or Server vsrm equivalent).
-- Timeouts 30s default. Body cap **8 MiB**. Retry 429/5xx + jitter; no retry other 4xx. TLS verify on; `insecureTls` lab-only for Server.
-- Success `{ status: "ok", … }`; `{ error }` on failure. Never throw past dispatch. Never log PAT.
-- `listen` register: `POST /_apis/hooks/subscriptions` consumer `webHooks` / `httpRequest`, `consumerInputs.url` = StudioQuack message-event ingress, optional Basic or HTTP header secret from `webhookSecret`. Map inbound to BPMN message events — not a second node.
-- Inbound verification (required): require the configured shared secret (HTTP Basic on the hook, or custom header). Reject missing/invalid. Azure also sends `X-VSS-SubscriptionId`. After verify, map `eventType` + `resource` onto `output`.
-- `git_push_listen` = `listen` with `eventType=git.push` (publisher Git).
+validateOnly
+Optional. Yes or no. Query validateOnly for workitem_create/update: validate without saving. Example: false.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on workitem_create as query, workitem_update as query.
+
+bypassRules
+Optional. Yes or no. Query bypassRules for workitem_create/update: skip work-item type rules. Example: false.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on workitem_create as query, workitem_update as query.
+
+suppressNotifications
+Optional. Yes or no. Query suppressNotifications for workitem_create/update. Example: false.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on workitem_create as query, workitem_update as query.
+
+reviewers
+Optional. A list. Optional reviewers for pr_create: [{id or descriptor}]. Example: [{"id":"d291b0c4- and similar values"}].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on pr_create as body.
+
+isDraft
+Optional. Yes or no. Create the PR as draft (pr_create). Example: false.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on pr_create as body.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
+Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+workitem_create (Workitem Create)
+workitem_get (Workitem Get)
+workitem_update (Workitem Update)
+workitem_query (Workitem Query)
+workitem_comment (Workitem Comment)
+workitem_link (Workitem Link)
+pr_create (PR Create)
+pr_get (PR Get)
+build_queue (Build Queue)
+build_get (Build Get)
+release_get (Release Get)
+git_push_listen (Git Push (Incoming))
+listen (Listen (Incoming))
+Default: workitem_create.
+Choosing git_push_listen or listen waits for an incoming webhook and does not use the input port.
+
+Personal Access Token
+Required. Secret text. Azure DevOps PAT. Sent as HTTP Basic with an empty username and the PAT as the password (:PAT). Never logged.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Organization
+Required. Text. Azure DevOps organization.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Project
+Required. Text. Project name or id.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+$expand
+Optional. Text. Work item expand for workitem_get (and optional create).
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Suppressnotifications
+Optional. Yes or no. Query suppressNotifications for workitem_create/update. Example: false.
+Allowed values: yes or no.
+Default: empty.
+
+Validateonly
+Optional. Yes or no. Query validateOnly for workitem_create/update: validate without saving. Example: false.
+Allowed values: yes or no.
+Default: empty.
+
+Bypassrules
+Optional. Yes or no. Query bypassRules for workitem_create/update: skip work-item type rules. Example: false.
+Allowed values: yes or no.
+Default: empty.
+
+Fields
+Optional. A list. JSON Patch array sent as the whole workitem_create body (Content-Type application/json-patch+json). Each item is {op, path, value}. System.Title is required: [{"op":"add","path":"/fields/System.Title","value":"Bug"}]. Common paths: /fields/System.Title, /fields/System.Description, /fields/System.AssignedTo, /fields/System.AreaPath, /fields/System.IterationPath, /fields/System.Tags, /fields/Microsoft.VSTS.Common.Priority.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Type
+Optional. Text. Work item type path ${type} for workitem_create. Example: Bug or Task or User Story or Feature or Epic.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+ID
+Optional. Text. Work item id path for workitem_get/update/comment/link. Example: 131489.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Operations
+Optional. A list. JSON Patch array sent as the whole workitem_update / workitem_link body. Example replace title: [{"op":"replace","path":"/fields/System.Title","value":"Fixed"}]. Link example: [{"op":"add","path":"/relations/-","value":{"rel":"System.LinkTypes.Hierarchy-Forward","url":"https://dev.azure.com/{org}/{project}/_apis/wit/workItems/42"}}].
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Query
+Optional. Text. WIQL string body for workitem_query. Example: SELECT [System.Id] FROM WorkItems WHERE [System.WorkItemType] = 'Bug'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Text
+Optional. Text. Comment HTML/text for workitem_comment (body text). Example: Please review.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Reviewers
+Optional. A list. Optional reviewers for pr_create: [{id or descriptor}]. Example: [{"id":"d291b0c4- and similar values"}].
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Targetrefname
+Optional. Text. Target branch ref for pr_create. Example: refs/heads/main.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Title
+Optional. Text. Pull request title for pr_create. Example: Add login.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Sourcerefname
+Optional. Text. Source branch ref for pr_create. Example: refs/heads/feature/login.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Description
+Optional. Text. Pull request description for pr_create.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Repositoryid
+Optional. Text. Git repository id for pr_create / pr_get.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Isdraft
+Optional. Yes or no. Create the PR as draft (pr_create). Example: false.
+Allowed values: yes or no.
+Default: empty.
+
+Pullrequestid
+Optional. Text. Pull request id for pr_get.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Sourcebranch
+Optional. Text. Branch to build for build_queue. Example: refs/heads/main.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Definition
+Optional. An object. Build definition for build_queue. Official shape {id: the definition id}. Example: {"id":12}.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Buildid
+Optional. Text. Build id for build_get.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Releaseid
+Optional. Text. Release id for release_get (vsrm.dev.azure.com).
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
+
+api-version
+Optional. Text. Default REST api-version when INPUT api-version is empty. Example: 7.2.
+Allowed values: text, unless the description above names a tighter set.
+Default: 7.2.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+Service Hook Header Secret
+Optional. Secret text. Stored name: webhook_secret. Provider webhook secret verified in constant time against inbound header X-Azure-DevOps-Token. Never logged.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Webhook Auth Header Name
+Optional. Text. Stored name: webhook_header_name. HTTP header name carrying the provider webhook secret (default: X-Azure-DevOps-Token).
+Allowed values: text, unless the description above names a tighter set.
+Default: X-Azure-DevOps-Token.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

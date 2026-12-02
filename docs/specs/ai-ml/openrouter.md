@@ -1,130 +1,327 @@
-# OpenRouter
+OPENROUTER
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/openrouter/`
-- **Researched:** 2026-08-20
-- **Official API:** OpenRouter Chat Completions **v1** (`https://openrouter.ai/api/v1`); OpenAPI [openrouter.ai/openapi.yaml](https://openrouter.ai/openapi.yaml)
-- **Docs:** [API reference overview](https://openrouter.ai/docs/api-reference/overview), [Create chat completion](https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request), [List models](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties), [Authentication](https://openrouter.ai/docs/api/reference/authentication), [App attribution](https://openrouter.ai/docs/app-attribution)
-- **Auth:** api_key — secret binding: `api_key`
+What this node is for
+Official OpenRouter Chat Completions + model catalog on the v2 agent model contract
+(INPUT llm_input → OUTPUT llm_output). operation selects chat (POST
+/api/v1/chat/completions) or list_models (GET /api/v1/models).
 
-## Scope
+How it works
+Auth is StudioQuack secret api_key sent as Bearer. Routes to third-party models,
+customer accepts upstream ToS per model. Docs:
+https://openrouter.ai/docs/api-reference/overview. Terms: https://openrouter.ai/terms.
+Never log api_key. The usual host is https://openrouter.ai/api/v1. The api_key setting
+is sent in the Authorization header as a bearer token. If timeout_seconds is empty, the
+call waits 300 seconds. Each operation does one call. The public OpenRouter reference
+also offers a Responses API at POST /api/v1/responses. This node calls chat completions
+and list models only.
 
-One node for OpenRouter, Inc. — an **LLM aggregator**. Every `chat` call is routed to a third-party model provider. The customer (workflow owner) must accept **OpenRouter’s terms and the upstream model’s terms** for the selected `model` id. JDK `HttpClient` only.
+chat
+Sends POST https://openrouter.ai/api/v1/chat/completions. This call needs messages.
 
-Catalog verbs `chat` and `list_models` both exist. Do not invent embeddings / images / audio operations unless they appear as first-class OpenRouter HTTP paths in a later research pass (chat already supports image **inputs** and some image **outputs** via `modalities`). Do not scrape openrouter.ai rankings HTML.
+list_models
+Sends GET https://openrouter.ai/api/v1/models. This call has no required input fields of
+its own.
 
-## Operations (`operation` config values)
+Input port: llm_input
+This port is required. v2 LLM request so this node can sit on the AI Agent model
+FUNCTION port. Shape: {messages, tools?, stream?, model?, q?, limit?}. Image parts use
+type file (platform ref-id), never inline bytes. Do not put api_key here.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `chat` | POST | `/api/v1/chat/completions` | Routed chat / tools / vision (Agent model port) |
-| `list_models` | GET | `/api/v1/models` | Catalog of routed models (pricing, context, modalities) |
+operation
+Which official call to run. EXACT: chat, list_models. Example: chat.
+This field is optional. The default is chat.
+Allowed values: any text.
 
-Optional (not a catalog verb; implement internally only if needed for cost audit): `GET /api/v1/generation?id=` after a completion.
+messages
+Conversation for operation=chat. List of {role, content}. User content may include
+image_url parts. Image sources use type file (platform ref-id). Example:
+[{"role":"user","content":"Hello"}].
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Configuration parameters
+tools
+Optional OpenAI function tools. OpenRouter maps them to upstreams that lack native
+tools. Omit or [] sends no tools.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `chat` | no | `chat` \| `list_models` |
-| `api_key` | password | yes | — | **yes** | `Authorization: Bearer`. Never on INPUT. Never log. |
-| `model` | string | runtime for `chat` | empty | no | OpenRouter id with org prefix, e.g. `openai/gpt-5.2`, `anthropic/claude-sonnet-4.6`. Omit only if the OpenRouter account has a default model. |
-| `http_referer` | string | no | empty | no | extraHeaders `HTTP-Referer`. Omitted when blank. |
-| `title` | string | no | empty | no | Header `X-OpenRouter-Title` (legacy `X-Title` also accepted by OpenRouter). Display name in rankings. |
-| `base_url` | string | no | `https://openrouter.ai/api/v1` | no | HTTPS only |
-| `temperature` | number | no | omit | no | 0–2 |
-| `top_p` | number | no | omit | no | (0, 1] |
-| `top_k` | number | no | omit | no | ≥1; ignored on OpenAI upstreams |
-| `max_tokens` | number | no | omit | no | `[1, context_length)` |
-| `frequency_penalty` | number | no | omit | no | −2–2 |
-| `presence_penalty` | number | no | omit | no | −2–2 |
-| `repetition_penalty` | number | no | omit | no | (0, 2] |
-| `seed` | number | no | omit | no | Integer |
-| `response_format` | string | no | empty | no | `json_object` or `json_schema` object |
-| `route` | string | no | empty | no | OpenRouter `route: "fallback"` when using `models[]` |
-| `stream` | select | no | `true` for `chat` | no | SSE for all routed models |
-| `timeout_seconds` | number | no | `300` | no | Connect 15s |
+file
+Platform file ref-id for vision image_url. Never inline bytes. Never send platform
+ref-ids upstream, resolve to URL/data URI on the wire.
+This field is optional.
+Allowed values: a file.
 
-## Ports
+q
+Optional search substring for operation=list_models.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | object — v2 LLM contract | Messages / tools / stream |
-| `llm_output` | OUTPUT | `{ result: … }` | Secrets redacted |
+inputFiles
+user-uploaded files and voice clips for the model
+This field is optional.
+Allowed values: a file.
 
-FUNCTION ports: none.
+kind
+Part of inputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-## Input fields (by operation)
+mime_type
+Part of inputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-### `operation = chat`
+source
+Part of inputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-Body fields from OpenRouter request schema ([overview](https://openrouter.ai/docs/api-reference/overview)):
+data
+Part of inputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | list | yes (or `prompt`) | `system`/`user`/`assistant`/`tool`. User content may be string or parts `{type:text}` / `{type:image_url, image_url:{url, detail?}}`. `url` = HTTPS or data URI. Resolve `file` refs to URL/data URI; never send platform ref-ids upstream. |
-| `prompt` | string | if no messages | Non-chat completion shape; prefer `messages` for Agent |
-| `model` | string | no | Overrides instance `model` |
-| `models` | string[] | no | Fallback chain; with `route: "fallback"` |
-| `provider` | object | no | OpenRouter provider preferences (order, ignore, quantizations, data collection, etc.) — pass through if present on `options.provider` |
-| `tools` | list | no | OpenAI function tools; OpenRouter maps to upstreams that lack native tools |
-| `tool_choice` | string/object | no | `none` \| `auto` \| `{type:function, function:{name}}` |
-| `temperature` | number | no | 0–2 |
-| `top_p` / `top_k` / `min_p` / `top_a` | number | no | Sampling; unsupported keys are **ignored** per model |
-| `max_tokens` | number | no | |
-| `stop` | string \| string[] | no | |
-| `stream` | boolean | no | |
-| `seed` | integer | no | |
-| `frequency_penalty` / `presence_penalty` / `repetition_penalty` | number | no | |
-| `logit_bias` | object | no | Ignored on non-OpenAI upstreams |
-| `top_logprobs` | integer | no | |
-| `response_format` | object | no | `json_object` or `json_schema` `{name, strict?, schema}` |
-| `plugins` | list | no | `{id: "web"\|"file-parser"\|"response-healing"\|"context-compression", ...}` |
-| `modalities` | string[] | no | `"text"`, `"image"`, `"audio"` output modalities |
-| `prediction` | object | no | `{type:"content", content}` predicted outputs |
-| `user` | string | no | Stable end-user id for abuse detection — **not PHI**, not email |
-| `debug.echo_upstream_body` | boolean | no | Streaming only; do not enable in production (leaks transformed body to logs if mishandled) |
+name
+Part of inputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
 
-Assistant prefill: last message `role: assistant` is supported.
+prompt
+Request-body parameter prompt for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-### `operation = list_models`
+models
+Request-body parameter models for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-Query params (official list endpoint): `offset`, `limit` (max 1000; omit both for full list), `q`, `sort` (`pricing-low-to-high`, `pricing-high-to-low`, `context-high-to-low`, `throughput-high-to-low`, `latency-low-to-high`, `most-popular`, `top-weekly`, `newest`, `intelligence-high-to-low`, `coding-high-to-low`, `agentic-high-to-low`, `design-arena-elo-high-to-low`), `output_modalities`, `input_modalities`, `supported_parameters`, `model_authors`, `region` (`eu` only as of research date). Cap `limit` at 200 in the node unless input asks otherwise.
+provider
+Request-body parameter provider for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+tool_choice
+Request-body parameter tool_choice for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-OpenRouter normalizes to OpenAI chat shape. `choices` is always an array. `finish_reason` normalized: `tool_calls` \| `stop` \| `length` \| `content_filter` \| `error`. Raw value in `native_finish_reason`.
+temperature
+Request-body parameter temperature for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `role` | string | always | `"assistant"` |
-| `content` | list | success | Text (and image/audio output via `output_files` when modalities request them) |
-| `tool_calls` | list | tools | `{id, type, function:{name, arguments}}` → Agent `{id, name, args}` |
-| `finish_reason` | string | always on choice | Normalized |
-| `native_finish_reason` | string | when present | Upstream raw |
-| `usage` | object | non-stream always; stream on last chunk | `prompt_tokens`, `completion_tokens`, `total_tokens`, `prompt_tokens_details.cached_tokens`, `completion_tokens_details.reasoning_tokens`, `cost`, `cost_details`, `is_byok`, `server_tool_use.web_search_requests` |
-| `id` / `model` | string | success | `gen-…` id; **actual** routed model (may differ from request) |
-| `models` | list | `list_models` | `{id, canonical_slug, name, created, description, context_length, architecture, pricing, top_provider, per_request_limits, supported_parameters, default_parameters, expiration_date, …}` |
-| `output_files` | list | image/audio out | `file` refs |
-| `error` | string | failure | Choice-level `error.message` or HTTP error; redact keys |
+top_p
+Request-body parameter top_p for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-## Legal
+top_k
+Request-body parameter top_k for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-- ToS: [OpenRouter Terms of Service](https://openrouter.ai/terms). OpenRouter “operates a large language model aggregator”; models may be added or removed at any time.
-- **Upstream ToS:** the customer accepts each model provider’s terms (OpenAI, Anthropic, Google, Meta, etc.) for the routed id. StudioQuack does not accept those terms.
-- Data residency: OpenRouter may send prompts to the selected provider’s region. `provider` preferences / `region=eu` on list are hints, not a DPA. GDPR: owner is controller.
-- Rate limits: credit balance, per-key limits, upstream 429 (OpenRouter may fallback if `models`/`route` set). Node does not retry 429 against a single model unless fallback list is configured.
-- `user` must not contain PHI. Attribution headers are public ranking metadata — do not put secrets there.
-- Official-API-first: `openrouter.ai/api` only.
+max_tokens
+Request-body parameter max_tokens for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-## Implementation notes
+stop
+Request-body parameter stop for operation: chat.
+This field is optional.
+Allowed values: a number.
 
-- JDK HTTP only. Connect 15s; request 300s. No redirects.
-- Headers: `Authorization: Bearer`, `Content-Type: application/json`, optional `HTTP-Referer`, `X-OpenRouter-Title`, `X-OpenRouter-Categories`.
-- Streaming: SSE; ignore comment payloads (OpenRouter sends SSE comments). Usage arrives on the final chunk with empty `choices` before `[DONE]`.
-- Unsupported parameters are ignored by OpenRouter (not always 400). Still strip known-unsupported keys if a 400 names them.
-- No 429 exponential backoff. If `models` + `route=fallback` is set, OpenRouter handles upstream 5xx/429 itself.
-- Empty `api_key` → `Missing api_key configuration.` Chat without messages/prompt → `No input received on 'llm_input' port.`
-- Egress: `openrouter.ai:443`. Upstream hosts are OpenRouter’s, not called directly.
-- Never log API keys, `HTTP-Referer` is OK to log as a host string; do not log full prompts.
+seed
+Request-body parameter seed for operation: chat.
+This field is optional.
+Allowed values: any text.
+
+frequency_penalty
+Request-body parameter frequency_penalty for operation: chat.
+This field is optional.
+Allowed values: any text.
+
+presence_penalty
+Request-body parameter presence_penalty for operation: chat.
+This field is optional.
+Allowed values: any text.
+
+repetition_penalty
+Request-body parameter repetition_penalty for operation: chat.
+This field is optional.
+Allowed values: any text.
+
+response_format
+Request-body parameter response_format for operation: chat.
+This field is optional.
+Allowed values: any text.
+
+plugins
+Request-body parameter plugins for operation: chat.
+This field is optional.
+Allowed values: any text.
+
+modalities
+Request-body parameter modalities for operation: chat.
+This field is optional.
+Allowed values: any text.
+
+user
+Request-body parameter user for operation: chat.
+This field is optional.
+Allowed values: any text.
+
+route
+Request-body parameter route for operation: chat.
+This field is optional.
+Allowed values: any text.
+
+offset
+Query-string parameter offset for operation: list_models.
+This field is optional.
+Allowed values: a number.
+
+limit
+Query-string parameter limit for operation: list_models.
+This field is optional.
+Allowed values: a number.
+
+sort
+Query-string parameter sort for operation: list_models.
+This field is optional.
+Allowed values: any text.
+
+output_modalities
+Query-string parameter output_modalities for operation: list_models.
+This field is optional.
+Allowed values: any text.
+
+input_modalities
+Query-string parameter input_modalities for operation: list_models.
+This field is optional.
+Allowed values: any text.
+
+supported_parameters
+Query-string parameter supported_parameters for operation: list_models.
+This field is optional.
+Allowed values: any text.
+
+model_authors
+Query-string parameter model_authors for operation: list_models.
+This field is optional.
+Allowed values: any text.
+
+region
+Query-string parameter region for operation: list_models.
+This field is optional.
+Allowed values: any text.
+
+Output port: llm_output
+This port is required. v2 LLM response envelope. Success includes status/data from this
+node. Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx. Absent on failure.
+This field is optional.
+Allowed values: any text.
+
+data
+Parsed OpenRouter JSON (chat completion or models list).
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+outputFiles
+files produced by the model, e.g. generated images/audio
+This field is optional.
+Allowed values: a file.
+
+kind
+Part of outputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
+
+mime_type
+Part of outputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
+
+source
+Part of outputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
+
+data
+Part of outputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
+
+name
+Part of outputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
+
+Settings
+
+Operation
+Official OpenRouter verb. EXACT values: chat, list_models. Default chat = POST
+/api/v1/chat/completions.
+This setting is required. The default is chat.
+Allowed values: chat or list_models.
+
+API Key
+Stored name: api_key. OpenRouter API key. Sent as Authorization: Bearer. StudioQuack
+secret binding only. Never logged. Empty → error 'api_key is required'.
+This setting is required.
+Allowed values: a secret value.
+
+Model
+OpenRouter id with org prefix. Curated options cover current frontier aliases only, the
+full catalog is hundreds of ids (GET /models). Examples: openai/gpt-5.6-sol,
+anthropic/claude-sonnet-5, google/gemini-3.7-flash, x-ai/grok-4.6. Omit only if the
+OpenRouter account has a default model. Docs: https://openrouter.ai/docs .
+This setting is optional.
+Allowed values: openai/gpt-5.6-sol, openai/gpt-5.6-terra, anthropic/claude-sonnet-5,
+anthropic/claude-opus-5, google/gemini-3.7-flash, x-ai/grok-4.6,
+deepseek/deepseek-v4-pro, or moonshotai/kimi-k3.
+
+HTTP-Referer
+Stored name: http_referer. App URL for OpenRouter attribution (header HTTP-Referer).
+Sent when set; omitted when blank. Not a tracking cookie. Do not put secrets here.
+This setting is optional.
+Allowed values: any text.
+
+App title
+Stored name: title. Display name for OpenRouter rankings (header X-OpenRouter-Title).
+Sent when set; omitted when blank.
+This setting is optional.
+Allowed values: any text.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 300. Floor 1.
+This setting is optional. The default is 300.
+Allowed values: a number.
+
+Stream
+Purpose: controls whether OpenRouter requests a streamed completion and fans live deltas
+through helper emitPartial. Canonical flag. When true the node POSTs stream:true, parses
+SSE data: lines, emitPartial("thinking", delta) for reasoning/thinking and
+emitPartial("answer", delta) for content; thoughts also appear on
+llm_output.result.thoughts / thinking; finish_reason, usage and tool_calls are assembled
+at the end. Accepted: select true, false. Default: true. Invalid/blank → true. Example:
+true.
+This setting is optional. The default is true.
+Allowed values: true or false.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

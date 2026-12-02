@@ -1,119 +1,122 @@
-# Tumblr
+Tumblr
 
-- **Status:** done
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/tumblr/`
-- **Researched:** 2026-08-20
-- **Official API:** Tumblr API **v2** (`https://api.tumblr.com/v2`)
-- **Docs:** https://www.tumblr.com/docs/api — source of truth https://github.com/tumblr/docs/blob/master/api.md — NPF https://www.tumblr.com/docs/npf
-- **Auth:** oauth2 preferred — secret bindings: `client_id`, `client_secret`, `access_token`, `refresh_token`. OAuth 1.0a remains documented; new integrations use OAuth 2 (`basic`, `write`, `offline_access`).
+What this node is for
 
-## Scope
+Tumblr API v2, NPF posts, blog info, dashboard. Official Tumblr API v2 at https://api.tumblr.com/v2. the engine: POST /blog/{blog_identifier}/posts, GET /blog/{blog_identifier}/posts/{post_id}, GET /blog/{blog_identifier}/info, GET /user/dashboard. No trigger, Tumblr documents no webhook API.
 
-One node for the official Tumblr API v2. The designer picks `operation`; the handler calls `https://api.tumblr.com/v2/...`. Create/read posts in **Neue Post Format** (`POST /blog/{blog-identifier}/posts`, `GET /blog/{blog-identifier}/posts/{post-id}`). `blog_info` and `user_dashboard` are the matching catalog reads. Catalog `trigger` is **omitted**: no official webhook/event API was documented on the pages fetched 2026-08-20. Do not scrape tumblr.com HTML. Pass `npf=true` on post reads.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://api.tumblr.com/v2. Customer owns the Tumblr app.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `post_create` | POST | `/v2/blog/{blog-identifier}/posts` | Create (or reblog) an NPF post. JSON body `content` blocks |
-| `post_get` | GET | `/v2/blog/{blog-identifier}/posts/{post-id}` | Fetch one post (NPF) |
-| `blog_info` | GET | `/v2/blog/{blog-identifier}/info` | Blog metadata |
-| `user_dashboard` | GET | `/v2/user/dashboard` | Authenticated dashboard |
+The calls you can run
 
-Legacy `POST /v2/blog/{id}/post` (typed legacy posts) is not the default; prefer NPF.
+post_create
+Post create. Method POST. Path /blog/{blog_identifier}/posts. The call requires blog_identifier and content. Body fields: content, layout, tags, and state.
 
-## Configuration parameters
+post_get
+Post get. Method GET. Path /blog/{blog_identifier}/posts/{post_id}. The call requires blog_identifier and post_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `blog_info` | no | Chooses the row above |
-| `client_id` | password | yes | empty | yes | OAuth consumer key (also `api_key` query on some GETs) |
-| `client_secret` | password | no | empty | yes | Token exchange / refresh |
-| `access_token` | password | yes | empty | yes | Bearer. Header `Authorization: Bearer`. Never on INPUT. |
-| `refresh_token` | password | no | empty | yes | OAuth2 refresh (`offline_access`) |
-| `blog_identifier` | string | no | empty | no | Default `{blog-identifier}` (hostname or UUID) |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. |
+blog_info
+Blog info. Method GET. Path /blog/{blog_identifier}/info. The call requires blog_identifier.
 
-## Ports
+user_dashboard
+User dashboard. Method GET. Path /user/dashboard. Query fields: limit, offset, type, and since_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. Uploads type `file`. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Per-operation fields. No secrets. Example: {"blog_identifier":"example.tumblr.com"}.
 
-## Input fields (by operation)
+operation
+When this is not empty, it overrides the setting. Accepted values: post_create, post_get, blog_info, user_dashboard.
+Optional.
+Allowed values: post_create, post_get, blog_info, or user_dashboard. Default is post_create.
 
-### `operation = post_create`
+blog_identifier
+Path {blog_identifier}: hostname or UUID. Required for post_create, post_get, blog_info.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `blog_identifier` | string | no | Else config default |
-| `content` | array | yes | NPF content blocks (`type` + block fields per https://www.tumblr.com/docs/npf) |
-| `layout` | array | no | Optional NPF layout |
-| `tags` | string | no | Comma-separated tags |
-| `state` | string | no | `published` \| `draft` \| `queue` \| `private` as documented |
+content
+Official Tumblr Neue Post Format content blocks (list of {type, text, …}). Required on post_create. Example: [{"type":"text","text":"Hello"}]. https://www.tumblr.com/docs/en/api/v2posts--create-a-new-blog-post-neue-post-format
+Optional.
+Allowed values: an object. Default is an empty object.
 
-Missing `content` → `{ error }` no HTTP.
+layout
+Post_create optional NPF layout array.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-### `operation = post_get`
+tags
+Comma-separated tags for post_create. Example: news,update.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `blog_identifier` | string | no | Else config |
-| `post_id` | string | yes | Post id |
-| `npf` | boolean | no | Default `true` (query `npf=true`) |
+state
+Post_create state.  Example: published.
+Optional.
+Allowed values: published, draft, queue, or private. Leave it empty when you do not need it.
 
-### `operation = blog_info`
+post_id
+Post_get path {post_id}.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `blog_identifier` | string | no | Else config |
+limit
+User_dashboard page size.
+Optional.
+Allowed values: a number. Default is 0.
 
-### `operation = user_dashboard`
+offset
+User_dashboard offset. Prefer before/after beyond the documented offset max.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Page size; clamp to Tumblr’s documented max |
-| `offset` | number | no | Offset; max 1000 per docs — prefer `before`/`after` beyond that |
-| `npf` | boolean | no | Default `true` |
+type
+Dashboard post type filter. user_dashboard.
+Optional.
+Allowed values: text, quote, link, answer, video, audio, photo, or chat. Leave it empty when you do not need it.
 
-## Output fields (by operation)
+since_id
+Dashboard: return posts after this id. user_dashboard.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | HTTP 200 / meta.status 200 | `ok` |
-| `meta` | object | always on 2xx | Tumblr `meta` (status, msg) |
-| `blog` | object | `blog_info` | Blog resource |
-| `post` | object | `post_get` / `post_create` | Post (id, blog, content when NPF) |
-| `posts` | array | `user_dashboard` | Dashboard posts |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP / meta error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx/timeout |
+Output port: output
 
-Tumblr JSONP GETs can return HTTP 200 with a non-200 `meta.status` — map that to `{ error }`.
+This port is required. You receive one object. Success: status=ok, http_status, data (provider JSON including meta). A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-## Legal
+status
+Exact 'ok' on HTTP 2xx. Tumblr may still put a non-200 meta.status in data.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- API: https://www.tumblr.com/docs/api
-- GitHub API markdown: https://github.com/tumblr/docs/blob/master/api.md
-- NPF: https://www.tumblr.com/docs/npf
-- Terms: https://www.tumblr.com/policy/terms-of-service
-- User Guidelines (NSFW / mature-content labels, prohibited categories): https://www.tumblr.com/docs/en/community_guidelines (fetched as `/policy/en/user-guidelines`; last modified 2026-01-09)
-- **Rate limits (published):** 300 calls/min/IP; 18,000/hour/IP; 432,000/day/IP; **1,000 calls/hour per consumer key**; **5,000/day per consumer key**; 250 new published posts/day/user; 250 images/day/user; 20 videos/day/user; 60 minutes video/day/user. HTTP **429 Limit Exceeded**. Daily windows follow Tumblr’s clocks (calendar day).
-- User Guidelines forbid spam, deceptive links, and **mass registration / programmatic abuse**. The documented API is the allowed integration path for a registered app; do not use this node to flood, scrape, or bypass Community Guidelines. Mature content must be labeled as Tumblr requires.
-- Posts and dashboard feeds contain third-party copyrighted works and PII (usernames, avatars). Minimize retention.
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-## Implementation notes
+data
+Provider JSON (meta, blog, post, or posts).
+Optional.
+Allowed values: an object. Default is an empty object.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. No official SDK required.
-- Base `https://api.tumblr.com`. Header `Authorization: Bearer {access_token}`. Authorize: `GET /oauth2/authorize`. Token: `POST https://api.tumblr.com/v2/oauth2/token` (`grant_type=authorization_code` or `refresh_token`). Optional OAuth1→OAuth2: `POST /v2/oauth2/exchange`.
-- Empty `access_token` → `{ error: "Missing Tumblr access token. Bind access_token in node parameters." }` — no HTTP.
-- Always add `npf=true` on post-returning GETs unless input `npf` is false. `post_create` body is JSON NPF (`content` array of typed blocks), not the legacy `/post` form fields.
-- Some public GETs (`blog_info`, tagged posts) also accept `api_key={client_id}`; this node still sends Bearer for dashboard/write.
-- Response body cap **1_000_000** bytes. Timeout default 25 s (floor 1).
-- 429 → `{ error, http_status: 429, retry_after_seconds: 60 }`. 5xx / timeout → `retry_after_seconds: 30`. Other 4xx → truncated body (240 chars), tokens redacted.
-- Do not auto-retry inside the handler.
-- Logs: operation, blog id, HTTP/meta status, sizes — never tokens, NPF media bytes, or post body PII beyond length.
+Settings
+
+operation
+Default operation when input.operation is blank. Accepted values: post_create, post_get, blog_info, user_dashboard.
+Required.
+Allowed values: post_create, post_get, blog_info, or user_dashboard. Default is blog_info.
+
+Access token
+Tumblr OAuth 2 access token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT. Empty to no HTTP.
+Required.
+Allowed values: the secret value.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 25. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

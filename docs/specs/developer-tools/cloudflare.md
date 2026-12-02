@@ -1,186 +1,262 @@
-# Cloudflare
+CLOUDFLARE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/cloudflare/`
-- **Researched:** 2026-08-20
-- **Official API:** Cloudflare REST API v4 (`https://api.cloudflare.com/client/v4`)
-- **Docs:** https://developers.cloudflare.com/api/
-- **Auth:** api_key (API **token**) — secret binding: `apiToken`
+What this node is for
 
-> **Do not implement Global API Key.** Cloudflare documents tokens as the preferred scheme and the Global API key as the previous scheme to avoid (`X-Auth-Email` + `X-Auth-Key`). This node accepts **only** `Authorization: Bearer {apiToken}`. Do not add `email` / `globalApiKey` configuration parameters.
+This node is for Cloudflare. Cloudflare API.
+Docs: https://developers.cloudflare.com/api/.
+Operations: dns_list, dns_create, dns_update, dns_delete, zone_get, cache_purge, worker_list, r2_get, cert_get, cert_upload, listen.
+Auth secret api_token is instance config only (never on INPUT, never logged).
+Failures are output.error.
 
-## Scope
+How it works
 
-One node for the customer’s Cloudflare account: DNS records, zone metadata, cache purge, Workers script list, R2 object **get** (file), custom SSL certificates, and Notifications webhook destinations (`listen`). Customer account only. JDK HTTP. R2 uses the Cloudflare REST object API (not the S3-compatible endpoint) so a single API token covers the catalog surface; object bytes use type `file`.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.cloudflare.com/client/v4.
+Choosing listen waits for an incoming webhook and does not use the input port. The incoming request must carry the secret in the cf-webhook-auth header.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `dns_list` | GET | `/zones/{zone_id}/dns_records` | List DNS records |
-| `dns_create` | POST | `/zones/{zone_id}/dns_records` | Create a record |
-| `dns_update` | PATCH | `/zones/{zone_id}/dns_records/{dns_record_id}` | Patch a record |
-| `dns_delete` | DELETE | `/zones/{zone_id}/dns_records/{dns_record_id}` | Delete a record |
-| `zone_get` | GET | `/zones/{zone_id}` | Zone details |
-| `cache_purge` | POST | `/zones/{zone_id}/purge_cache` | Purge by URL/tag/host/prefix or everything |
-| `worker_list` | GET | `/accounts/{account_id}/workers/scripts` | List Worker scripts |
-| `r2_get` | GET | `/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}` | Download object → type `file` |
-| `cert_get` | GET | `/zones/{zone_id}/custom_certificates/{custom_certificate_id}` | Custom SSL configuration details |
-| `cert_upload` | POST | `/zones/{zone_id}/custom_certificates` | Upload custom certificate + private key (`file`) |
-| `listen` | POST | `/accounts/{account_id}/alerting/v3/destinations/webhooks` | Create a Notifications webhook destination |
+dns_list
+GET https://api.cloudflare.com/client/v4/zones/{zoneId}/dns_records
+Required fields: zoneId.
+Query fields: name, type, page, per_page.
 
-## Configuration parameters
+dns_create
+POST https://api.cloudflare.com/client/v4/zones/{zoneId}/dns_records
+Required fields: zoneId, type, name.
+Body fields: type, name, content, ttl, proxied.
+If you omit ttl, the body uses 1.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `dns_list` | no | Chooses the row above |
-| `apiToken` | password | yes | — | **yes** | API token (`cfut_…` or legacy format). Bearer only. |
-| `accountId` | string | when account-scoped | — | no | Account id for Workers, R2, listen. Input may override. |
-| `zoneId` | string | when zone-scoped | — | no | Zone id for DNS, cache, certs, `zone_get`. Input may override. |
-| `timeoutSeconds` | number | no | `30` | no | Per-request timeout. Cap `120`. File ops default `60` if unset. |
-| `maxResponseBytes` | number | no | `8388608` | no | JSON body cap 8 MiB. `r2_get` / `cert_upload` use `maxFileBytes`. |
-| `maxFileBytes` | number | no | `33554432` | no | Object/cert payload cap (32 MiB). Cloudflare REST R2 upload max is 300 MB — still cap here. |
+dns_update
+PUT https://api.cloudflare.com/client/v4/zones/{zoneId}/dns_records/{id}
+Required fields: zoneId, id, type, name.
+Body fields: type, name, content, ttl, proxied.
+If you omit ttl, the body uses 1.
 
-## Ports
+dns_delete
+DELETE https://api.cloudflare.com/client/v4/zones/{zoneId}/dns_records/{id}
+Required fields: zoneId, id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | `r2_get` output file; `cert_upload` input files |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo token, private key, or file bytes |
+zone_get
+GET https://api.cloudflare.com/client/v4/zones/{zoneId}
+Required fields: zoneId.
 
-FUNCTION ports: none.
+cache_purge
+POST https://api.cloudflare.com/client/v4/zones/{zoneId}/purge_cache
+Required fields: zoneId.
+Body fields: purge_everything, files, tags, hosts, prefixes.
 
-## Input fields (by operation)
+worker_list
+GET https://api.cloudflare.com/client/v4/accounts/{accountId}/workers/scripts
+Required fields: accountId.
 
-Shared: `accountId` / `zoneId` on input override config when non-blank.
+r2_get
+GET https://api.cloudflare.com/client/v4/accounts/{accountId}/r2/buckets/{bucket}/objects/{key}
+Required fields: accountId, bucket, key.
 
-### Shared zone ops (`dns_*`, `zone_get`, `cache_purge`, `cert_*`)
+cert_get
+GET https://api.cloudflare.com/client/v4/zones/{zoneId}/ssl/certificate_packs
+Required fields: zoneId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `zoneId` | string | if config blank | Zone identifier |
+cert_upload
+POST https://api.cloudflare.com/client/v4/zones/{zoneId}/custom_certificates
+Required fields: zoneId, certificate, private_key.
+Body fields: certificate, private_key.
 
-### `operation = dns_list`
+listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `type` | string | no | Record type filter (`A`, `AAAA`, `CNAME`, `MX`, `TXT`, …) |
-| `name` | string | no | FQDN filter |
-| `page` | number | no | 1-based page |
-| `perPage` | number | no | Page size; Cloudflare max 5,000, handler cap **100** |
 
-### `operation = dns_create`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `type` | string | yes | Record type |
-| `name` | string | yes | DNS name |
-| `content` | string | yes | Record content (IP, target, TXT, …) |
-| `ttl` | number | no | Seconds; `1` = automatic |
-| `proxied` | boolean | no | Orange-cloud proxy |
-| `priority` | number | MX/SRV | Priority |
-| `comment` | string | no | Dashboard comment |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-### `operation = dns_update`
+operation
+Optional. Text. Which official API call to run. Prefer the instance config operation select. Example: 'dns_list'.
+Allowed values:
+dns_list (DNS List)
+dns_create (DNS Create)
+dns_update (DNS Update)
+dns_delete (DNS Delete)
+zone_get (Zone Get)
+cache_purge (Cache Purge)
+worker_list (Worker List)
+r2_get (R2 Get)
+cert_get (Cert Get)
+cert_upload (Cert Upload)
+listen (Listen (Incoming))
 
-Same fields as create, plus:
+id
+Optional. Text. DNS record id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is dns_update or dns_delete.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `recordId` | string | yes | DNS record id |
+bucket
+Optional. Text. R2 bucket.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is r2_get.
 
-Omit null fields; send only provided keys (PATCH).
+key
+Optional. Text. R2 object key. File payloads use type file.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is r2_get.
 
-### `operation = dns_delete`
+certificate
+Optional. Long text. PEM certificate chain for cert_upload (body certificate). Paste the full -----BEGIN CERTIFICATE----- text, leaf first. Required for cert_upload.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is cert_upload.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `recordId` | string | yes | DNS record id |
+name
+Optional. Text. DNS record name for dns_list (filter), dns_create and dns_update (required). Use the full name or @ for the zone apex. Example: www.example.com.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is dns_create or dns_update.
+Also sent on dns_list as query.
 
-### `operation = zone_get`
+type
+Optional. Text. DNS record type for dns_list (filter), dns_create and dns_update (required). Example: A.
+Allowed values:
+A
+AAAA
+CNAME
+MX
+TXT
+NS
+SRV
+CAA
+Required when the operation is dns_create or dns_update.
+Also sent on dns_list as query.
 
-No extra fields.
+page
+Optional. A number. Query-string parameter page for operation: dns_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on dns_list as query.
 
-### `operation = cache_purge`
+per_page
+Optional. A number. Query-string parameter per_page for operation: dns_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on dns_list as query.
 
-Exactly one purge mode required:
+content
+Optional. Text. DNS record value for dns_create / dns_update: IPv4 for A, IPv6 for AAAA, target host for CNAME, text for TXT. Example: 198.51.100.4.
+Allowed values: text. Leave it empty to omit it.
+Also sent on dns_create as body, dns_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `purgeEverything` | boolean | one-of | `{ "purge_everything": true }` — all plans |
-| `files` | array of string | one-of | URLs to purge |
-| `tags` | array of string | one-of | Cache-Tag purge (Enterprise) |
-| `hosts` | array of string | one-of | Host purge |
-| `prefixes` | array of string | one-of | Prefix purge |
+ttl
+Optional. A number. Record TTL in seconds for dns_create / dns_update. 1 means automatic (the default when empty); otherwise 30-86400. Example: 3600.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on dns_create as body, dns_update as body.
 
-### `operation = worker_list`
+proxied
+Optional. Yes or no. Whether the record is proxied through Cloudflare for dns_create / dns_update. true or false. Only A, AAAA and CNAME records can be proxied.
+Allowed values: yes or no.
+Also sent on dns_create as body, dns_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `accountId` | string | if config blank | Account id |
+purge_everything
+Optional. Yes or no. cache_purge: true purges every cached file in the zone. Use instead of files / tags / hosts / prefixes. Example: true.
+Allowed values: yes or no.
+Also sent on cache_purge as body.
 
-### `operation = r2_get`
+files
+Optional. A list. cache_purge: list of full URLs to purge. Example: ["https://www.example.com/css/app.css"].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on cache_purge as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `accountId` | string | if config blank | Account id |
-| `bucket` | string | yes | R2 bucket name |
-| `key` | string | yes | Object key. Slashes **literal**, not `%2F` |
-| `jurisdiction` | string | no | Header `cf-r2-jurisdiction`: `default` \| `eu` \| `fedramp` |
+tags
+Optional. A list. cache_purge: list of Cache-Tag values to purge. Example: ["product-123","homepage"].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on cache_purge as body.
 
-### `operation = cert_get`
+hosts
+Optional. A list. cache_purge: list of hostnames whose cached files are purged. Example: ["www.example.com"].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on cache_purge as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `certificateId` | string | yes | Custom certificate id |
+prefixes
+Optional. A list. cache_purge: list of URL prefixes (host + path, no scheme) to purge. Example: ["www.example.com/images"].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on cache_purge as body.
 
-### `operation = cert_upload`
+private_key
+Optional. Long text. PEM private key for cert_upload (body private_key) matching certificate. Required for cert_upload. Treat as sensitive: wire it from a secret source, never hard-code it.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is cert_upload.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `certificateFile` | file | yes | PEM certificate (and intermediates). Platform ref-id |
-| `privateKeyFile` | file | yes | PEM private key. Platform ref-id. Never log |
-| `type` | string | no | `sni_custom` (default) or `legacy_custom` |
-| `bundleMethod` | string | no | `ubiquitous` \| `optimal` \| `force` |
+Output port: output
 
-### `operation = listen`
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
+Inbound webhook events (:listen) emit normalized event data on output.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `accountId` | string | if config blank | Account id |
-| `name` | string | yes | Destination name |
-| `url` | string | yes | HTTPS callback — StudioQuack message-event ingress |
-| `secret` | string | no | Sent by Cloudflare as `cf-webhook-auth`. Store in secret manager if reused; do not log. If omitted, Cloudflare may still generate destination-side auth |
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-## Output fields (by operation)
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `success` | boolean | most REST calls | Cloudflare envelope `success` |
-| `result` | object or array | most ops | Cloudflare `result` (redact nothing that is not a secret; never include token) |
-| `result_info` | object | `dns_list` | Pagination |
-| `file` | file | `r2_get` | Platform ref-id of downloaded object |
-| `etag` | string | `r2_get` | Object ETag if present |
-| `contentType` | string | `r2_get` | Response Content-Type |
-| `webhookId` | string | `listen` | Destination id |
-| `error` | string | failure | Cloudflare `errors[].message` or HTTP status. Never token/key PEM |
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
 
-## Legal
+Settings
 
-- Terms: https://www.cloudflare.com/website-terms/
-- Developer docs: https://developers.cloudflare.com/fundamentals/api/
-- Token permissions must match the op (Zone DNS Edit, Cache Purge, Workers Scripts Read, Workers R2 Storage Read, SSL and Certificates Edit, Notifications).
-- Rate limits vary by endpoint; honor `Retry-After` and HTTP 429 with jitter.
-- Custom certificate private keys and R2 objects may contain secrets/PII — never log bytes.
-- Official API only. No dashboard scrape.
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+dns_list (DNS List)
+dns_create (DNS Create)
+dns_update (DNS Update)
+dns_delete (DNS Delete)
+zone_get (Zone Get)
+cache_purge (Cache Purge)
+worker_list (Worker List)
+r2_get (R2 Get)
+cert_get (Cert Get)
+cert_upload (Cert Upload)
+listen (Listen (Incoming))
+Default: dns_list.
+Choosing listen waits for an incoming webhook and does not use the input port.
 
-## Implementation notes
+Api Token
+Required. Secret text. Cloudflare API token (preferred). Do not use the Global API Key.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-- JDK HTTP. Header: `Authorization: Bearer {apiToken}`. JSON `Content-Type: application/json` except `r2_get` (empty body) and `cert_upload` (JSON with PEM strings read from `file` refs — do not leave PEMs on OUTPUT).
-- TLS verify on. Host allowlist: `api.cloudflare.com` only.
-- Global API key: if a caller somehow sends `X-Auth-*` via a future field, reject. Do not document email+key.
-- R2 REST is rate-limited; Cloudflare recommends S3 API for high throughput — out of scope for this catalog row.
-- Retry 429 with full jitter, max 3. Timeouts + size caps as config.
-- HTTP 4xx/5xx → `{ error }` on OUTPUT. Never throw past dispatch.
+Accountid
+Optional. Text. Account id for Workers/R2.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Zoneid
+Optional. Text. Zone id for DNS/cache.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+Cloudflare Webhook Secret
+Optional. Secret text. Stored name: webhook_secret. Provider webhook secret verified in constant time against inbound header cf-webhook-auth. Never logged.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

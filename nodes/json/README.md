@@ -1,59 +1,98 @@
-# JSON
+JSON
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/json/`
-- **Researched:** 2026-08-20
-- **Official API:** RFC 8259, RFC 6902 JSON Patch, RFC 7386 JSON Merge Patch, jq language
-- **Docs:** https://www.rfc-editor.org/rfc/rfc8259
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `OfficialApiNode` via `api_spec.json` (`SQ_TEMPLATE_ID_JSON`)
+What this node is for
 
-## Scope
+This node parses or stringifies JSON, runs a jq-style query, merges two values, applies an RFC 6902 patch, and flattens or unflattens an object. It runs on the engine. It does not call an outside service.
 
-In-process JSON tools. `jq` is a jq-compatible evaluator, never `eval` of JavaScript.
+How it works
 
+Choose parse, stringify, jq, merge, patch, flatten, or unflatten. Parse and stringify convert between text and a value. jq runs the expression. merge combines the other value into the first. patch applies an RFC 6902 list of operations. Flatten and unflatten use the path setting as the prefix when you do not send an expression.
 
-## Operations (`operation` config values)
+Input port: input
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `parse` | in-process | RFC 8259 | Text → value |
-| `stringify` | in-process | RFC 8259 | Value → text |
-| `jq` | in-process | jq | Query |
-| `merge` | in-process | RFC 7386 | Merge |
-| `patch` | in-process | RFC 6902 | Patch |
-| `flatten`/`unflatten` | in-process | dotted keys | Shape |
+This port is required. Send one object. One JSON operation. Set operation (or rely on config). Secrets stay in settings. Example operation: 'parse'.
 
-## Configuration parameters
+value
+JSON value or JSON text for parse.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | parse | no | Which capability to run. EXACT accepted values: parse / stringify / jq / merge / patch / flatten / unflatten. Required. Example: 'parse'. |
-| `path` | string | no |  | no | jq expression or flatten prefix. Example: '.items[] / .id'. |
-| `pretty` | select | no | false | no | Pretty-print stringify. Default false. |
-| `value` | object | no |  | no | JSON value or JSON text. INPUT wins. |
-| `expression` | string | no |  | no | jq program. INPUT wins. path is the fallback when this is empty. |
-| `patch` | list | no |  | no | RFC 6902 operation array. INPUT wins. |
-| `other` | string | no |  | no | Second object to merge into value. INPUT wins. |
-| `timeout_seconds` | number | no | 25 | no | Connect+read / run budget in seconds. Positive integer. Blank/0/negative → 25. Keep at or below the sandbox request budget. Example: 25. |
+expression
+The expression value for this call. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## Ports
+patch
+RFC 6902 operations for patch.
+Optional. List.
+Allowed values: A list. Leave it empty to omit it.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+other
+Second object to merge into value. input wins.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-FUNCTION ports: none.
+Output port: output
 
-## Legal
+This port is required. You receive one object. Result as JSON (status/data). Secrets redacted. File-producing ops also set file (type file). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
 
-- No third-party API. jq programs can be expensive — time-bound.
+status
+Present on success. EXACT value: 'ok'.
+Present when the result includes it. Text.
+Allowed values: 'ok'.
 
-## Implementation notes
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Present when the result includes it. Object.
+Allowed values: One object.
 
-- No JS eval. JSON Patch = RFC 6902. Merge = RFC 7386 unless documented as deep-merge.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Present when the result includes it. Number.
+Allowed values: A number.
+
+Settings
+
+Operation
+Stored as operation. Which capability to run. EXACT accepted values: parse or stringify or jq or merge or patch or flatten or unflatten. Required. Example: 'parse'.
+Required. Choice. Default is parse.
+Allowed values: parse, stringify, jq, merge, patch, flatten, or unflatten.
+
+Path
+Stored as path. jq expression or flatten prefix. Example: '.items[] or .id'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Pretty
+Stored as pretty. Pretty-print stringify. Default false.
+Optional. Choice. Default is false.
+Allowed values: false or true.
+
+Value
+JSON value or JSON text. input wins.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
+
+Expression
+Stored as expression. jq program. input wins. path is the fallback when this is empty.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Patch
+Stored as patch. RFC 6902 operation array. input wins.
+Optional. List.
+Allowed values: A list. Leave it empty to omit it.
+
+Other
+Stored as other. Second object to merge into value. input wins.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Timeout Seconds
+Stored as timeout_seconds. Connect+read / run budget in seconds. Positive integer. Blank/0/negative then 25. Keep at or below the sandbox request budget. Example: 25.
+Optional. Number. Default is 25.
+Allowed values: A number. Leave it empty to omit it.
+
+When the call fails
+
+Check the operation and the value. Invalid JSON, a jq expression the engine rejects, a patch that does not match the document, or a value that is not an object when merge or flatten needs one fails the run.

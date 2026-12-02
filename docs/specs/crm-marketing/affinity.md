@@ -1,134 +1,297 @@
-# Affinity
+AFFINITY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/affinity/`
-- **Researched:** 2026-08-20
-- **Official API:** Affinity API **v2** dated revision **`2026-07-15`** (`Affinity-Version: 2026-07-15`) plus legacy **v1** at the same host for person/organization/list-entry **writes** that v2 does not yet cover. v1 is **not** deprecated (Affinity: “API V1 will not be deprecated at this time”). v2 is **not** at feature parity with v1.
-- **Docs:** v2 intro https://developer.affinity.co/pages/external-api-v2/introduction · v2 persons https://developer.affinity.co/api-reference/2026-07-15/persons/get-all-persons · v1 https://api-docs.affinity.co/ · FAQs https://support.affinity.co/s/article/Getting-started-with-the-Affinity-API-faqs
-- **Auth:** `api_key` — secret binding: `apiKey` (v2 Bearer; v1 Basic empty-user + key **or** Bearer)
+What this node is for
 
-## Scope
+Official Affinity API at https://api.affinity.co. Reads/search use v2
+(X-Affinity-Api-Version 2026-07-15). Person/organization CRUD and list-entry
+create/delete use v1 paths because v2 is not at write parity.
 
-One node for Affinity relationship CRM. Base URL `https://api.affinity.co`. **Reads, search, and list-field writes** use v2 (`/v2/...`) with header `Affinity-Version: 2026-07-15`. **Person/organization CRUD and list-entry create/delete** use v1 paths (`/persons`, `/organizations`, `/lists/{id}/list-entries`) because v2 documents GET persons/companies and list-entry field PATCH, not POST `/v2/persons`. Available only on **select license types**. One API key per user; v1+v2 calls share monthly, per-minute, and concurrent limits.
+How it works
 
-Do not call undocumented scrape endpoints. Do not merge a different CRM into this node.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the Api Key on the Authorization header, with the prefix Bearer.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `person.create` | POST | `/persons` (v1) | Create a person (`first_name`, `last_name`, `emails`) |
-| `person.get` | GET | `/v2/persons/{id}` | One person; pass `fieldIds` / `fieldTypes` for field data |
-| `person.list` | GET | `/v2/persons` | Page persons (`cursor`, `limit` 1–100) |
-| `person.update` | PUT | `/persons/{person_id}` (v1) | Partial update |
-| `person.delete` | DELETE | `/persons/{person_id}` (v1) | Delete person |
-| `organization.create` | POST | `/organizations` (v1) | Create an organization |
-| `organization.get` | GET | `/v2/companies/{id}` | v2 companies = organizations |
-| `organization.list` | GET | `/v2/companies` | Page companies |
-| `organization.update` | PUT | `/organizations/{organization_id}` (v1) | Update organization |
-| `organization.delete` | DELETE | `/organizations/{organization_id}` (v1) | Delete organization |
-| `list.get` | GET | `/v2/lists/{listId}` or v1 `GET /lists/{list_id}` | One list |
-| `list.list` | GET | `/v2/lists` or v1 `GET /lists` | All lists the key can see |
-| `listEntry.create` | POST | `/lists/{list_id}/list-entries` (v1) | Add a person/org/opp to a list |
-| `listEntry.get` | GET | `/v2/lists/{listId}/list-entries/{listEntryId}` | One list entry + fields |
-| `listEntry.list` | GET | `/v2/lists/{listId}/list-entries` | Page entries; use `fieldIds` for values |
-| `listEntry.delete` | DELETE | `/lists/{list_id}/list-entries/{list_entry_id}` (v1) | Remove from list |
+Calls go to https://api.affinity.co.
 
-v2 extras the implementer may use internally (not extra catalog verbs): `POST /v2/persons/search`, `POST /v2/companies/search`, `PATCH /v2/lists/{listId}/list-entries/{listEntryId}/fields` (up to 100 field updates).
+Every call also sends X-Affinity-Api-Version from the Api Version setting.
 
-## Configuration parameters
+Timeout Seconds limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `person.list` | no | Chooses the row above |
-| `apiKey` | password | yes | | **yes** | v2: `Authorization: Bearer`. v1: Basic with **empty username** and key as password, or Bearer |
-| `apiVersion` | string | no | `2026-07-15` | no | Sent as `Affinity-Version` on v2 calls |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, resource }` or `{ error }` | Never echo the key |
+Operations
 
-FUNCTION ports: none.
+person.create
+Create a person (first_name, last_name, emails). The node calls POST
+https://api.affinity.co/persons. Required: first_name and last_name. The body also
+includes emails and organization_ids when those values are set. The body is JSON.
 
-## Input fields (by operation)
+person.get
+One person; pass fieldIds and fieldTypes for field data. The node calls GET
+https://api.affinity.co/v2/persons/{personId}. Text in braces is filled from the setting
+or the input field with that name. Required: personId. The query string includes
+fieldIds and fieldTypes.
 
-### `operation = person.create | person.update`
+person.list
+Page persons (cursor, limit 1, 100). The node calls GET
+https://api.affinity.co/v2/persons. The query string includes cursor, limit, ids,
+fieldIds, and fieldTypes.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `personId` | number | update/delete/get | Affinity person id |
-| `firstName` | string | create | `first_name` |
-| `lastName` | string | create | `last_name` |
-| `emails` | string[] | create | Array; empty array allowed |
-| `organizationIds` | number[] | no | Linked org ids |
+person.update
+Partial update. The node calls PUT https://api.affinity.co/persons/{personId}. Text in
+braces is filled from the setting or the input field with that name. Required: personId.
+The body also includes first_name, last_name, emails, and organization_ids when those
+values are set. The body is JSON.
 
-### `operation = person.get | person.delete | person.list`
+person.delete
+Delete person. The node calls DELETE https://api.affinity.co/persons/{personId}. Text in
+braces is filled from the setting or the input field with that name. Required: personId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `personId` | number | get/delete | Person id |
-| `cursor` / `limit` | mixed | list | Cursor page; `limit` max 100 |
-| `ids` | number[] | list | Optional id filter |
-| `fieldIds` / `fieldTypes` | string[] | get/list | Without these, v2 returns **no field data** |
+organization.create
+Create an organization. The node calls POST https://api.affinity.co/organizations.
+Required: name. The body also includes domain and person_ids when those values are set.
+The body is JSON.
 
-### `operation = organization.create | organization.update`
+organization.get
+v2 companies = organizations. The node calls GET
+https://api.affinity.co/v2/companies/{organizationId}. Text in braces is filled from the
+setting or the input field with that name. Required: organizationId. The query string
+includes fieldIds and fieldTypes.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `organizationId` | number | update | Org id |
-| `name` | string | create | Organization name |
-| `domain` | string | no | Domain |
-| `personIds` | number[] | no | Linked people |
+organization.list
+Page companies. The node calls GET https://api.affinity.co/v2/companies. The query
+string includes cursor, limit, fieldIds, and fieldTypes.
 
-### `operation = organization.get | organization.delete | organization.list`
+organization.update
+Update organization. The node calls PUT
+https://api.affinity.co/organizations/{organizationId}. Text in braces is filled from
+the setting or the input field with that name. Required: organizationId. The body also
+includes name, domain, and person_ids when those values are set. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `organizationId` | number | get/delete | Company id on v2 |
-| `cursor` / `limit` / `fieldIds` / `fieldTypes` | mixed | list/get | Same field rules as persons |
+organization.delete
+Delete organization. The node calls DELETE
+https://api.affinity.co/organizations/{organizationId}. Text in braces is filled from
+the setting or the input field with that name. Required: organizationId.
 
-### `operation = list.get | list.list`
+list.get
+One list. The node calls GET https://api.affinity.co/v2/lists/{listId}. Text in braces
+is filled from the setting or the input field with that name. Required: listId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `listId` | number | get | List id |
-| `cursor` / `limit` | mixed | list | v2 pagination |
+list.list
+All lists the key can see. The node calls GET https://api.affinity.co/v2/lists. The
+query string includes cursor and limit.
 
-### `operation = listEntry.create | listEntry.get | listEntry.list | listEntry.delete`
+listEntry.create
+Add a person/org/opp to a list. The node calls POST
+https://api.affinity.co/lists/{listId}/list-entries. Text in braces is filled from the
+setting or the input field with that name. Required: listId. The body also includes
+entity_id when those values are set. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `listId` | number | yes | List |
-| `listEntryId` | number | get/delete | Entry id |
-| `entityId` | number | create | Person, org, or opportunity id (v1 `entity_id`) |
-| `cursor` / `limit` / `fieldIds` | mixed | list | v2 list-entries |
+listEntry.get
+One list entry + fields. The node calls GET
+https://api.affinity.co/v2/lists/{listId}/list-entries/{listEntryId}. Text in braces is
+filled from the setting or the input field with that name. Required: listId and
+listEntryId. The query string includes fieldIds.
 
-## Output fields (by operation)
+listEntry.list
+Page entries; use fieldIds for values. The node calls GET
+https://api.affinity.co/v2/lists/{listId}/list-entries. Text in braces is filled from
+the setting or the input field with that name. Required: listId. The query string
+includes cursor, limit, and fieldIds.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `resource` | object | get/create/update | Person, company, list, or list-entry |
-| `id` | number | writes | Affinity id |
-| `data` / `pagination` | object | v2 lists | Cursor page (`next`/`prev` cursors) |
-| `success` | boolean | v1 delete | `{ success: true }` |
-| `error` | object | 4xx/5xx | `{ code, message, status }` — no key, no emails |
+listEntry.delete
+Remove from list. The node calls DELETE
+https://api.affinity.co/lists/{listId}/list-entries/{listEntryId}. Text in braces is
+filled from the setting or the input field with that name. Required: listId and
+listEntryId.
 
-## Legal
+Input port: input
 
-- API access is license-gated: https://support.affinity.co/hc/en-us/articles/5563700459533-Getting-started-with-the-Affinity-API-FAQs. Key generation: Settings → Manage Apps; role “Generate an API key”.
-- v1 and v2 traffic **share** rate/quota. Honor `429`. Do not republish relationship-intelligence or interaction data outside the customer’s Affinity contract.
-- Relationship CRM data (emails, interaction frequency, notes, list fields) is highly sensitive. **(a)** Minimize fields; never request field types the workflow does not need. **(b)** Customer owns the Affinity workspace and is the controller. **(c)** StudioQuack does not accept Affinity’s terms on their behalf. **(d)** Never log the API key, email addresses, or field values.
-- Official-API-first: `api.affinity.co` only.
+This port is required. Send one object.
+Per-operation fields. Do not put secrets here.
 
-## Implementation notes
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: person.create, person.get, person.list, person.update, person.delete,
+organization.create, organization.get, organization.list, organization.update,
+organization.delete, list.get, list.list, listEntry.create, listEntry.get,
+listEntry.list, listEntry.delete. Default is person.create.
 
-- JDK `HttpClient` only. v2: `Authorization: Bearer`, `Affinity-Version: 2026-07-15`, `Accept: application/json`. v1 writes: Basic `-u :$APIKEY` (empty username).
-- Timeouts: connect 10s, read 30s. Body cap 1 MiB. v2 `limit` ≤ 100.
-- Retry: 429/5xx, max 3, honor `Retry-After`. Shared v1+v2 quota — one limiter for the node.
-- Errors: 4xx/5xx → `{ error }` on OUTPUT. Missing `fieldIds` is not an error; it returns empty fields — document that in handler logs as a shape, not as PII.
-- Permissions: v2 GET persons requires “Export All People directory”; list field writes require “Export data from Lists”. Map 403 to `{ error }` with that hint, not a retry loop.
+first_name
+Person first name for person.create/update. Example: Ada. Required for person.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+last_name
+Person last name for person.create/update. Example: Lovelace. Required for
+person.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+emails
+Email strings for person.create/update. JSON array. Example: ["ada@example.com"]. Used
+when the operation is person.create and person.update.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+organization_ids
+Organization ids to attach on person.create/update. JSON array of integers. Used when
+the operation is person.create and person.update.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+personId
+Affinity person id. Person id. Required for person.get, person.update, and
+person.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+fieldIds
+Without fieldIds, v2 returns no field data. Used when the operation is person.get,
+person.list, organization.get, organization.list, listEntry.get, and listEntry.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+fieldTypes
+Per-operation field fieldTypes. Never put secrets here. Used when the operation is
+person.get, person.list, organization.get, and organization.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+cursor
+Per-operation field cursor. Never put secrets here. Used when the operation is
+person.list, organization.list, list.list, and listEntry.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+limit
+Per-operation field limit. Never put secrets here. Used when the operation is
+person.list, organization.list, list.list, and listEntry.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+ids
+Per-operation field ids. Never put secrets here. Used when the operation is person.list.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+name
+Organization name for organization.create/update. Example: Analytical Engines. Required
+for organization.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+person_ids
+Person ids to attach on organization.create/update. JSON array of integers. Used when
+the operation is organization.create and organization.update.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+organizationId
+Organization and v2 company id. Org id. Company id on v2. Required for organization.get,
+organization.update, and organization.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+listId
+List id. List. Required for list.get, listEntry.create, listEntry.get, listEntry.list,
+and listEntry.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+entity_id
+Person, organization, or opportunity id for listEntry.create. Used when the operation is
+listEntry.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+listEntryId
+List-entry id. Required for listEntry.get and listEntry.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+domain
+Organization domain for organization.create/update. Example: example.com. Used when the
+operation is organization.create and organization.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON).
+
+status
+HTTP status.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON body. Minimize retained PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: person.create, person.get, person.list, person.update, person.delete,
+organization.create, organization.get, organization.list, organization.update,
+organization.delete, list.get, list.list, listEntry.create, listEntry.get,
+listEntry.list, listEntry.delete. Default is person.list.
+
+Api Version
+Stored as api_version. Documented X-Affinity-Api-Version for v2 (current stable
+2026-07-15). Sent as extraHeaders {api_version} on every request. Override per instance
+or per INPUT. https://developer.affinity.co/pages/external-api-v2/versioning.
+Optional. The value is text.
+Allowed values: text. Default is 2026-07-15.
+
+Api Key
+Stored as api_key. Affinity API key (Settings to Manage Apps). Authorization: Bearer. v1
+also accepts Basic empty-user. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout Seconds
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

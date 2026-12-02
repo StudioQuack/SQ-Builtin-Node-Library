@@ -1,55 +1,127 @@
-# Date & Time
+DATE & TIME
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/date-time/`
-- **Researched:** 2026-08-22
-- **Official API:** ISO-8601, RFC 3339 (updated by RFC 9557), IANA Time Zone Database
-- **Docs:** https://www.rfc-editor.org/rfc/rfc3339 · https://www.rfc-editor.org/rfc/rfc9557
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `OfficialApiNode` via `api_spec.json` (`SQ_TEMPLATE_ID_DATE_TIME`)
+What this node is for
+now, add, subtract, format, extract, diff, round using ISO-8601 / RFC 3339 and IANA time zones.
+engine clock only . ISO-8601 / IANA timezone.
 
-## Scope
+How it works
+Pick an operation, then send the instant and the amount that operation needs. The clock is the
+engine clock. Instants are ISO-8601, and the time zone is an IANA name. The default zone is UTC.
+There is no remote time service. A successful result has status ok and the payload in data.
 
-In-process date math on the daemon clock. Timezone is an IANA name (e.g. America/New_York).
+Operations
 
+now
+Returns the current instant in the chosen time zone.
 
-## Operations (`operation` config values)
+add
+Adds the amount in the chosen unit to an instant. An empty instant means now.
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `now`…`round` | in-process | RFC 3339 | Clock/math |
+subtract
+Subtracts the amount in the chosen unit from an instant. An empty instant means now.
 
-## Configuration parameters
+format
+Formats an instant. The format setting accepts iso or a date pattern. The default format is iso.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | now | no | Which capability to run. EXACT accepted values: now / add / subtract / format / extract / diff / round. Required. Example: 'now'. |
-| `timezone` | string | no | UTC | no | IANA TZ. Default UTC. |
-| `format` | string | no | iso | no | DateTimeFormatter pattern or iso. Default iso. |
-| `unit` | select | no | days | no | seconds/minutes/hours/days/weeks/months/years. |
-| `datetime` | string | no |  | no | RFC 3339 / ISO-8601. add/subtract uses now when this is empty. INPUT wins. |
-| `amount` | number | no |  | no | How many units to add or subtract. Empty uses 1. INPUT wins. |
-| `other` | string | no |  | no | The other RFC 3339 datetime. INPUT wins. |
-| `part` | string | no |  | no | EXACT: year, month, day, hour, minute, second, dow. INPUT wins. |
-| `timeout_seconds` | number | no | 25 | no | Connect+read / run budget in seconds. Positive integer. Blank/0/negative → 25. Keep at or below the sandbox request budget. Example: 25. |
+extract
+Pulls one part from an instant. The part is year, month, day, hour, minute, second, or dow.
 
-## Ports
+diff
+Returns the difference between two instants.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+round
+Rounds an instant.
 
-FUNCTION ports: none.
+Input port: input
+This port is required. Send one object.
 
-## Legal
+datetime
+RFC 3339 / ISO-8601 instant. Default now for add/subtract. If you set this, it overrides the
+setting with the same name.
+Optional. Text.
 
-- No third-party time API.
+amount
+Delta for add/subtract. If you set this, it overrides the setting with the same name.
+Optional. A number.
 
-## Implementation notes
+other
+Second instant for diff. If you set this, it overrides the setting with the same name.
+Optional. Text.
 
-- java.time. Invalid TZ → error. No network.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+part
+year, month, day, hour, minute, second, dow for extract. If you set this, it overrides the
+setting with the same name.
+Optional. Text.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+Present on success. Accepted value: 'ok'.
+Optional. Text.
+
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional. An object.
+
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional. A number.
+
+Settings
+
+Operation
+Which capability to run. Accepted values: now, add, subtract, format, extract, diff, round.
+Required. Example: 'now'.
+Required. A choice.
+Allowed values: now, add, subtract, format, extract, diff, round.
+Default: now.
+
+Timezone
+IANA TZ. Default UTC.
+Optional. Text.
+
+Format
+DateTimeFormatter pattern or iso. Default iso.
+Optional. Text.
+
+Unit
+seconds, minutes, hours, days, weeks, months, years.
+Optional. A choice.
+Allowed values: seconds, minutes, hours, days, weeks, months, years.
+Default: days.
+
+Datetime
+RFC 3339 / ISO-8601. add/subtract uses now when this is empty. The input value wins. The input
+value overrides this when both are set.
+Optional. Text.
+Shown when the operation is one of: add, subtract, format, extract, diff, round.
+
+Amount
+How many units to add or subtract. Empty uses 1. The input value wins. The input value overrides
+this when both are set.
+Optional. A number.
+Shown when the operation is one of: add, subtract.
+
+Other
+The other RFC 3339 datetime. The input value wins. The input value overrides this when both are
+set.
+Optional. Text.
+Shown when the operation is diff.
+
+Part
+Accepted values: year, month, day, hour, minute, second, dow. The input value wins. The input
+value overrides this when both are set.
+Optional. Text.
+Shown when the operation is extract.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or
+below the sandbox request budget. Example: 25.
+Optional. A number.
+Default: 25.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required value is missing or not
+allowed. Timeout Seconds is the time budget. A blank, zero, or negative timeout falls back to
+the default. Secrets are left out of the error text.

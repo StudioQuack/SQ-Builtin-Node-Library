@@ -1,145 +1,145 @@
-# Twitch
+Twitch
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/twitch/`
-- **Researched:** 2026-08-20
-- **Official API:** Twitch Helix (Twitch API) + EventSub
-- **Docs:** https://dev.twitch.tv/docs/api/ · https://dev.twitch.tv/docs/api/reference · https://dev.twitch.tv/docs/eventsub/
-- **Auth:** oauth2 — secret bindings: `client_secret`, `access_token` (`client_id` is **not** a secret)
+What this node is for
 
-## Scope
+Official Twitch Helix API via the engine. Base https://api.twitch.tv/helix.
 
-One node for Twitch. All calls go to Helix `https://api.twitch.tv/helix` with **both** `Client-Id: {client_id}` and `Authorization: Bearer {access_token}`. Chat send uses **POST `/helix/chat/messages`** (Helix Send Chat Message). Real-time `trigger` is **EventSub** (webhook, WebSocket, or Conduits).
+How it works
 
-**PubSub was decommissioned 2025-04-14.** Do not implement PubSub, IRC, or unofficial web chat scrapers. IRC is not required for `chat_send` because Helix can send.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://api.twitch.tv/helix. Every call also sends Client-Id set to {client_id}. Operations: stream_get, user_get, clip_create, chat_send, trigger (EventSub webhooks). Failures are output.error.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `stream_get` | GET | `/helix/streams` | Live streams (filter by `user_id` / `user_login` / `game_id`) |
-| `user_get` | GET | `/helix/users` | Users by `id` and/or `login` (max 100 combined) |
-| `clip_create` | POST | `/helix/clips?broadcaster_id=` | Create a clip of the live broadcast |
-| `chat_send` | POST | `/helix/chat/messages` | Send chat (max 500 characters) |
-| `trigger` | POST / GET / DELETE | `/helix/eventsub/subscriptions` | EventSub subscribe / list / delete; `ingest` for inbound webhook |
+stream_get
+Stream Get. Method GET. Path /streams. Query fields: user_id, user_login, game_id, type, first, and after.
 
-OAuth: `https://id.twitch.tv/oauth2/authorize` and `https://id.twitch.tv/oauth2/token`. App access token (client credentials) vs user access token — EventSub **webhook** transport requires an **app** access token; user tokens are rejected for that transport.
+user_get
+User Get. Method GET. Path /users. Query fields: id and login.
 
-## Configuration parameters
+clip_create
+Clip Create. Method POST. Path /clips. The call requires broadcaster_id. Query fields: broadcaster_id and has_delay.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `user_get` | no | Chooses the row above |
-| `client_id` | string | yes | empty | no | Twitch application Client-Id header. **Not a secret.** |
-| `client_secret` | password | yes | empty | yes | Used only to mint/refresh tokens. Never on INPUT, never logged, never on OUTPUT. |
-| `access_token` | password | yes | empty | yes | User or app Bearer as required by the op. Never on INPUT. |
-| `eventsub_secret` | password | no | empty | yes | 10–100 ASCII chars. HMAC key for EventSub webhook signatures. Never on INPUT. |
-| `timeout_seconds` | number | no | `25` | no | Floor 1 s |
-| `default_broadcaster_id` | string | no | empty | no | Default Helix `broadcaster_id` / `user_id` |
+chat_send
+Chat Send. Method POST. Path /chat/messages. The call requires broadcaster_id, sender_id, and message. Body fields: broadcaster_id, sender_id, and message.
 
-## Ports
+trigger
+Trigger (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens or `client_secret` |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Per-operation fields. stream_get: user_id, user_login. user_get: id, login. clip_create: broadcaster_id. chat_send: broadcaster_id, sender_id, message. Do not put access_token here. Example: {"operation":"user_get","login":"twitch"}.
 
-## Input fields (by operation)
+operation
+When this is not empty, it overrides the setting. Accepted values: 'stream_get', 'user_get', 'clip_create', 'chat_send', 'trigger'. trigger (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port). Example: 'user_get'.
+Optional.
+Allowed values: stream_get (Stream Get), user_get (User Get), clip_create (Clip Create), chat_send (Chat Send), or trigger (Trigger (Incoming)). Default is stream_get.
 
-### `operation = stream_get`
+user_id
+Helix user_id query for stream_get. Repeatable on Helix; this node sends one string. Example: '141981764'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `user_id` | array | no | Helix `user_id` (repeatable) |
-| `user_login` | array | no | Helix `user_login` |
-| `game_id` | string | no | Category |
-| `type` | string | no | `all` \| `live` as documented |
-| `first` | number | no | Page size (Helix max 100) |
-| `after` | string | no | Cursor |
+user_login
+Helix user_login query for stream_get. Example: 'twitchdev'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-At least one filter is recommended; empty list returns a Helix page of current streams (rate-costly). Cap `first` at 100.
+id
+Helix user id query for user_get. Combined with login, Helix max 100. Example: '141981764'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = user_get`
+login
+Helix login query for user_get. Omit id and login to token user (user access token). Example: 'twitchdev'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | array | no | User ids (max 100 combined with `login`) |
-| `login` | array | no | Login names |
+broadcaster_id
+Twitch user id of the broadcaster. Required on clip_create and chat_send. Example: 141981764.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-If both omitted, Helix returns the token’s user (user access token required).
+sender_id
+Twitch user id of the sender (must match the token user). Required on chat_send.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = clip_create`
+message
+Chat text. Required on chat_send. Max 500 characters.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `broadcaster_id` | string | yes if config default empty | Channel to clip (must be live) |
-| `has_delay` | boolean | no | Helix `has_delay` |
+game_id
+Query-string parameter game_id for operation: stream_get.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = chat_send`
+type
+Query-string parameter type for operation: stream_get.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `broadcaster_id` | string | yes if config default empty | Destination chat |
-| `sender_id` | string | yes | Must match the user id in a **user** access token |
-| `message` | string | yes | Max **500** characters. Emotes by name without colons |
-| `reply_parent_message_id` | string | no | Reply thread |
-| `for_source_only` | boolean | no | App token + Shared Chat only. Default after 2025-05-19 is source-channel-only for app tokens |
-| `pin` | boolean | no | Pin 20 minutes. Requires `moderator:manage:chat_messages`. Cannot combine with reply / `for_source_only` |
+first
+Query-string parameter first for operation: stream_get.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Scopes: `user:write:chat` (user token). App token also needs `user:bot` on `sender_id` and `channel:bot` (or moderator) on the broadcaster.
+after
+Query-string parameter after for operation: stream_get.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = trigger`
+has_delay
+Clip_create query. true adds a delay so the clip captures the moment the broadcaster clicks. Default false. https://dev.twitch.tv/docs/api/reference/create-clip
+Optional.
+Allowed values: yes or no. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | string | yes | `subscribe` \| `unsubscribe` \| `list` \| `ingest` |
-| `type` | string | `subscribe` | EventSub type e.g. `stream.online`, `channel.chat.message` (version as documented) |
-| `version` | string | `subscribe` | Usually `"1"` or `"2"` per type |
-| `condition` | object | `subscribe` | Type-specific (e.g. `broadcaster_user_id`) |
-| `callback_url` | string | `subscribe` webhook | HTTPS :443 StudioQuack ingress |
-| `transport` | string | no | `webhook` (default) \| `websocket` \| `conduit`. This node’s inbound `ingest` is **webhook** only. WebSocket/conduits are out of band. |
-| `subscription_id` | string | `unsubscribe` | Helix subscription id |
-| `payload` | object | `ingest` | Raw JSON body |
-| `headers` | object | `ingest` | Incoming EventSub headers (message id, timestamp, signature, message type) |
+Output port: output
 
-Subscribe body (webhook): `transport.method=webhook`, `transport.callback`, `transport.secret` = config `eventsub_secret`. Challenge: if `Twitch-Eventsub-Message-Type: webhook_callback_verification`, respond HTTP 200 with the `challenge` string as the body (ingress adapter), not `{ error }`.
+This port is required. You receive one object. Success {status:ok, http_status, data}. Inbound webhook events () emit normalized event data on output. Never includes access_token. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-## Output fields (by operation)
+status
+Exact ok on HTTP 2xx. Absent on failure.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `users` | array | `user_get` | `{ id, login, display_name, broadcaster_type, created_at }` — omit `email` unless the operator explicitly requested it and the token has `user:read:email`; still never log email |
-| `streams` | array | `stream_get` | `{ id, user_id, user_login, title, viewer_count, started_at, type }` |
-| `edit_url` | string | `clip_create` | Clip editor URL (short-lived) |
-| `clip_id` | string | `clip_create` | When Helix returns it |
-| `message_id` | string | `chat_send` | Sent id |
-| `is_sent` | boolean | `chat_send` | Helix `is_sent` |
-| `drop_reason` | object | `chat_send` | If dropped |
-| `subscription_id` | string | `trigger` subscribe | EventSub id |
-| `subscriptions` | array | `trigger` list | Subscription rows (no secret) |
-| `event` | object | `trigger` ingest | `{ message_type, subscription_type, event }` after signature OK |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After`; else 60 / 30 |
+http_status
+Provider HTTP status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-## Legal
+data
+Parsed Helix JSON (data array, clip edit_url, chat is_sent).
+Optional.
+Allowed values: an object. Default is an empty object.
 
-- [Twitch Developer Agreement](https://www.twitch.tv/p/en/legal/developer-agreement/) (confirm live) · [Helix](https://dev.twitch.tv/docs/api/) · [EventSub](https://dev.twitch.tv/docs/eventsub/) · [Send Chat Message](https://dev.twitch.tv/docs/api/reference#send-chat-message)
-- Helix rate limit: **800 points per minute per access token** (Twitch API Concepts). EventSub has a separate cost model (`max_total_cost`, typically 10,000). Chat send also has chatter-based 429s.
-- `client_id` is public. `client_secret`, user tokens, refresh tokens, and `eventsub_secret` are secrets.
-- Chat and EventSub payloads are communications PII (display names, user ids, message text). Minimize logs to ids and lengths.
-- No PubSub. No scraping twitch.tv. No unofficial GQL.
+Settings
 
-## Implementation notes
+operation
+Official Helix verb. Accepted values: stream_get, user_get, clip_create, chat_send, trigger. Default user_get. Selecting trigger (incoming webhook) reveals webhook_key (the webhook key), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: stream_get (Stream Get), user_get (User Get), clip_create (Clip Create), chat_send (Chat Send), or trigger (Trigger (Incoming)). Default is user_get.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Every Helix call: `Client-Id`, `Authorization: Bearer`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`. POST JSON: `Content-Type: application/json`.
-- Missing `client_id` or `access_token` → `{ error }` no HTTP.
-- Response cap **1_000_000** bytes. Timeout 25 s.
-- EventSub ingest: HMAC-SHA256 over `message-id + timestamp + raw body`, header `Twitch-Eventsub-Message-Signature` (`sha256=` + hex). Reject timestamp older than **10 minutes**. Dedupe `Twitch-Eventsub-Message-Id`. Verify **raw bytes**, never re-serialized JSON.
-- 429 → `{ error, http_status: 429, retry_after_seconds }`. No in-handler retry loop.
-- Logs: operation, Helix status, counts — never tokens, chat text, or emails.
+Access token
+Twitch user or app OAuth access token. Sent as Authorization: Bearer (StudioQuack secret). Never on INPUT, never logged. Empty to error. Chat send needs a user token with user:write:chat.
+Required.
+Allowed values: the secret value.
+
+Client ID
+Twitch application Client-Id. Required by Helix on every call; sent as header Client-Id via extra headers. Not a secret.
+Required.
+Allowed values: any text.
+
+Timeout (seconds)
+Connect + read timeout. Default 25. Floor 1. Keep at or below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional. The form shows this when the operation is trigger.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

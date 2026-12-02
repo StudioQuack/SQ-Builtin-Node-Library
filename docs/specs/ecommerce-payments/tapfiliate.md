@@ -1,118 +1,132 @@
-# Tapfiliate
+TAPFILIATE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/tapfiliate/`
-- **Researched:** 2026-08-20
-- **Official API:** Tapfiliate REST **v1.6** (`https://api.tapfiliate.com/1.6/`)
-- **Docs:** https://tapfiliate.com/docs/rest/ · REST integration: https://tapfiliate.com/docs/integrations/rest-api/ · help: https://support.tapfiliate.com/en/articles/12682358-how-to-integrate-with-tapfiliate-via-the-rest-api
-- **Auth:** API key header `X-Api-Key` (docs also show `Api-Key` in older curl samples — send **`X-Api-Key`**) — secret binding: `api_key`
+What this node is for
+This node creates an affiliate, records a click, records a conversion, and lists programs in Tapfiliate REST 1.6.
 
-## Scope
+How it works
+Calls go to https://api.tapfiliate.com/1.6. The API key is sent in the header X-Api-Key.
 
-One node for Tapfiliate affiliate programs: create affiliates, record clicks, record conversions, list programs. The customer owns the Tapfiliate account. **Affiliate PII minimization:** never log affiliate email, name, password, or IP; output ids only in logs.
+Create affiliate is POST /affiliates/. Create click is POST /clicks/. Create conversion is POST /conversions/. List programs is GET /programs/.
 
-Do not embed the API key in browser JS. HTTPS only.
+A conversion needs your own external id. It also needs a click id or a referral code so Tapfiliate can attribute it. The node requires the external id. Send click_id or referral_code with it.
 
-## Operations (`operation` config values)
+There is no webhook listener on this node.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `affiliate_create` | POST | `/affiliates/` | Create an affiliate (`firstname`, `lastname`, optional `email` / `password`) |
-| `click_create` | POST | `/clicks/` | REST-only click; returns `click_id` for conversions (`referral_code` required) |
-| `conversion_create` | POST | `/conversions/` | Record a conversion (click_id / referral_code / coupon / customer_id — precedence per docs) |
-| `program_list` | GET | `/programs/` | List programs (`asset_id` optional query) |
+If the input leaves operation blank, the operation setting is used.
 
-## Configuration parameters
+Input port: input
+This port is required. Send one object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `affiliate_create` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Header `X-Api-Key`. Can approve commissions — treat as high-value |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: affiliate_create, click_create, conversion_create, program_list.
 
-## Ports
+firstname
+Affiliate first name. Optional on the port. Required for affiliate_create.
+Allowed values: text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Affiliate password/email are PII — never log |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key`. Truncate affiliate email on output if possible |
+lastname
+Affiliate last name. Optional on the port. Required for affiliate_create.
+Allowed values: text.
 
-FUNCTION ports: none.
+email
+Affiliate email. Optional on the port. Required for affiliate_create. This is personal data. Do not log it.
+Allowed values: an email address.
 
-## Input fields (by operation)
+referral_code
+The affiliate referral code. Optional on the port. Required for click_create. On conversion_create, send this when you do not send click_id.
+Allowed values: the referral code.
 
-### `operation = affiliate_create`
+asset_id
+A program filter. Optional. Sent on program_list.
+Allowed values: the asset id. Leave it empty to list without that filter.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `firstname` | string | yes | Affiliate first name — PII |
-| `lastname` | string | yes | Affiliate last name — PII |
-| `email` | string | no | Affiliate email — PII |
-| `password` | password | no | Portal password; if omitted Tapfiliate generates one (may appear in **response** — do not log; do not persist on OUTPUT beyond the run) |
-| `company` | object | no | `{ name, address }` |
+company
+Affiliate company. Optional. Sent on affiliate_create.
+Allowed values: text.
 
-### `operation = click_create`
+address
+Affiliate address. Optional. Sent on affiliate_create.
+Allowed values: an object with address, city, country, and zipcode.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `referral_code` | string | yes | Affiliate `ref=` code |
-| `source_id` | string | no | Source id |
-| `referrer` | string | no | HTTP referrer |
-| `landing_page` | string | no | Landing URL |
-| `user_agent` | string | no | UA — do not log |
-| `ip` | string | no | Visitor IP — PII; send only if the merchant’s privacy policy allows |
-| `meta_data` | object | no | Extra reporting keys |
+source_id
+A source id stored on the click. Optional. Sent on click_create.
+Allowed values: text.
 
-### `operation = conversion_create`
+referrer
+The page that sent the visitor. Optional. Sent on click_create.
+Allowed values: an address.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `amount` | number | no | Conversion value (commission base) |
-| `external_id` | string | no | Unique merchant order/txn id |
-| `click_id` | string | conditional | One of click_id / referral_code / coupon / customer_id / tracking_id / asset+source |
-| `referral_code` | string | conditional | Affiliate code |
-| `coupon` | string | conditional | Coupon code |
-| `customer_id` | string | conditional | Merchant customer id |
-| `program_id` | string | no | Program slug |
-| `currency` | string | no | ISO-4217 |
-| `meta_data` | object | no | Extra |
-| `override_max_cookie_time` | boolean | no | Query flag |
+click_id
+An existing click. Optional. Sent on conversion_create. Use this or referral_code.
+Allowed values: the click id.
 
-Precedence if several ids sent: customer_id > coupon > referral_code > click_id > asset+source > tracking_id.
+coupon
+A coupon on the conversion. Optional. Sent on conversion_create.
+Allowed values: the coupon code.
 
-### `operation = program_list`
+external_id
+Your id for the conversion. Optional on the port. Required for conversion_create. Tapfiliate uses it so the same conversion is not created twice.
+Allowed values: text, such as order-1001.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `asset_id` | string | no | Filter |
-| `page` | number | no | Pagination (default 25; `Link` headers) |
+amount
+The conversion amount. Optional. Sent on conversion_create. The stored default is 0.
+Allowed values: a number, such as 99.00.
 
-## Output fields (by operation)
+currency
+The currency of the amount. Optional. Sent on conversion_create.
+Allowed values: an ISO currency code, such as EUR.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `affiliate_id` | string | `affiliate_create` | New affiliate id |
-| `click_id` | string | `click_create` | Click id for conversion_create |
-| `conversion_id` | string | `conversion_create` | Conversion id |
-| `programs` | array | `program_list` | `{ id, title, currency }` |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `X-Ratelimit-Reset` (unix seconds) |
+commission_type
+How the commission is classed. Optional. Sent on conversion_create.
+Allowed values: standard, first-promoter, or recurring.
 
-## Legal
+customer_id
+Your id for the customer. Optional. Sent on conversion_create.
+Allowed values: text.
 
-- Terms: https://tapfiliate.com/terms/
-- Affiliate PII (email, name, IP) — GDPR/CCPA: merchant is controller. Minimize fields (skip `ip` / `password` unless required).
-- Rate limits via `X-Ratelimit-Limit` / `Remaining` / `Reset`. Do not tight-loop on 429.
-- Official-API-first: no scrape of tapfiliate.com dashboard.
+meta_data
+Extra data stored on the conversion. Optional. Sent on conversion_create.
+Allowed values: an object.
 
-## Implementation notes
+Output port: output
+You receive this object when the call succeeds. Secrets are never included.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Header: `X-Api-Key: {api_key}`, `Content-Type: application/json`, `Accept: application/json`.
-- Empty key → `{ error }` — no HTTP.
-- If create-affiliate response includes a generated password, pass it on OUTPUT **once** for the workflow to store in the merchant’s secret store — **never log it**.
-- Body cap **1_000_000** bytes. Timeout default 25 s.
-- Logs: operation, ids (affiliate/click/conversion/program), HTTP status — never API key, emails, passwords, IPs, or user-agent strings.
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Tapfiliate returns a status from 200 to 299.
+
+http_status
+The status code from Tapfiliate.
+Allowed values: a number. The stored default before a call is 0.
+
+data
+The parsed body. Affiliates and conversions can contain personal data. Do not write those values to a log.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. The call used when input operation is blank. Default affiliate_create.
+Allowed values: affiliate_create, click_create, conversion_create, program_list.
+
+Api Key
+Required. Sent as X-Api-Key. Never log it. The key can change commissions, so keep it on the server.
+Allowed values: the API key from the Tapfiliate account.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
+
+INVALID_INPUT means a required field is missing. An affiliate needs firstname, lastname, and email. A click needs referral_code. A conversion needs external_id, and it needs click_id or referral_code to attribute the sale.
+
+AUTH_FAILED means the API key was rejected.
+
+RATE_LIMITED means Tapfiliate asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Tapfiliate returned an error status. Read http_status.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

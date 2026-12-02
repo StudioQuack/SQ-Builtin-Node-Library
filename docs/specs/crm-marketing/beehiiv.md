@@ -1,129 +1,311 @@
-# Beehiiv
+BEEHIIV
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/beehiiv/`
-- **Researched:** 2026-08-20
-- **Official API:** beehiiv **REST API v2** (`https://api.beehiiv.com/v2`, OpenAPI 3.1 `public_v2` / `info.version` 1.0.0 on subscription create). OAuth2 authorization-code is available for multi-publication apps; API keys remain valid as Bearer tokens.
-- **Docs:** https://developers.beehiiv.com/ · Index https://developers.beehiiv.com/llms.txt · Create subscription https://developers.beehiiv.com/api-reference/subscriptions/create · Webhooks https://developers.beehiiv.com/webhooks · Create webhook https://developers.beehiiv.com/api-reference/webhooks/create · Rate limits https://developers.beehiiv.com/welcome/rate-limiting.md · OpenAPI https://developers.beehiiv.com/openapi.json
-- **Auth:** Bearer `apiToken` (secret) and/or OAuth (`clientId` / `clientSecret` secrets). Header `Authorization: Bearer`.
+What this node is for
 
-## Scope
+Official Beehiiv REST v2 at https://api.beehiiv.com/v2. Bearer api_token. Offset page is
+deprecated (max 100 pages); prefer cursor.
 
-One node for beehiiv publications: subscriptions, posts, publication metadata, and webhooks. Publication ids are prefixed `pub_…`. Subscription ids are prefixed. Webhooks are **Scale plan and above**. Delivery is via **Svix** (`svix-id`, `svix-timestamp`, `svix-signature`). Offset pagination is deprecated (max 100 pages); use **cursor** pagination.
+How it works
 
-Do not scrape the beehiiv editor. Do not call unpublished v1 hosts if the OpenAPI only lists `/v2`.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the Api Token on the Authorization header, with the prefix Bearer.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `subscription.create` | POST | `/v2/publications/{publicationId}/subscriptions` | Add a subscriber (`subscriptions:write`) |
-| `subscription.get` | GET | `/v2/publications/{publicationId}/subscriptions/{id}` or `.../subscriptions/by_email/{email}` | Fetch by id or email |
-| `subscription.update` | PATCH/PUT | `/v2/publications/{publicationId}/subscriptions/{id}` (and by-email update) | Update status/fields |
-| `subscription.delete` | DELETE | `/v2/publications/{publicationId}/subscriptions/{id}` | Delete / GDPR-style removal |
-| `post.list` | GET | `/v2/publications/{publicationId}/posts` | List posts (`posts:read`) |
-| `post.get` | GET | `/v2/publications/{publicationId}/posts/{id}` | One post |
-| `publication.get` | GET | `/v2/publications/{publicationId}` | Publication metadata (`publications:read`) |
-| `webhook.create` | POST | `/v2/publications/{publicationId}/webhooks` | Register endpoint + `event_types` (`webhooks:write`) |
-| `trigger.listen` | inbound POST | StudioQuack ingress | Receive Svix-signed events |
+Calls go to https://api.beehiiv.com.
 
-## Configuration parameters
+Timeout Seconds limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `subscription.create` | no | Chooses the row above |
-| `apiToken` | password | yes unless OAuth token stored | | **yes** | Bearer API key from beehiiv developer settings |
-| `publicationId` | string | yes | | no | `pub_` prefixed id (config default; INPUT may override) |
-| `clientId` | string | OAuth apps | | no | OAuth client |
-| `clientSecret` | password | OAuth apps | | **yes** | OAuth secret |
-| `webhookSecret` | password | `trigger.listen` | | **yes** | Svix signing secret from Settings → Webhooks |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, resource }` or `{ error }` | Never echo Bearer or Svix secret |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-FUNCTION ports: none.
+Operations
 
-## Input fields (by operation)
+subscription.create
+Add a subscriber (subscriptions:write). The node calls POST
+https://api.beehiiv.com/v2/publications/{publicationId}/subscriptions. Text in braces is
+filled from the setting or the input field with that name. Required: publicationId and
+email. The body also includes reactivate_existing, send_welcome_email, utm_source,
+custom_fields, double_opt_override, and tier when those values are set. The body is
+JSON.
 
-### `operation = subscription.create`
+subscription.get
+Fetch by id or email. The node calls GET
+https://api.beehiiv.com/v2/publications/{publicationId}/subscriptions/{subscriptionId}.
+Text in braces is filled from the setting or the input field with that name. Required:
+publicationId and subscriptionId. The query string includes expand.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Subscriber email |
-| `reactivateExisting` | boolean | no | Only if the person is **knowingly** resubscribing |
-| `sendWelcomeEmail` | boolean | no | Welcome email |
-| `utmSource` / `utmMedium` / `utmCampaign` | string | no | Attribution |
-| `referringSite` | string | no | Referrer |
-| `customFields` | object[] | no | `{ name, value }` for **existing** custom fields |
-| `tier` | string | no | `free` or `premium` |
-| `doubleOptOverride` | string | no | Override publication double-opt |
+subscription.update
+Subscription Update. The node calls PUT
+https://api.beehiiv.com/v2/publications/{publicationId}/subscriptions/{subscriptionId}.
+Text in braces is filled from the setting or the input field with that name. Required:
+publicationId and subscriptionId. The body also includes email, tier, premium_tier_ids,
+and custom_fields when those values are set. The body is JSON.
 
-### `operation = subscription.get | subscription.update | subscription.delete`
+subscription.delete
+Delete and GDPR-style removal. The node calls DELETE
+https://api.beehiiv.com/v2/publications/{publicationId}/subscriptions/{subscriptionId}.
+Text in braces is filled from the setting or the input field with that name. Required:
+publicationId and subscriptionId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `subscriptionId` | string | get/update/delete unless email | Prefixed subscription id |
-| `email` | string | get/update-by-email | Alternate key |
-| `status` | string | update | Subscription status when changing state |
-| `customFields` | object[] | update | Field patches |
+post.list
+List posts (posts:read). The node calls GET
+https://api.beehiiv.com/v2/publications/{publicationId}/posts. Text in braces is filled
+from the setting or the input field with that name. Required: publicationId. The query
+string includes limit, page, cursor, status, platform, order_by, and expand.
 
-### `operation = post.list | post.get`
+post.get
+One post. The node calls GET
+https://api.beehiiv.com/v2/publications/{publicationId}/posts/{postId}. Text in braces
+is filled from the setting or the input field with that name. Required: publicationId
+and postId. The query string includes expand.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `postId` | string | get | Post id |
-| `limit` | number | list | Page size |
-| `cursor` | string | list | Cursor (do not use deep offset pages) |
-| `status` | string | list | Filter (draft/confirmed/archived as documented) |
+publication.get
+Publication metadata (publications:read). The node calls GET
+https://api.beehiiv.com/v2/publications/{publicationId}. Text in braces is filled from
+the setting or the input field with that name. Required: publicationId. The query string
+includes expand.
 
-### `operation = publication.get`
+webhook.create
+Register endpoint + event_types (webhooks:write). The node calls POST
+https://api.beehiiv.com/v2/publications/{publicationId}/webhooks. Text in braces is
+filled from the setting or the input field with that name. Required: publicationId. The
+body also includes url, event_types, and description when those values are set. The body
+is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none beyond config `publicationId`)* | | | Optional INPUT override `publicationId` |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = webhook.create`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `url` | string | yes | HTTPS ingress URL |
-| `eventTypes` | string[] | yes | Official enums: `subscription.created`, `subscription.confirmed`, `subscription.deleted`, `post.sent`, `post.updated`, `post.scheduled`, newsletter-list and podcast events, … |
-| `description` | string | no | Label |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put secrets here.
 
-### `operation = trigger.listen`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: subscription.create (Subscription Create), subscription.get
+(Subscription Get), subscription.update (Subscription Update), subscription.delete
+(Subscription Delete), post.list (Post List), post.get (Post Get), publication.get
+(Publication Get), webhook.create (Webhook Create), trigger.listen (Listen (Incoming)).
+Default is subscription.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none on INPUT)* | | | Verify Svix headers, then emit `event` |
+publicationId
+Prefixed pub_ id. pub_ prefixed id (config default; INPUT may override). Required for
+subscription.create, subscription.get, subscription.update, subscription.delete,
+post.list, post.get, publication.get, and webhook.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+email
+Subscriber email for create. Consent/double opt-in is the caller's responsibility.
+Required for subscription.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP 200 |
-| `resource` | object | CRUD | `{ data: { id, email, status, ... } }` |
-| `data` | array | list | Posts or subscriptions |
-| `id` | string | create | Prefixed resource id |
-| `event` | object | listen | `{ uid, event_type, event_timestamp, data }` |
-| `error` | object | 4xx/5xx/429 | `{ code, message, status }` — no token, no email |
+reactivate_existing
+Per-operation field reactivate_existing. Never put secrets here. Used when the operation
+is subscription.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+send_welcome_email
+Per-operation field send_welcome_email. Never put secrets here. Used when the operation
+is subscription.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- beehiiv developer terms via the beehiiv account. Webhooks: Scale+ only (https://developers.beehiiv.com/webhooks).
-- Rate limit: **180 requests per minute per organization**. Headers `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. HTTP 429 → backoff.
-- Newsletter emails are PII; premium/Stripe customer ids may appear. Double opt-in: honor publication settings unless `doubleOptOverride` is explicitly set **and** the operator has a lawful basis. **(a)** Minimize fields. **(b)** Customer owns the beehiiv publication and is the controller. **(c)** StudioQuack does not accept beehiiv ToS on their behalf. **(d)** Never log Bearer tokens, Svix secrets, or email addresses.
-- Official-API-first: `api.beehiiv.com/v2` only.
+utm_source
+Per-operation field utm_source. Never put secrets here. Used when the operation is
+subscription.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+custom_fields
+Per-operation field custom_fields. Never put secrets here. Used when the operation is
+subscription.create and subscription.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-- JDK `HttpClient` only. No beehiiv SDK. `Authorization: Bearer`.
-- Timeouts: connect 10s, read 30s. Body cap 1 MiB.
-- Retry: 429/5xx, max 3, honor `RateLimit-Reset`. Cap at 180 rpm.
-- Pagination: cursor only.
-- `trigger.listen`: verify Svix signatures with `webhookSecret` before accepting. Return 2xx quickly; process asynchronously if needed.
-- Errors: 4xx/5xx → `{ error }` on OUTPUT. 401 = missing/invalid/expired token (official copy).
+double_opt_override
+Per-operation field double_opt_override. Never put secrets here. Used when the operation
+is subscription.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+tier
+Per-operation field tier. Never put secrets here. Used when the operation is
+subscription.create and subscription.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+subscriptionId
+Prefixed sub_ id. Prefixed subscription id. Required for subscription.get,
+subscription.update, and subscription.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+expand
+Optional expansions (stats, custom_fields,.). Used when the operation is
+subscription.get, post.list, post.get, and publication.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+premium_tier_ids
+Per-operation field premium_tier_ids. Never put secrets here. Used when the operation is
+subscription.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+limit
+Per-operation field limit. Never put secrets here. Used when the operation is post.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+page
+Offset page (deprecated by beehiiv; max 100 pages). Prefer cursor.
+https://developers.beehiiv.com/welcome/pagination. Used when the operation is post.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+cursor
+Cursor-based pagination token (preferred).
+https://developers.beehiiv.com/welcome/pagination. Used when the operation is post.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+status
+Per-operation field status. Never put secrets here. Used when the operation is
+post.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+platform
+Per-operation field platform. Never put secrets here. Used when the operation is
+post.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+order_by
+Per-operation field order_by. Never put secrets here. Used when the operation is
+post.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+postId
+Post id. Required for post.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+url
+Webhook callback URL (Scale+). Inbound webhook deliveries are received via the
+trigger.listen ( listen) operation and webhook_key. Used when the operation is
+webhook.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+event_types
+Webhook event type list (subscription.created, post.sent,.). Used when the operation is
+webhook.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+description
+Per-operation field description. Never put secrets here. Used when the operation is
+webhook.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+Subscription status when changing state. Filter (draft/confirmed/archived as
+documented). HTTP 200.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON body. Minimize retained PII. Posts or subscriptions.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: subscription.create (Subscription Create), subscription.get
+(Subscription Get), subscription.update (Subscription Update), subscription.delete
+(Subscription Delete), post.list (Post List), post.get (Post Get), publication.get
+(Publication Get), webhook.create (Webhook Create), trigger.listen (Listen (Incoming)).
+Default is subscription.create.
+
+Api Token
+Stored as api_token. Beehiiv API token (Bearer). This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Publication Id
+Stored as publicationId. Prefixed publication id (pub_.). Used as path {publicationId}
+when INPUT omits it.
+Required. The value is text.
+Allowed values: text. There is no default.
+
+Timeout Seconds
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

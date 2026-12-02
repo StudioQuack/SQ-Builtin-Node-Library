@@ -1,112 +1,119 @@
-# ngrok
+NGROK
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/ngrok/`
-- **Researched:** 2026-08-20
-- **Official API:** ngrok REST API, `ngrok-version: 2` (all other versions deprecated)
-- **Docs:** https://ngrok.com/docs/api/
-- **Auth:** api_key — secret binding: `apiKey`
+What this node is for
 
-> **Dropped verbs (retired as of 2026-08-20):** `tunnel_list` / `tunnel_get` — `GET /tunnels` is deprecated in favor of Endpoints (`https://ngrok.com/docs/api-reference/tunnels/list`). `edge_get` — Edges (HTTPS/TLS/TCP), Routes, Modules, Backends, and Labeled Tunnels sunset 2025-12-31 (`https://ngrok.com/docs/gateway/edges`). Replacements: `endpoint_list`, `endpoint_get`.
+This node is for ngrok. ngrok API.
+Docs: https://ngrok.com/docs/api/.
+Operations: tunnel_list, tunnel_get, edge_get, reserved_domain_list, listen.
+tunnel_list/tunnel_get call GET /endpoints (Cloud Endpoints).
+edge_get (GET /edges/https/{id}) is deprecated, Edges sunset 2025-12-31 (https://ngrok.com/docs/gateway/edges).
+Every request sends Ngrok-Version: 2 via extraHeaders.
 
-> **Unverified / limited:** ngrok Event Destinations have **no generic HTTPS webhook URL** in `EventTarget` (targets are Kinesis, Firehose, CloudWatch Logs, Datadog, Azure Logs Ingestion — `https://ngrok.com/docs/api-reference/eventdestinations/list`). `listen` creates an Event Subscription against an existing destination id. It cannot point ngrok directly at StudioQuack message-event ingress.
+How it works
 
-## Scope
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.ngrok.com.
+Every request also sends Ngrok-Version set to 2.
+Choosing listen waits for an incoming webhook and does not use the input port.
 
-One node for the customer’s ngrok account. It lists and reads **Endpoints** (cloud, ephemeral/agent, and leftover edge-typed records) and **reserved domains**, and registers **event subscriptions**. Tunnel public URLs are customer ingress; this node never opens a local agent. Base URL defaults to `https://api.ngrok.com` (TLS 443 only). Do not call the Agent API (`localhost:4040`). JDK HTTP only.
+Operations
 
-## Operations (`operation` config values)
+tunnel_list
+GET https://api.ngrok.com/endpoints
+Required fields: none.
+Query fields: limit, before_id.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `endpoint_list` | GET | `/endpoints` | List active endpoints (`before_id`, `limit`, optional CEL `filter`) |
-| `endpoint_get` | GET | `/endpoints/{id}` | One endpoint by id |
-| `reserved_domain_list` | GET | `/reserved_domains` | List reserved domains on the account |
-| `listen` | POST | `/event_subscriptions` | Register an Event Subscription (`destination_ids` + `sources`) |
+tunnel_get
+GET https://api.ngrok.com/endpoints/{id}
+Required fields: id.
 
-## Configuration parameters
+edge_get
+GET https://api.ngrok.com/edges/{edge_type}/{id}
+Required fields: edge_type, id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `endpoint_list` | no | Chooses the row above |
-| `apiKey` | password | yes | — | **yes** | Bearer token from https://dashboard.ngrok.com/api-keys |
-| `apiUrl` | string | no | `https://api.ngrok.com` | no | API origin. Must be `https`. TLS verify **on**. No agent loopback. |
-| `timeoutSeconds` | number | no | `30` | no | Per-request timeout. Cap at `120`. |
-| `maxResponseBytes` | number | no | `8388608` | no | Response body cap (8 MiB). |
+reserved_domain_list
+GET https://api.ngrok.com/reserved_domains
+Required fields: none.
+Query fields: limit, before_id.
 
-## Ports
+listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Never put `apiKey` here |
-| `output` | OUTPUT | object — `{ status: "ok", … }` or `{ error }` | Failures never include the API key |
 
-FUNCTION ports: none.
+Input port: input
 
-## Input fields (by operation)
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-Shared: unknown keys ignored.
+operation
+Optional. Text. Which official API call to run. edge_get is deprecated (Edges sunset 2025-12-31). Prefer the instance config operation select.
+Allowed values: tunnel_list, tunnel_get, edge_get, reserved_domain_list, or listen.
 
-### `operation = endpoint_list`
+id
+Optional. Text. Endpoint or HTTPS edge id for tunnel_get / edge_get.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is tunnel_get or edge_get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Page size, max 100 (API default 100) |
-| `before_id` | string | no | Cursor: resources older than this id |
-| `filter` | string | no | CEL filter (`https://ngrok.com/docs/api/api-filtering`) |
+limit
+Optional. A number. Page size for tunnel_list / reserved_domain_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on tunnel_list as query, reserved_domain_list as query.
 
-### `operation = endpoint_get`
+before_id
+Optional. Text. Pagination cursor (list items before this id).
+Allowed values: text. Leave it empty to omit it.
+Also sent on tunnel_list as query, reserved_domain_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Endpoint resource id |
+edge_type
+Optional. Text. Edge protocol for edge_get path /edges/{edge_type}/{id}.
+Allowed values: https, tcp, or tls.
+Stored default: https.
+Required when the operation is edge_get.
 
-### `operation = reserved_domain_list`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Page size, max 100 |
-| `before_id` | string | no | Cursor |
-| `filter` | string | no | CEL filter |
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
 
-### `operation = listen`
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `destinationIds` | array of string | yes | Existing Event Destination ids (not a StudioQuack URL) |
-| `sources` | array of string | yes | Event type strings, e.g. `ip_policy_created.v0` — sent as `{ "type": "…" }` |
-| `description` | string | no | Max 255 chars |
-| `metadata` | string | no | Opaque string, max 4096 bytes |
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-## Output fields (by operation)
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
 
-Shared success: `status` = `ok`. Shared failure: `error` string only.
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok` |
-| `endpoints` | array | `endpoint_list` | Page of endpoint objects: `id`, `url`, `type`, `proto`, `region`, `created_at`, `bindings` |
-| `next_page_uri` | string or null | list ops | API pagination URI |
-| `endpoint` | object | `endpoint_get` | Full endpoint resource (omit `public_url` if `url` is present — `public_url` is deprecated) |
-| `reserved_domains` | array | `reserved_domain_list` | `id`, `domain`, `region`, `cname_target`, `created_at` |
-| `subscription` | object | `listen` | Created subscription `id`, `sources`, `destinations` |
-| `error` | string | failure | HTTP status + provider `error_code`/`msg`. Never the API key |
+Operation
+Required. A choice. Official API operation. edge_get is deprecated (Edges sunset 2025-12-31).
+Allowed values: tunnel_list, tunnel_get, edge_get, reserved_domain_list, or listen.
+Default: tunnel_list.
 
-## Legal
+Api Key
+Required. Secret text. ngrok API key. Authorization: Bearer. Ngrok-Version: 2 is sent via extraHeaders (https://ngrok.com/docs/api/).
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-- Terms: https://ngrok.com/tos
-- Privacy: https://ngrok.com/privacy
-- Rate limit (published): 120 requests per rolling 60 seconds; HTTP 429 + `ERR_NGROK_226`. Retry with jitter; do not exceed.
-- IP Restrictions (`type=api`) may block the daemon egress IP — operator must allowlist.
-- Official REST only. No dashboard scrape. No Agent API.
-- Tunnel URLs and reserved domains are **customer ingress**. StudioQuack does not own that traffic.
+Edge Type
+Optional. A choice. Edge protocol for edge_get path /edges/{edge_type}/{id}.
+Allowed values: https, tcp, or tls.
+Default: https.
 
-## Implementation notes
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
 
-- JDK `HttpClient` only. Headers on every call: `Authorization: Bearer {apiKey}`, `ngrok-version: 2`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`. POST bodies `Content-Type: application/json`.
-- TLS verify on. Reject non-https `apiUrl`.
-- Timeouts: `timeoutSeconds`. Size cap: `maxResponseBytes`; truncate is an error, not a partial success.
-- Retry: HTTP 429 only, exponential backoff + full jitter, max 3 retries. No retry on 4xx except 429.
-- Map 4xx/5xx → `{ error }` on OUTPUT. Never throw past dispatch. Never log `apiKey`.
-- Do not implement `/tunnels` or `/edges/*`.
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

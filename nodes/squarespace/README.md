@@ -1,38 +1,109 @@
-# Squarespace Commerce
+Squarespace Commerce
 
-Official Squarespace Commerce node. Handler: `OfficialApiNode` (spec-driven). Customer owns the merchant account.
+What this node is for
 
-- **Status:** done
-- **Folder:** `nodes/squarespace/`
-- **Official docs:** https://developers.squarespace.com/commerce-apis/versioning
-- **Auth:** `bearer` via `api_key` (StudioQuack secret). Never log tokens, storefront passwords, or order PII.
-- **Card capture:** not this node. Use Finance catalog PSP nodes (Stripe, PayPal, Square) when a processor is the source of truth.
+Squarespace Commerce Orders 1.0, Inventory 1.0, Products v2 (URI /v2/commerce/products, not /2.0), Webhook Subscriptions 1.0. Partner/plan gated. Bearer API key. Inbound webhooks: selecting the :listen operation (trigger) via webhook_key (the webhook key) blocks the canvas INPUT port and compiles as a webhook-triggered Message Start (or binds to any Activity's MESSAGE Boundary Event).
 
-## Operations
+How it works
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `order_list` | GET | `/1.0/commerce/orders` | Required: — |
-| `order_get` | GET | `/1.0/commerce/orders/{id}` | Required: id |
-| `inventory_get` | GET | `/1.0/commerce/inventory` | Required: — |
-| `product_list` | GET | `/v2/commerce/products` | Required: — |
-| `trigger` | ingress | BPMN message event | Storefront/provider webhooks bind here; no socket. |
+Set the operation and the other settings on the node. Send one object on the input port. If you fill in operation on the input, that value overrides the setting. The node runs that operation and returns one object on the output port. The service address is https://api.squarespace.com. The node sends the api_key setting as a bearer token in the Authorization header.
 
-`trigger` is `kind: ingress`. Do not add a sibling Webhook node. Correlate inbound deliveries onto a BPMN message start / catch / boundary event.
+Squarespace documents commerce calls with a bearer key. Orders use version 1.0 under /1.0/commerce/orders. Product calls use /v2/commerce/products.
 
-## Configuration
+Operations
 
-| Name | Type | Purpose |
-|---|---|---|
-| `operation` | select | Verb above |
-| `api_key` | password | Secret binding |
+order_list
 
-| `timeout_seconds` | number | Per-request timeout |
+Sends GET to /1.0/commerce/orders. Query fields: cursor, modifiedAfter, modifiedBefore.
 
-Self-hosted hosts (`store_host`) are hostname only (no scheme). `OfficialApiNode` concatenates `baseUrl` + path.
+order_get
 
-**Agent / tool testing:** `trigger` is ingress only (not callable from the tool). `order_get` needs a real order `id` from `order_list` — empty stores block the happy path (no write op to seed orders). Blank or whitespace `id` fails local validation as missing.
+Sends GET to /1.0/commerce/orders/{id}. Required input: id.
 
-## Legal
+inventory_get
 
-Merchant ToS of Squarespace Commerce apply. Official API only — no HTML scrape. Minimize buyer/reviewer PII in logs (ids and status codes only).
+Sends GET to /1.0/commerce/inventory. Query fields: cursor.
+
+product_list
+
+Sends GET to /v2/commerce/products. Query fields: cursor.
+
+trigger
+
+This operation does not send an HTTP request. An inbound message starts the workflow, and the input port is not used for that call.
+
+Input port: input
+
+This port is required. Send one object. One official API operation. Secrets stay in settings.
+
+operation
+Official API verb. Blank uses settings.operation. trigger (:listen role) is configured on the node via webhook_key (the webhook key) for inbound webhooks (blocks the canvas INPUT port).
+Optional.
+Allowed values: order_list, order_get, inventory_get, product_list, or trigger.
+
+id
+Resource id for get/update/delete path {id} when that operation needs it.
+Optional.
+Allowed values: text.
+
+cursor
+Query-string parameter cursor for operations: order_list, inventory_get, product_list.
+Optional.
+Allowed values: text.
+
+modifiedAfter
+Query-string parameter modifiedAfter for operation: order_list.
+Optional.
+Allowed values: text.
+
+modifiedBefore
+Query-string parameter modifiedBefore for operation: order_list.
+Optional.
+Allowed values: text.
+
+Output port: output
+
+You receive one object on this port when the node finishes. status=ok + data on 2xx. Inbound webhook events (:listen) emit normalized event data on output. Secrets never present. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status error, REQUEST_FAILED); secrets are redacted.
+
+status
+This is the status value.
+Optional.
+Allowed values: ok on HTTP 2xx.
+
+http_status
+Provider HTTP status. Never includes secrets.
+Optional.
+Allowed values: a number.
+
+data
+Parsed JSON body. May contain order PII. do not log values.
+Optional.
+Allowed values: an object.
+
+Settings
+
+Operation
+HTTP verb for this node. Selecting trigger (:listen role) reveals webhook_key (the webhook key), blocks the canvas INPUT port, and compiles as a webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required.
+Default: order_list.
+Allowed values: order_list:Order List, order_get:Order Get, inventory_get:Inventory Get, product_list:Product List, or trigger:Trigger (Incoming):listen.
+
+Api Key
+StudioQuack secret. Auth type bearer. Never log. Customer owns the merchant account.
+Required.
+Allowed values: a secret. Do not put this value on the input port.
+
+Timeout Seconds
+Per-request HTTP timeout seconds (connect + read). =0 uses api_spec defaultTimeout.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional.
+Allowed values: a webhook key for this environment.
+
+When the call fails
+
+Check the error on the boundary event. INVALID_INPUT means a field is missing or not usable. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP status error means the service returned an error status. REQUEST_FAILED means the call did not complete, which includes a timeout. The error does not include secrets. Confirm the operation, the credential, and every field that operation requires.

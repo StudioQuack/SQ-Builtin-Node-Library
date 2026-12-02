@@ -1,144 +1,172 @@
-# Shippo
+SHIPPO
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/shippo/`
-- **Researched:** 2026-08-20
-- **Official API:** Shippo REST API version `2018-02-08`
-- **Docs:** https://docs.goshippo.com/shippoapi/public-api/overview ; auth https://docs.goshippo.com/docs/guides_general/authentication ; rate limits https://docs.goshippo.com/api-concepts/rate-limits
-- **Auth:** api_key — secret binding: `api_token`
+What this node is for
+This node checks an address, creates a shipment so you can see rates, reads one rate, buys a label, and reads tracking from Shippo. Shippo talks to the carriers. This node does not talk to a carrier directly.
 
-## Scope
+How it works
+Calls go to https://api.goshippo.com. The token is sent as Authorization ShippoToken, with a space before the token. That is the scheme Shippo documents.
 
-One node for the merchant’s own Shippo account (multi-carrier rates, labels, tracking). Calls `https://api.goshippo.com/` with `Authorization: ShippoToken {api_token}` and `SHIPPO-API-VERSION: 2018-02-08` (or `Shippo-API-Version`). `env` selects **test** (`shippo_test_…`) vs **live** (`shippo_live_…`) tokens — same host, different keys. Labels are returned as `label_url`; the handler downloads once and emits type `file` (ref-id), never inline PDF/ZPL. Customer owns the Shippo merchant account. OAuth exists for partner apps; this node uses a merchant token. **Do not build:** unofficial UI scrapes; mixing a different API version without setting the header.
+Address check is POST /addresses/. Shipment create is POST /shipments/. Rate read is GET /rates/ and the rate id. Label purchase is POST /transactions/. Tracking is GET /tracks/, the carrier, and the tracking number.
 
-## Operations (`operation` config values)
+A label can use a rate id you already have. If you do not send a rate, you can send an instalabel shipment plus a carrier account and a service level.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `address_validate` | POST | `/addresses/` | Create an address with validation (`validate` / `validate_address` per current reference). |
-| `shipment_create` | POST | `/shipments/` | Create a shipment (from/to/parcels); rates are attached on the shipment object. |
-| `rate_get` | GET | `/rates/{object_id}` | Fetch one rate by id (from `shipment_create`). |
-| `label_create` | POST | `/transactions/` | Purchase a label for a rate (`rate` object_id). Output label as `file`. |
-| `track_get` | GET | `/tracks/{carrier}/{tracking_number}` | Retrieve tracking status (also POST `/tracks/` to register). |
-| `trigger` | POST | `/webhooks` | Subscribe (`transaction_created`, `transaction_updated`, `track_updated`, `batch_created`, `batch_purchased`, or `all`). Inbound events are delivered through the StudioQuack engine's message-event ingress. |
+If you choose trigger, the node does not call Shippo. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-Retired / unofficial verbs are omitted, not listed as "later".
+If the input leaves operation blank, the operation setting is used.
 
-## Configuration parameters
+Input port: input
+This port is required for the HTTP calls. Send one object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `address_validate` | no | Chooses the row above |
-| `api_token` | password | yes | | yes | `shippo_test_…` or `shippo_live_…`. Never log. |
-| `env` | select | no | `test` | no | `test` \| `live`. Must match token prefix; live buys real postage. |
-| `api_version` | string | no | `2018-02-08` | no | Sent as `SHIPPO-API-VERSION`. |
-| `label_file_type` | select | no | `PDF` | no | `PDF`, `PDF_4x6`, `ZPLII`, `PNG`, … as published. |
-| `webhook_url` | string | no | | no | HTTPS ingress URL for `trigger`. |
-| `timeout_ms` | number | no | `120000` | no | Label purchase can wait on the carrier. |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: address_validate, shipment_create, rate_get, label_create, track_get, trigger.
 
-File payloads (upload, download, convert) use type `file` (platform ref-id),
-never inline bytes, on both this table and the ports below.
+object_id
+The rate id. Optional on the port. Required for rate_get.
+Allowed values: the Shippo rate object id.
 
-## Ports
+carrier
+The carrier code in the tracking path. Optional on the port. Required for track_get.
+Allowed values: the carrier token Shippo expects, such as usps or ups.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Address PII only as needed. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Label as `file`. Failures never include secrets. |
+tracking_number
+The carrier tracking number. Optional on the port. Required for track_get.
+Allowed values: text, such as a UPS tracking number.
 
-FUNCTION ports: none unless this node must invoke another node N times.
+name
+The person on the address. Optional on the port. Required for address_validate.
+Allowed values: text.
 
-## Input fields (by operation)
+company
+Company on the address. Optional. Sent on address_validate.
+Allowed values: text.
 
-### `operation = address_validate`
+street1
+Street line 1. Optional on the port. Required for address_validate.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | no | Contact name. |
-| `company` | string | no | Company. |
-| `street1` | string | yes | Address line 1. |
-| `street2` | string | no | Line 2. |
-| `city` | string | yes | City. |
-| `state` | string | no | State/province. |
-| `zip` | string | yes | Postal code. |
-| `country` | string | yes | ISO2 country. |
-| `phone` / `email` | string | no | Contact. Do not log. |
-| `is_residential` | boolean | no | Residential flag. |
-| `validate` | boolean | no | Request validation (default true for this operation). |
+street2
+Street line 2. Optional. Sent on address_validate.
+Allowed values: text.
 
-### `operation = shipment_create`
+city
+City. Optional on the port. Required for address_validate.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `address_from` | object | yes | Ship-from (object_id or inline address). |
-| `address_to` | object | yes | Ship-to. |
-| `parcels` | object[] | yes | `length`, `width`, `height`, `distance_unit`, `weight`, `mass_unit`. |
-| `address_return` | object | no | Return address. |
-| `customs_declaration` | object | no | International. |
-| `async` | boolean | no | Async shipment (rates via webhook/poll). |
-| `carrier_accounts` | string[] | no | Restrict carriers. |
+state
+State or province. Optional. Sent on address_validate.
+Allowed values: text, such as CA.
 
-### `operation = rate_get`
+zip
+Postal code. Optional on the port. Required for address_validate.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `rate_id` | string | yes | Rate `object_id`. |
+country
+Country code. Optional on the port. Required for address_validate. Also sent when you set it on other calls that include this field.
+Allowed values: an ISO 3166-1 alpha-2 code, such as US.
 
-### `operation = label_create`
+phone
+Phone on the address. Optional. Sent on address_validate.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `rate` | string | yes | Rate `object_id` to purchase. |
-| `label_file_type` | string | no | Overrides config. |
-| `async` | boolean | no | `true` recommended: wait for `transaction_created` webhook instead of blocking. |
-| `metadata` | string | no | Up to 100 chars. |
+email
+Email on the address. Optional. Sent on address_validate.
+Allowed values: text.
 
-### `operation = track_get`
+is_residential
+Whether the address is a home. Optional. Sent on address_validate.
+Allowed values: true or false. Use true for a home delivery.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `carrier` | string | yes | Carrier token (e.g. as documented for the account). |
-| `tracking_number` | string | yes | Tracking number. |
+validate
+Whether Shippo should validate the address on create. Optional. Sent on address_validate.
+Allowed values: true or false. True runs validation.
 
-### `operation = trigger`
+metadata
+A note you want stored with the address, shipment, or label. Optional. Sent on address_validate, shipment_create, and label_create.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | select | no | `subscribe` (default), `list`, `unsubscribe`. |
-| `event` | string | no | `track_updated`, `transaction_created`, `transaction_updated`, `batch_created`, `batch_purchased`, `all`. |
-| `url` | string | no | HTTPS callback; defaults to `webhook_url`. |
-| `is_test` | boolean | no | Test webhook flag. |
-| `webhook_id` | string | no | For unsubscribe (`DELETE /webhooks/{id}`). |
+address_from
+The sender. Optional on the port. Required for shipment_create.
+Allowed values: an object with the same address fields as address_validate, or a stored Shippo address object id.
 
-## Output fields (by operation)
+address_to
+The recipient. Optional on the port. Required for shipment_create.
+Allowed values: an object with the same shape as address_from, or a stored address object id.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `object_id` | string | most | Shippo object id. |
-| `validation_results` | object | `address_validate` | Validity / messages (no extra PII in logs). |
-| `rates` | object[] | `shipment_create` | Rate ids, amount, currency, provider, servicelevel — pick one for `label_create`. |
-| `rate` | object | `rate_get` | Single rate. |
-| `label` | file | `label_create` when `SUCCESS` | Downloaded label as ref-id. Never pass through `label_url` query secrets in logs. |
-| `tracking_number` | string | label / track | Tracking. |
-| `tracking_status` | object | `track_get` | Status + checkpoints (minimize buyer PII). |
-| `transaction_state` | string | `label_create` | `SUCCESS`, `QUEUED`, `ERROR`, … |
-| `webhook` | object | `trigger` | `{ object_id, event, url, active }`. |
-| `error` | object | failure | `{ message, http_status }` — no token, no label bytes. |
+parcels
+The packages. Optional on the port. Required for shipment_create.
+Allowed values: a list. Each parcel has length, width, height, distance_unit, weight, and mass_unit. Distance unit is in or cm. Mass unit is lb or kg. Shippo documents distance_unit the same way. If you pass a parcel template, length, width, height, and distance unit are not all required by Shippo.
 
-## Legal
+async
+Whether Shippo should answer before rates or the label are ready. Optional. Sent on shipment_create and label_create.
+Allowed values: true or false. False waits and returns the rates or the label in this response.
 
-- ToS / developer policy URL: Shippo legal hub / Terms of Use (confirm live URL at build: typically linked from [goshippo.com](https://goshippo.com) and the API portal). Developer reference: https://docs.goshippo.com/shippoapi/public-api/overview
-- Rate limits / quota notes (as published, per minute, live / test): Address/Parcel/Shipment/Rate/Transaction POST **500 / 50**; Tracking POST **750 / 50**; list GETs much lower (e.g. 50 / 10). HTTP **429** when exceeded.
-- PII / residency / prohibited uses: Addresses and tracking pages contain buyer PII — do not log. TLS 1.2+. PCI: labels are not card capture. Cross-ref `docs/catalog/finance-accounting.md` only if a Finance node charges a card.
-- Official-API-first: no scrape, no unofficial Discord/web wrapper
+extra
+Extra shipment services. Optional. Sent on shipment_create.
+Allowed values: an object. Shippo calls this the shipment extra object. It can carry insurance, a signature requirement, or cash on delivery.
 
-## Implementation notes
+rate
+The rate to buy. Optional. Sent on label_create. Required for a normal label unless you use the instalabel fields instead.
+Allowed values: a rate object id.
 
-- JDK HTTP only (no vendor SDK) unless a reason is stated.
-- Timeouts, size caps, retry posture. Label buy **120s** (or `async=true` + `trigger`). Download `label_url` once; cap 5 MiB; store `file`; discard bytes. Retry 429 with backoff. Do not retry live `POST /transactions/` on unknown success (postage).
-- Error mapping: HTTP 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch. 401 bodies include `Token does not exist` / missing credentials — do not echo the token.
-- Headers: `Authorization: ShippoToken {api_token}`, `Content-Type: application/json`, `SHIPPO-API-VERSION: {api_version}`.
-- Reject mismatched `env` vs token prefix (`shippo_test_` vs `shippo_live_`) with `{ error }` before calling live.
-- Addresses/parcels/shipments/rates/transactions are **disposable** (no PUT except carrier accounts). To change a value, create a new object.
+label_file_type
+The label file format. Optional. Sent on label_create.
+Allowed values: PNG, PDF, PDF_4x6, PDF_A4, or ZPLII.
+
+shipment
+An instalabel shipment, used when rate is empty. Optional. Sent on label_create.
+Allowed values: an object with address_from, address_to, and parcels.
+
+carrier_account
+Which carrier account prints the instalabel. Optional. Sent on label_create.
+Allowed values: a carrier account object id.
+
+servicelevel_token
+Which service to buy for an instalabel. Optional. Sent on label_create.
+Allowed values: a service token, such as usps_priority.
+
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
+
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Shippo returns a status from 200 to 299.
+
+http_status
+The status code from Shippo.
+Allowed values: a number. The stored default before a call is 0.
+
+data
+The parsed body, or the webhook event. Addresses and labels can identify a person. Do not write those values to a log.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. The call used when input operation is blank. Default address_validate.
+Allowed values: address_validate, shipment_create, rate_get, label_create, track_get, trigger.
+
+Api Token
+Required. The Shippo token. Sent with the prefix ShippoToken. Never log it.
+Allowed values: the token from the Shippo account.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means a required field is missing. An address needs name, street1, city, zip, and country. A shipment needs address_from, address_to, and parcels. A rate read needs object_id. Tracking needs carrier and tracking_number. A label needs a rate, or a shipment plus carrier_account and servicelevel_token.
+
+AUTH_FAILED means the token was rejected.
+
+RATE_LIMITED means Shippo asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Shippo returned an error status. Read http_status. A label can also come back with a body that says the carrier rejected it. Check data when status is ok but the label status inside the body is not success.
+
+REQUEST_FAILED means the call did not finish, such as a timeout. Buying a label with async false can take longer than a simple read.

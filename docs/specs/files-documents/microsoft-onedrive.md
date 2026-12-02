@@ -1,72 +1,118 @@
-# Microsoft OneDrive
+MICROSOFT ONEDRIVE
 
-> Catalog-canonical row is productivity-collaboration; this file is the implementer contract until that category spec lands.
+What this node is for
+This node copies, deletes, downloads, reads, renames, searches, and shares a file in the signed-in user's OneDrive, uploads a file, creates a folder, and lists the children of a folder. It uses Microsoft Graph.
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/files-documents.md` (same node as `docs/catalog/productivity-collaboration.md`)
-- **Folder when built:** `nodes/microsoft-onedrive/`
-- **Researched:** 2026-08-20
-- **Official API:** Microsoft Graph v1.0 Drive / DriveItem
-- **Docs:** https://learn.microsoft.com/en-us/graph/api/resources/onedrive?view=graph-rest-1.0
-- **Auth:** `oauth2_delegated` or `entra_app_only` — secret binding: `client_secret`, `refresh_token`
+How it works
+Calls go to https://graph.microsoft.com/v1.0. The token is sent as a bearer token. The paths are under /me/drive, so the token must be for a user who has that drive.
 
-## Scope
+Copy is POST /me/drive/items/ and the item id /copy. Delete is DELETE on the item. Download is GET on the item /content. Get is GET on the item. Rename is PATCH of the name. Search is GET /me/drive/root/search with the query in the path. Share is POST /me/drive/items/ and the item id /createLink. List children is GET on the item /children.
 
-One node for OneDrive (personal and work/school) files using **Microsoft Graph v1.0** DriveItem APIs. Default host `https://graph.microsoft.com/v1.0`. Address the user’s drive as `/me/drive` (delegated) or `/users/{user-id}/drive` / `/drives/{drive-id}` (app-only). JDK HTTP only — do not ship the Microsoft Graph Java SDK.
+Upload is PUT /me/drive/root:/ and the filename /content. The body is the file bytes. The Graph page for this call says it uploads a new file or replaces an existing one in one request, and that this method supports files up to 250 MB. Larger files use an upload session, which is a different Graph call. This node's upload operation is the single PUT. The node description says a file above 4 MiB uses an upload session and that the session address comes back in data. The operation list has no separate session call. Follow the single PUT for the file you send here.
 
-Simple content PUT (`driveitem-put-content`) currently documents a **250 MB** cap (Learn page updated 2026-08-11). **createUploadSession** is required above that cap. Catalog copy historically said “chunked >4 MB” (older Graph docs). Implementer: if PUT returns `413` / invalid range, fall back to an upload session. Session fragments should be multiples of **320 KiB**.
+Create folder is POST /me/drive/items/ and the parent id /children. The body includes the name, an empty folder object, and a conflict behavior.
 
-`listen` is official Graph **change notifications**: `POST /subscriptions` with `notificationUrl` = StudioQuack webhook ingress, then `GET …/delta` for the payload. Do not scrape onedrive.live.com / Office web.
+If you choose listen, the node does not call Graph. It waits for a change notification. Set Webhook Key and Graph Client State. Graph sends the clientState you registered, and this node checks it. The input port is not used in that mode.
 
-File bytes use type `file` (`sq-file:` / `sq-ref:gridfs:`), never inline bytes.
+If the input leaves operation blank, the operation setting is used.
 
-**Do not build:** Excel Graph as this node; SharePoint list item CRUD (that is `microsoft-sharepoint`); legacy OneDrive API without Graph.
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token on this port.
 
-## Operations (`operation` config values)
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: copy, delete, download, get, rename, search, share, upload, create_folder, list_children, listen.
 
-Paths below are relative to `{graph_base_url}`. Substitute `/me/drive` with `/drives/{drive_id}` or `/users/{user_id}/drive` from config.
+item_id
+The drive item id. Optional on the port. Required for copy, delete, download, get, rename, share, and list_children.
+Allowed values: the Graph item id.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `copy` | POST | `/me/drive/items/{item-id}/copy` | Body `{ parentReference, name? }`. **202 Accepted** — poll `Location` monitor URL. |
-| `delete` | DELETE | `/me/drive/items/{item-id}` | Delete item (recycle behavior per tenant). |
-| `download` | GET | `/me/drive/items/{item-id}/content` | Follow redirect; store as `file` ref-id. |
-| `get` | GET | `/me/drive/items/{item-id}` | Metadata. Path alt: `/me/drive/root:/{path}`. |
-| `rename` | PATCH | `/me/drive/items/{item-id}` | Body `{ "name": "…" }`. |
-| `search` | GET | `/me/drive/root/search(q='{query}')` | Search in the drive. |
-| `share` | POST | `/me/drive/items/{item-id}/createLink` | Body `{ type, scope }`. Optional `invite` at `/items/{id}/invite`. |
-| `upload` | PUT | `/me/drive/items/{parent-id}:/{filename}:/content` (≤ simple cap) or `POST …:/{filename}:/createUploadSession` then PUT to `uploadUrl` | Stream from `file` ref-id. |
-| `create_folder` | POST | `/me/drive/items/{parent-id}/children` | `{ name, folder: {}, "@microsoft.graph.conflictBehavior": "rename" }`. |
-| `list_children` | GET | `/me/drive/items/{item-id}/children` | Page with `@odata.nextLink`. |
-| `listen` | POST | `/subscriptions` | `{ changeType: "updated", notificationUrl, resource, expirationDateTime, clientState }`. Resource e.g. `/me/drive/root` (personal any folder; **business: root only**). |
+parentReference
+Where a copy should land. Optional. Sent on copy.
+Allowed values: an object with driveId and id. The id is the destination folder item id.
 
-## Configuration parameters
+name
+The new name. Optional. Sent on rename, copy, and create_folder. Required in practice for create_folder and rename.
+Allowed values: a file or folder name, such as Q1.xlsx.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `list_children` | no | Chooses the row above. |
-| `auth_type` | select | yes | `oauth2_delegated` | no | `oauth2_delegated` \| `entra_app_only`. |
-| `tenant_id` | string | yes | — | no | Entra tenant GUID or `common` / `consumers` (delegated personal). |
-| `client_id` | string | yes | — | no | App registration id. |
-| `client_secret` | password | yes | — | **yes** | App secret (or cert later — this node uses secret). |
-| `refresh_token` | password | if delegated | — | **yes** | Delegated refresh token (`offline_access`). |
-| `graph_base_url` | string | no | `https://graph.microsoft.com/v1.0` | no | National cloud Graph root if needed. |
-| `drive_id` | string | no | — | no | If set, address `/drives/{drive_id}` instead of `/me/drive`. |
-| `user_id` | string | app-only without `drive_id` | — | no | `/users/{user_id}/drive`. |
-| `conflict_behavior` | select | no | `fail` | no | `fail` \| `replace` \| `rename` (`@microsoft.graph.conflictBehavior`). |
-| `listen_notification_url` | string | `listen` | — | no | HTTPS ingress URL. |
-| `timeout_seconds` | number | no | `60` | no | JSON. |
-| `upload_timeout_seconds` | number | no | `300` | no | Content / session parts. |
+q
+The search text. Optional on the port. Required for search. It is placed in the search path.
+Allowed values: text, such as invoice.
 
-File payloads use type `file` (platform ref-id), never inline bytes, on both this table and the ports below.
+type
+The kind of sharing link. Optional. Sent on share.
+Allowed values: view, edit, or embed.
 
-## Ports
+scope
+Who can use the sharing link. Optional. Sent on share.
+Allowed values: anonymous or organization.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens or `clientState`. |
+filename
+The path of the file to upload, under the drive root. Optional on the port. Required for upload.
+Allowed values: a path such as Documents/notes.txt.
 
-FUNCTION ports: none.
+file
+The bytes to upload. Optional on the port. Required for upload.
+Allowed values: a file the workflow already holds. Do not paste the bytes into the field.
 
-<!-- CONTINUE -->
+parent_id
+The folder that will contain the new folder. Optional on the port. Required for create_folder.
+Allowed values: a folder item id. Use the root item id when the new folder belongs at the top of the drive.
+
+folder
+Marks the new item as a folder. Optional. Sent on create_folder.
+Allowed values: an empty object. Graph uses that empty object to mean a folder.
+
+@microsoft.graph.conflictBehavior
+What to do if the folder name exists. Optional. Sent on create_folder.
+Allowed values: fail, replace, or rename.
+
+Output port: output
+You receive this object when the call succeeds. A notification uses the same object. Secrets are never included. This port has no separate file field. A download comes back inside data.
+
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Graph returns a status from 200 to 299.
+
+http_status
+The status code from Graph.
+Allowed values: a number. The stored default before a call is 0. A successful upload or download is often 200 or 201.
+
+data
+The parsed body, or the raw content when the body is not JSON. A download is the file content in this field when Graph returns bytes. A copy often returns 202 and a monitor address in the body, because the copy finishes later.
+Allowed values: an object, or the raw response when it is not JSON.
+
+Settings
+
+Operation
+Required. The call used when input operation is blank. Default copy.
+Allowed values: copy, delete, download, get, rename, search, share, upload, create_folder, list_children, listen.
+
+Access Token
+Required. A Graph access token minted outside this node. Sent as a bearer token. Never log it. Delegated file calls need Files.ReadWrite. An application token needs Files.ReadWrite.All. SharePoint Embedded uses a different permission, which this /me/drive path does not use.
+Allowed values: a token that can read and write the user's drive.
+
+Timeout (seconds)
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a positive number of seconds.
+
+Webhook Key
+Optional. Required when operation is listen. Routes the Graph notification to this node.
+Allowed values: a webhook key from the engine.
+
+Graph Client State
+Optional. Required when operation is listen if the subscription has a clientState. Compared with the clientState on the notification. Never log it.
+Allowed values: the same secret string you set on the Graph subscription.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means an item id, search text, filename, file, or parent id is missing, or type, scope, or conflict behavior is not one of the values above.
+
+AUTH_FAILED means the token was rejected or it cannot access /me/drive. A personal account and a work account use the same path only when the token is delegated for that user.
+
+RATE_LIMITED means Graph asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Graph returned an error status. Read http_status. 404 means the item id is wrong. A file larger than the simple upload limit fails on this PUT. The Graph page says 250 MB. The node description still talks about a session above 4 MiB.
+
+REQUEST_FAILED means the call did not finish, such as a timeout. The default wait is 25 seconds, which is short for a large upload.

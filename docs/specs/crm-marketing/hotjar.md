@@ -1,150 +1,216 @@
-# Hotjar
+HOTJAR
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/hotjar/`
-- **Researched:** 2026-08-20
-- **Official API:** Hotjar HTTP API **v1** (`api.hotjar.io`) + Survey/Recording **webhooks**. Identify/Events are **browser JavaScript only**.
-- **Docs:** https://help.hotjar.com/hc/en-us/articles/36820005914001-Hotjar-API-Reference
-- **Auth:** OAuth2 **client_credentials** against `/v1/oauth/token` using Hotjar API key pair (client id + client secret). Secret bindings: `client_id`, `client_secret`. Webhook HMAC key: `webhook_signing_key`.
+What this node is for
 
-## Scope
+Official Hotjar HTTP API v1 at https://api.hotjar.io. OAuth client-credentials is
+fetched by the operator; paste the access token as Bearer (this node does not call
+/v1/oauth/token). Survey list/get/responses and user lookup.
 
-**Build:** Ask Scale REST export of surveys and survey responses; user lookup/deletion where the plan allows; `trigger.listen` for Hotjar-signed webhooks (`survey_response`, optional `recording` **metadata**).
+How it works
 
-**DO NOT BUILD (no official server API):**
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| Catalog / wish | Why |
-|---|---|
-| `identify` | Client JS only: `hj('identify', userId, attrs)` on pages with the tracking code. A daemon cannot call this. |
-| `event.track` | Client JS only: `hj('event', 'action_name')`. |
-| Heatmap export | **No** official heatmap JSON/image API. |
-| Recording video / DOM scrape | Webhook `recording` payloads are metadata + app URL, not replay files. Contentsquare/Hotjar ToS forbid screen/database scraping. |
-| `trigger.feedback` | Official webhook events are `survey_response`, `recording`, `test_message` only. No Feedback-widget webhook. |
+The node sends the Access token on the Authorization header, with the prefix Bearer.
 
-REST is plan-gated: **Ask Scale** = survey export; **Observe Scale** = user lookup/deletion. Keys expire after **1 year**.
+Calls go to https://api.hotjar.io.
 
-## Operations (`operation` config values)
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `survey.list` | GET | `/v1/sites/{site_id}/surveys` | List surveys (cursor page, max 100) |
-| `survey.get` | GET | `/v1/sites/{site_id}/surveys/{survey_id}` | One survey including questions |
-| `survey.response.list` | GET | `/v1/sites/{site_id}/surveys/{survey_id}/responses` | Bulk responses (Ask Scale). Sorted created desc; **no date filter**. |
-| `user.lookup` | POST | `/v1/organizations/{organization_id}/user-lookup` | GDPR lookup/delete (Scale). Returns **202** empty body. Catalog-optional. |
-| `trigger.listen` | n/a | Operator pastes SQ ingress URL in Hotjar Survey or Recording Segment webhook UI | Receive `survey_response` (Ask Scale) or `recording` metadata (Observe Scale) |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-`identify` and `event.track`: if selected, return `{ error: "Hotjar Identify/Events are browser JavaScript APIs; not callable from this node" }` with **no** HTTP to Hotjar.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Configuration parameters
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `survey.response.list` | no | Chooses the row above |
-| `client_id` | password | yes for REST | empty | yes | Hotjar API key client id |
-| `client_secret` | password | yes for REST | empty | yes | Hotjar API key client secret |
-| `site_id` | string | yes for survey REST | empty | no | Hotjar site id |
-| `organization_id` | string | yes for `user.lookup` | empty | no | Organization id (Sites & Organizations) |
-| `webhook_signing_key` | password | yes for `trigger.listen` verify | empty | yes | “View Webhook key” in Hotjar webhook settings |
-| `timeout_seconds` | number | no | `25` | no | |
+Operations
 
-## Ports
+survey.list
+List surveys (cursor page, max 100). The node calls GET
+https://api.hotjar.io/v1/sites/{site_id}/surveys. Text in braces is filled from the
+setting or the input field with that name. Required: site_id. The query string includes
+limit, cursor, and with_questions.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Survey ids, pagination, or passthrough of verified webhook JSON |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Survey answers are PII |
+survey.get
+One survey including questions. The node calls GET
+https://api.hotjar.io/v1/sites/{site_id}/surveys/{survey_id}. Text in braces is filled
+from the setting or the input field with that name. Required: site_id and survey_id.
 
-FUNCTION ports: none.
+survey.response.list
+Bulk responses (Ask Scale). Sorted created desc; no date filter. The node calls GET
+https://api.hotjar.io/v1/sites/{site_id}/surveys/{survey_id}/responses. Text in braces
+is filled from the setting or the input field with that name. Required: site_id and
+survey_id. The query string includes limit and cursor.
 
-## Input fields (by operation)
+user.lookup
+GDPR lookup/delete (Scale). Returns 202 empty body. Catalog-optional. The node calls
+POST https://api.hotjar.io/v1/organizations/{organization_id}/user-lookup. Text in
+braces is filled from the setting or the input field with that name. Required:
+organization_id. The body also includes data_subject_email,
+data_subject_site_id_to_user_id_map, and delete_all_hits when those values are set. The
+body is JSON.
 
-### `operation = survey.list`
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Max **100** |
-| `cursor` | string | no | `next_cursor` from prior page |
-| `with_questions` | boolean | no | Include question definitions |
+Input port: input
 
-### `operation = survey.get`
+This port is required. Send one object. A listen operation blocks this port.
+site_id (or config), survey_id, pagination, user_id. trigger.listen does not call HTTP,
+paste the StudioQuack ingress URL in Hotjar webhook UI. Do not put access_token here.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `survey_id` | string | yes | e.g. `survey_…` |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: survey.list (Survey List), survey.get (Survey Get), survey.response.list
+(Survey Response List), user.lookup (User Lookup), and trigger.listen (Listen
+(Incoming)). Default is survey.list.
 
-### `operation = survey.response.list`
+site_id
+Hotjar site id (Sites & Organizations). Path param; config is used when input is blank.
+Required for survey.list, survey.get, and survey.response.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `survey_id` | string | yes | |
-| `limit` | number | no | Max **100** |
-| `cursor` | string | no | |
+survey_id
+Survey id for get and response.list. e.g. survey_. Required for survey.get and
+survey.response.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = user.lookup`
+limit
+Page size. Max 100. Used when the operation is survey.list and survey.response.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `data_subject_email` | string | one of email/map | Email of the data subject |
-| `data_subject_site_id_to_user_id_map` | object | one of | `{ "<site_id>": "<identify user id>" }` |
-| `delete_all_hits` | boolean | no | `true` = silent delete, no email. Default `false` (email report). |
+cursor
+next_cursor from the prior page. next_cursor from prior page. Used when the operation is
+survey.list and survey.response.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+with_questions
+survey.list: include question definitions. Used when the operation is survey.list.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `event` | string | no | Expected `survey_response` \| `recording` \| `test_message` (filter after verify) |
-| `payload` | object | yes when invoked from ingress | Raw JSON body from Hotjar POST |
-| `signature` | string | yes | Header `com-hotjar-signature` |
-| `received_at` | number | no | Unix seconds; reject if payload timestamp older than 5 minutes |
+organization_id
+Hotjar organization id for user.lookup (path {organization_id}, required); shown next to
+the organization on the Sites & Organizations page. Example: 123456. Required for
+user.lookup.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Registration is **UI-only** (Hotjar has no webhook CRUD REST). Document the SQ ingress URL for the operator.
+data_subject_email
+Email of the data subject for user.lookup (GDPR access/erasure). Send this and/or
+data_subject_site_id_to_user_id_map. Hotjar emails the report to this address unless
+delete_all_hits is true. Example: jane@example.com. Used when the operation is
+user.lookup.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+data_subject_site_id_to_user_id_map
+Map of Hotjar site id to your own user id (as sent via the Identify API) for
+user.lookup; alternative or complement to data_subject_email. Example:
+{"42":"unique_id_42"}. Used when the operation is user.lookup.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### REST list/get/responses
+delete_all_hits
+user.lookup: true silently and irreversibly deletes all data found for the subject (no
+report email); false (default) only produces a data report. Example: false. Used when
+the operation is user.lookup.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `results` | array | list ops | Surveys or responses |
-| `next_cursor` | string \| null | list ops | Pagination |
-| `survey` | object | `survey.get` | Survey + `questions` |
-| `error` | string | failure | 401/403 plan or bad token |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 (3000 req/min / 50 rps) | 60 |
+Output port: output
 
-### `user.lookup`
+You receive one object. Success: status=ok, http_status, data (surveys/responses).
+Inbound webhook events ( listen) emit normalized event data on output.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 202 | `ok` |
-| `http_status` | number | | `202` with empty body is success |
-| `error` | string | 4xx | Need email and/or site→user map |
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
 
-### `trigger.listen`
+http_status
+Upstream status code. 202 with empty body is success.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | HMAC + timestamp ok | `ok` |
-| `event` | string | | `survey_response` / `recording` / `test_message` |
-| `data` | object | | Event payload. For `recording`, **metadata only** (`id`, `hotjar_user_id`, `recording` URL in Hotjar app). Never fetch replay HTML. |
-| `error` | string | bad HMAC / stale ts / unexpected | |
+data
+Provider JSON. Secrets never included. Event payload. For recording, metadata only (id,
+hotjar_user_id, recording URL in Hotjar app). Never fetch replay HTML.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-## Legal
+Settings
 
-- API Reference: https://help.hotjar.com/hc/en-us/articles/36820005914001-Hotjar-API-Reference
-- Webhooks: https://help.hotjar.com/hc/en-us/articles/13052816995991-Webhooks-Reference
-- Identify (JS): https://help.hotjar.com/hc/en-us/articles/360033640653-Identify-API-Reference
-- Events (JS): https://help.hotjar.com/hc/en-us/articles/4405109971095-Events-API-Reference
-- Contentsquare ToS (scraping / site crawl prohibited): https://contentsquare.com/page-legal-terms-of-service/
-- Rate limit: **3000 requests/minute per source address**. Keys expire in 1 year.
-- Survey answers and session metadata are personal data. Customer owns the Hotjar site. Never log tokens, answers, or `hotjar_user_id` in daemon logs.
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-## Implementation notes
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: survey.list (Survey List), survey.get (Survey Get), survey.response.list
+(Survey Response List), user.lookup (User Lookup), and trigger.listen (Listen
+(Incoming)). Default is survey.response.list.
 
-- Token: POST `https://api.hotjar.io/v1/oauth/token` as `application/x-www-form-urlencoded` (`grant_type=client_credentials`, `client_id`, `client_secret`). Cache `access_token` until `expires_in` (typically 3600 s) **in memory**, not logs.
-- REST: `Authorization: Bearer`, host `https://api.hotjar.io`. JDK HTTP only.
-- Webhook verify: HMAC-**SHA3-256** over raw body with signing key; compare to `com-hotjar-signature`. Then check payload timestamp (replay window 5 min). Respond 2xx within 10 s on the ingress path.
-- Timeout 25 s. Response cap 2 MiB. TLS verified. `Redirect.NEVER`.
-- 4xx/5xx → `{ error }` on OUTPUT. No inner retry.
+Access token
+Stored as access_token. Pre-fetched OAuth access token from POST
+https://api.hotjar.io/v1/oauth/token (grant_type=client_credentials, client_id,
+client_secret). Sent as Authorization: Bearer. Tokens expire (~3600s). Keys expire after
+1 year. Ask Scale and Observe Scale plan-gated.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Site ID
+Stored as site_id. Default Hotjar site id used as path {site_id} when input.site_id is
+blank.
+Required. The value is text.
+Allowed values: text. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

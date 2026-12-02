@@ -1,161 +1,160 @@
-# Google Business Profile
+Google Business Profile
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/google-business-profile/`
-- **Researched:** 2026-08-20
-- **Official API:** Federated **Google Business Profile APIs** (not a single monolithic GMB v4 app as the only host)
-- **Docs:** https://developers.google.com/my-business · https://developers.google.com/my-business/content/overview · https://developers.google.com/my-business/content/basic-setup
-- **Auth:** oauth2 — secret bindings: `client_secret`, `refresh_token`, `access_token` (`client_id` is not a secret)
+What this node is for
 
-## Scope
+Google Business Profile, locations, reviews, local posts. Official Google Business Profile APIs. Reviews and localPosts stay on https://mybusiness.googleapis.com/v4. location_get uses per-op baseUrl https://mybusinessbusinessinformation.googleapis.com path /v1/locations/{location_id} with readMask (https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/get).
 
-One node for Google Business Profile listings (local business presence on Search/Maps — **not** a social graph). OAuth scope **`https://www.googleapis.com/auth/business.manage`** (legacy `plus.business.manage` still accepted on some v4 methods; request the current scope).
+How it works
 
-APIs are **federated**. Enable the ones this node calls in Google Cloud Console. **New projects start at zero quota** until Google approves [API access](https://developers.google.com/my-business/content/overview). If quota is 0, skip the HTTP call with `{ error: "Google Business Profile API quota is 0. Request access and enable the APIs in Google Cloud." }`.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://mybusiness.googleapis.com/v4. OAuth bearer access_token (scope https://www.googleapis.com/auth/business.manage). GBP APIs are access-gated: unapproved Cloud projects have zero default quota.
 
-Do not scrape Maps HTML. Do not use unofficial GMB scrapers. Do not treat GMB API v4.9 as the only surface for locations (locations live on Business Information v1).
+The calls you can run
 
-## Operations (`operation` config values)
+location_get
+Location Get. Method GET. Path /v1/locations/{location_id}. The call requires location_id. Query fields: readMask.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `account_list` | GET | `https://mybusinessaccountmanagement.googleapis.com/v1/accounts` | List accounts for the token user |
-| `location_list` | GET | `https://mybusinessbusinessinformation.googleapis.com/v1/{parent=accounts/*}/locations` | Locations under an account |
-| `location_get` | GET | `https://mybusinessbusinessinformation.googleapis.com/v1/{name=locations/*}` | One location (`locations/{locationId}`) |
-| `review_list` | GET | `https://mybusiness.googleapis.com/v4/{parent=accounts/*/locations/*}/reviews` | Reviews for a **verified** location (pageSize max **50**) |
-| `review_reply` | PUT | `https://mybusiness.googleapis.com/v4/{name=accounts/*/locations/*/reviews/*}/reply` | Create/update reply |
-| `post_create` | POST | `https://mybusiness.googleapis.com/v4/{parent=accounts/*/locations/*}/localPosts` | Local post |
-| `trigger` | GET / PATCH | `https://mybusinessnotifications.googleapis.com/v1/accounts/{accountId}/notificationSetting` | Pub/Sub notification setting; `ingest` for push bodies |
+review_list
+Review List. Method GET. Path /accounts/{account_id}/locations/{location_id}/reviews. The call requires account_id and location_id. Query fields: pageSize, pageToken, and orderBy.
 
-Reviews, local posts, and some v4 location-scoped methods remain on **`mybusiness.googleapis.com/v4`**. Account list/get: **`mybusinessaccountmanagement.googleapis.com/v1`**. Location get/list: **`mybusinessbusinessinformation.googleapis.com/v1`**. Notifications: **`mybusinessnotifications.googleapis.com/v1`**.
+review_reply
+Review Reply. Method PUT. Path /accounts/{account_id}/locations/{location_id}/reviews/{review_id}/reply. The call requires account_id, location_id, review_id, and comment. Body fields: comment.
 
-## Configuration parameters
+post_create
+Post Create. Method POST. Path /accounts/{account_id}/locations/{location_id}/localPosts. The call requires account_id, location_id, summary, and topicType. Body fields: languageCode, summary, topicType, callToAction, and media.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `location_get` | no | Chooses the row above |
-| `client_id` | string | yes | empty | no | OAuth client id |
-| `client_secret` | password | yes | empty | yes | OAuth client secret |
-| `refresh_token` | password | yes | empty | yes | Offline access refresh. Never on INPUT. |
-| `access_token` | password | no | empty | yes | Optional short-lived Bearer; handler refreshes via `refresh_token` on 401 |
-| `default_account_id` | string | no | empty | no | Numeric/account resource id (`accounts/{id}`) |
-| `timeout_seconds` | number | no | `30` | no | Floor 1 s |
+trigger
+Trigger (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never include OAuth tokens |
+This port is required. Send one object. Per-operation fields. location_get / review_list need account_id + location_id. review_reply also needs review_id + comment. post_create needs summary + topicType (languageCode optional). Do not put access_token here. Example: {"operation":"location_get","account_id":"123","location_id":"456"}.
 
-FUNCTION ports: none.
+operation
+When this is not empty, it overrides the setting. Accepted values: location_get, review_list, review_reply, post_create, trigger. trigger (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port).
+Optional.
+Allowed values: location_get (Location Get), review_list (Review List), review_reply (Review Reply), post_create (Post Create), or trigger (Trigger (Incoming)). Default is location_get.
 
-## Input fields (by operation)
+account_id
+GBP account id path segment (accounts/{account_id}/…). Falls back to config account_id. Example: '123456789'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = account_list`
+location_id
+Location id path segment. Required for HTTP ops. Example: '987654321'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page_size` | number | no | Provider page size |
-| `page_token` | string | no | Next page |
+readMask
+Required FieldMask for location_get (Business Information API v1). Comma-separated fields, e.g. 'name,title,storefrontAddress'. https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/get
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = location_list`
+review_id
+Review id for review_reply (PUT …/reviews/{review_id}/reply). Example: 'AbCdEf'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes if config default empty | `accounts/{id}` parent |
-| `read_mask` | string | no | Field mask as documented |
-| `page_size` | number | no | Page size |
-| `page_token` | string | no | Cursor |
-| `filter` | string | no | If Business Information documents `filter` |
+comment
+Owner reply text for review_reply. Required. Example: 'Thank you for visiting.'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = location_get`
+languageCode
+BCP-47 language for post_create (LocalPost.languageCode). Example: 'en-US'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `location_name` | string | yes | Resource `locations/{locationId}` |
-| `read_mask` | string | no | Field mask |
+summary
+Local-post body for post_create. Required. Example: 'Open late this Friday.'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = review_list`
+topicType
+LocalPost topicType for post_create. Accepted Google enums: STANDARD, EVENT, OFFER, ALERT. This node only sends languageCode, summary, topicType, EVENT/OFFER extra objects are not in the request body. Prefer STANDARD.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes if config default empty | Account id |
-| `location_id` | string | yes | Location id |
-| `page_size` | number | no | Max **50** |
-| `page_token` | string | no | Cursor |
-| `order_by` | string | no | `rating`, `rating desc`, `updateTime desc` |
+pageSize
+Review_list pageSize. Max 50. Example: 20.
+Optional.
+Allowed values: a number. Default is 0.
 
-### `operation = review_reply`
+pageToken
+Review_list pageToken from the previous page.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes if config default empty | Account |
-| `location_id` | string | yes | Location |
-| `review_id` | string | yes | Review |
-| `comment` | string | yes | Reply body (`ReviewReply.comment`) |
+orderBy
+Review_list orderBy.
+Optional.
+Allowed values: updateTime desc, updateTime, rating desc, or rating. Leave it empty when you do not need it.
 
-Fake or incentivized reviews via API violate Google policy — the node sends only the operator-supplied reply text.
+callToAction
+LocalPost.callToAction {actionType, url}. post_create. actionType: BOOK, ORDER, SHOP, LEARN_MORE, SIGN_UP, CALL.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-### `operation = post_create`
+media
+LocalPost.media [{mediaFormat, sourceUrl}]. post_create. mediaFormat: PHOTO, VIDEO.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes if config default empty | Account |
-| `location_id` | string | yes | Location |
-| `language_code` | string | no | LocalPost language |
-| `summary` | string | yes | Post text |
-| `topic_type` | string | no | e.g. `STANDARD` as documented on LocalPost |
-| `call_to_action` | object | no | CTA as documented |
+Output port: output
 
-### `operation = trigger`
+This port is required. You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound webhook events () emit normalized event data on output. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | string | yes | `get` \| `subscribe` \| `unsubscribe` \| `ingest` |
-| `account_id` | string | yes except `ingest` | Account |
-| `pubsub_topic` | string | `subscribe` | Full Cloud Pub/Sub topic name. Grant `pubsub.topics.publish` to `mybusiness-api-pubsub@system.gserviceaccount.com` |
-| `notification_types` | array | no | Types from NotificationType (new reviews, Google updates, etc.) |
-| `payload` | object | `ingest` | Pub/Sub push JSON (operator’s push subscription targets StudioQuack ingress) |
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-`unsubscribe` = PATCH with empty `pubsubTopic` and `updateMask=pubsubTopic`.
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-## Output fields (by operation)
+data
+Provider JSON (Location, reviews list, ReviewReply, or LocalPost).
+Optional.
+Allowed values: an object. Default is an empty object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `accounts` | array | `account_list` | `{ name, account_name, type }` |
-| `locations` | array | `location_list` | `{ name, title }` |
-| `location` | object | `location_get` | Location resource (capped) |
-| `reviews` | array | `review_list` | `{ review_id, star_rating, comment, create_time, reviewer_display_name }` |
-| `average_rating` | number | `review_list` | Provider average |
-| `total_review_count` | number | `review_list` | Total |
-| `next_page_token` | string | lists | Cursor |
-| `reply` | object | `review_reply` | ReviewReply |
-| `local_post` | object | `post_create` | Created LocalPost name |
-| `notification_setting` | object | `trigger` get/subscribe | `{ name, pubsub_topic }` — topic name only |
-| `event` | object | `trigger` ingest | Normalized notification type + resource name |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After`; else 60 / 30 |
+Settings
 
-## Legal
+operation
+Default operation when input.operation is blank. Accepted values: location_get, review_list, review_reply, post_create, trigger. Selecting trigger (incoming webhook) reveals webhook_key (the webhook key) and provider verification fields (webhook_secret, webhook_header_name), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: location_get (Location Get), review_list (Review List), review_reply (Review Reply), post_create (Post Create), or trigger (Trigger (Incoming)). Default is location_get.
 
-- [Overview / eligibility](https://developers.google.com/my-business/content/overview) · [Basic setup](https://developers.google.com/my-business/content/basic-setup) · [Reviews](https://developers.google.com/my-business/content/review-data) · [Notifications](https://developers.google.com/my-business/content/notification-setup) · [Google APIs Terms](https://developers.google.com/terms) · GBP API policies (prohibited uses — confirm live policy URL)
-- Access request + Cloud project + business website URL required. Workspace orgs must have Business Profile enabled or calls return **403**.
-- Reviews contain customer PII (display names, comments, photos). Minimize; do not log review `comment`.
-- Rate limits are project/quota in Cloud Console (not a single public QPS on the overview page). Honor 429 / `RESOURCE_EXHAUSTED`.
-- Pub/Sub is Google Cloud: operator owns the topic. StudioQuack does not create GCP projects.
+OAuth access token
+Google OAuth 2 access token (StudioQuack secret). Sent as Authorization: Bearer. Scope https://www.googleapis.com/auth/business.manage. Never log or place on INPUT. This engine does not refresh tokens.
+Required.
+Allowed values: the secret value.
 
-## Implementation notes
+Account ID
+Default GBP account id used when input.account_id is blank (path accounts/{account_id}/…). Example: '123456789'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. Google client libraries are **not** used.
-- `Authorization: Bearer {access_token}`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`.
-- Refresh: `POST https://oauth2.googleapis.com/token` (`grant_type=refresh_token`). One refresh on 401, then fail.
-- Empty `refresh_token` (and empty `access_token`) → `{ error }` no GBP HTTP.
-- JSON cap **1_000_000** bytes. Timeout 30 s.
-- Location resource names on v1 are `locations/{id}` (not `accounts/*/locations/*`). Reviews v4 still use `accounts/{accountId}/locations/{locationId}/reviews`.
-- No in-handler retry loop.
-- Logs: operation, account/location resource names, counts — never tokens or review text.
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 25. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Engine Node-scoped API Key binding (the webhook key) routing inbound HTTP webhooks to this node via full URL key (.../runtime/message-events/ ) or X-SQ-WEBHOOK-KEY header (verified alongside the provider's secret header).
+Optional. The form shows this when the operation is trigger.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+Pub/Sub Push Auth Token
+Provider webhook secret verified in constant time against inbound header Authorization. Never logged.
+Optional. The form shows this when the operation is trigger.
+Allowed values: the secret value. Leave it empty when you do not need it.
+
+Webhook Auth Header Name
+HTTP header name carrying the provider webhook secret (default: Authorization).
+Optional. The form shows this when the operation is trigger.
+Allowed values: any text. Default is Authorization.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

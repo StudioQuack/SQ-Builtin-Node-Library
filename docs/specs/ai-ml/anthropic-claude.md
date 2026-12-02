@@ -1,169 +1,255 @@
-# Anthropic Claude
+ANTHROPIC CLAUDE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/anthropic-claude/`
-- **Researched:** 2026-08-20
-- **Official API:** Claude API (Messages + Files), REST at `https://api.anthropic.com`, header `anthropic-version: 2023-06-01`
-- **Docs:** [API overview](https://platform.claude.com/docs/en/api/overview) · [Create a Message](https://platform.claude.com/docs/en/api/messages/create) · [Files API](https://platform.claude.com/docs/en/build-with-claude/files) · [Upload File](https://platform.claude.com/docs/en/api/files/upload)
-- **Auth:** `api_key` — secret binding: `api_key` (header `x-api-key`)
+What this node is for
+Official Anthropic Claude API (Messages + Files) on the v2 agent model contract (INPUT
+llm_input → OUTPUT llm_output). operation selects chat (POST /v1/messages) or Files
+CRUD.
 
-## Scope
+How it works
+Thinking-capable Claude models (claude-3-7, claude-any-4+) auto-enable extended thinking
+(budget derived from max_tokens, sampling knobs dropped per API rules) so reasoning
+streams on the thinking channel; an explicit thinking config always wins. Auth is
+StudioQuack secret api_key sent as x-api-key. File/image/PDF payloads use type file
+(platform ref-id). Docs: https://platform.claude.com/docs/en/api/overview. Terms:
+https://www.anthropic.com/legal/terms. Never log api_key. Errors raise a BPMN error for
+the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status,
+REQUEST_FAILED); secrets are redacted. The usual host is https://api.anthropic.com. The
+api_key setting is sent in the x-api-key header. If timeout_seconds is empty, the call
+waits 300 seconds. Each operation does one call. The public Claude API also documents
+batches, token counting, a models list, skills, and managed agents, and it accepts the
+key as Authorization Bearer or as the x-api-key header. This node sends the key as
+x-api-key and only runs the operations listed here.
 
-One LLM provider node for Anthropic’s first-party Claude API. `operation` selects Messages (`chat`) or Files CRUD. Document and image analysis are **not** separate HTTP APIs: they are `chat` with `document` / `image` content blocks (or a Files `file_id` source). The node sits on the AI Agent `model` FUNCTION port via the v2 `llm_input` → `llm_output` contract. **No extra FUNCTION ports.** JDK `HttpClient` only (no Anthropic SDK).
+chat
+Sends POST https://api.anthropic.com/v1/messages. This call needs messages.
 
-Do not scrape claude.ai. Do not call Bedrock / Vertex / Foundry Claude from this node (those are other providers). Do not ship Message Batches, Skills, Managed Agents, Sessions, or the legacy Completions API (`POST /v1/complete`).
+files_list
+Sends GET https://api.anthropic.com/v1/files. This call has no required input fields of
+its own.
 
-**Dropped catalog verbs (not public endpoints today):** `analyze_document`, `analyze_image` (Messages content types, not paths); `prompt_generate`, `prompt_improve`, `prompt_templatize` (prompt-engineering guides only — no `/v1/prompts*` API).
+files_get
+Sends GET https://api.anthropic.com/v1/files/{file_id}. This call needs file_id.
 
-## Operations (`operation` config values)
+files_delete
+Sends DELETE https://api.anthropic.com/v1/files/{file_id}. This call needs file_id.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `chat` | POST | `/v1/messages` | Agent model / multimodal chat (text, image, PDF/document, tools, thinking). Stream with `stream: true`. |
-| `files_upload` | POST | `/v1/files` | Multipart upload; returns Anthropic `file_id` for later Messages `source.type=file`. |
-| `files_get` | GET | `/v1/files/{file_id}` | File metadata (not file bytes for user uploads). |
-| `files_list` | GET | `/v1/files` | Paginated metadata list (`limit`, `page`, optional `ids`). |
-| `files_delete` | DELETE | `/v1/files/{file_id}` | Delete a stored file. |
+files_upload
+Sends POST https://api.anthropic.com/v1/files. This call needs file.
 
-Retired / unofficial verbs are omitted, not listed as "later".
+Input port: llm_input
+This port is required. v2 LLM request so this node can sit on the AI Agent model
+FUNCTION port. Shape: {messages, tools?, stream?, model?, max_tokens?, file?, file_id?,
+limit?, page?}. Image/PDF use type file (platform ref-id), never inline bytes. Do not
+put api_key here.
 
-## Configuration parameters
+messages
+Conversation for operation=chat. List of {role, content}. content is string or typed
+blocks (text / image / document). Image and PDF sources use type file (platform ref-id).
+Example: [{"role":"user","content":"Hello"}].
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `chat` | no | Row in the table above |
-| `api_key` | password | yes at runtime | | **yes** | Console API key. Header `x-api-key`. Never on INPUT. Never logged. |
-| `model` | string | `chat`: yes if not in `llm_input.options` | `claude-sonnet-5` | no | Messages `model` id (verify live list via Console / `GET /v1/models`) |
-| `max_tokens` | number | `chat`: yes (API required) | `1024` | no | Messages `max_tokens` |
-| `temperature` | number | no | omit | no | `0–1`. Omit when unset. |
-| `top_p` | number | no | omit | no | Nucleus sampling |
-| `top_k` | number | no | omit | no | Top-k |
-| `base_url` | string | no | `https://api.anthropic.com` | no | Override host only (HTTPS). No path suffix required. |
-| `anthropic_version` | string | no | `2023-06-01` | no | `anthropic-version` header. Current documented version as of 2026-08-20. |
-| `stream` | select | no | `true` | no | Messages SSE. Port `llm_input.stream` wins. |
-| `thinking_enabled` | boolean | no | `false` | no | When true, send Messages `thinking` (extended thinking) per current model support |
-| `thinking_budget_tokens` | number | no | omit | no | `thinking.budget_tokens` when thinking is on |
-| `timeout_seconds` | number | no | `300` | no | Per-request read timeout (connect 15s) |
+tools
+Optional tool definitions {name, description, request} mapped to Anthropic input_schema.
+Omit or [] sends no tools.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-File payloads use type `file` (platform ref-id), never inline bytes, on both this table and the ports below.
+file
+Platform file ref-id for files_upload. Never inline bytes. Max 500 MB per Anthropic
+Files docs.
+This field is optional.
+Allowed values: a file.
 
-## Ports
+file_id
+Anthropic file id (file_…) for files_get and files_delete.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | v2 LLM object — see OpenAI Models contract, plus per-operation fields below | Bare string → one user message. Schema stubs with empty `messages` are skipped. |
-| `llm_output` | OUTPUT | `{ result: <assistant or error> }` | Always one ResultItem. Failures: `result.error` (redacted). Never throw past dispatch. |
+inputFiles
+user-uploaded files and voice clips for the model
+This field is optional.
+Allowed values: a file.
 
-FUNCTION ports: none.
+kind
+Part of inputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-### Shared `llm_input` (all operations)
+mime_type
+Part of inputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | list | `chat` | `{role, content, tool_calls?, tool_call_id?, name?}`. Anthropic input roles are `user` and `assistant` only; map `system` → top-level `system`; map `tool` → `user` with `tool_result` blocks. |
-| `tools` | list | no | `{name, description, request:<JSON Schema>}` → Messages `{name, description, input_schema}`. |
-| `stream` | boolean | no | Overrides config `stream` for `chat`. |
-| `streaming` | boolean | no | Alias if `stream` omitted. |
-| other keys | mixed | no | Merged into `options` (except `messages` / `tools` / `options` / `result`). |
+source
+Part of inputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-### Shared `llm_output.result`
+data
+Part of inputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
 
-Success (chat): `{role:"assistant", content:[{type:"text", text}], tool_calls?:[{id, name, args, type:"tool_call"}], thoughts?:[{type, text, signature?}], output_files?:[{type, mime_type, source:"file", data:<ref-id>, name?}], finish_reason?, usage?:{prompt_tokens, completion_tokens, total_tokens, cache_read_input_tokens?, cache_creation_input_tokens?}}`.
+name
+Part of inputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
 
-Map Anthropic `stop_reason`: `end_turn`→`stop`, `tool_use`→`tool_calls`, `max_tokens`→`length`, `refusal`/`content_filter` as documented → `content_filter`.
+system
+Request-body parameter system for operation: chat.
+This field is optional.
+Allowed values: a list.
 
-Error (still `role:"assistant"`): `{role:"assistant", content:[{type:"text", text:"[Anthropic provider error] …"}], finish_reason:"error", error:"<redacted>"}`. Strip `x-api-key`, `Bearer`, `sk-ant-`.
+top_p
+Request-body parameter top_p for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-## Input fields (by operation)
+top_k
+Request-body parameter top_k for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-### `operation = chat`
+stop_sequences
+Request-body parameter stop_sequences for operation: chat.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-Maps to **POST `/v1/messages`**. Required headers: `x-api-key`, `anthropic-version`, `content-type: application/json`.
+tool_choice
+Request-body parameter tool_choice for operation: chat.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | list | yes | Alternating user/assistant turns. `content` is a string **or** blocks: `text`; `image` (`source.type` `base64` resolved from platform `file` — never persist base64 in graph JSON); `document` (PDF); `tool_use` / `tool_result`; `thinking` (assistant). Prefer `source.type=file` + Anthropic `file_id` after `files_upload`. |
-| `system` | string or list | no | Top-level `system` (not a message role). Taken from the first `role=system` message if this field is omitted. |
-| `model` | string | no | Overrides config `model`. |
-| `max_tokens` | number | no | Overrides config. API requires a positive int. |
-| `temperature` | number | no | Overrides config. |
-| `top_p` | number | no | |
-| `top_k` | number | no | |
-| `stop_sequences` | list of string | no | Messages `stop_sequences`. |
-| `tools` | list | no | Client tools. Server tools (web search, code execution, …) are out of v1 scope unless passed through as Anthropic tool unions already shaped. |
-| `tool_choice` | object or string | no | `auto` / `any` / `none` / `{type:"tool", name}`. |
-| `metadata` | object | no | `user_id` only if the operator needs abuse tracking — **not PHI**. |
-| `thinking` | object | no | `{type:"enabled", budget_tokens}` when using extended thinking. |
-| `service_tier` | string | no | As documented on Create Message (e.g. auto vs standard). |
-| `stream` | boolean | no | SSE named events (`message_start`, `content_block_delta`, `message_delta`, `message_stop`). |
+thinking
+Request-body parameter thinking for operation: chat.
+This field is optional.
+Allowed values: an object.
 
-Image/document bytes: resolve platform `file` ref-id in the sandbox; if size &lt; ~20 MB prefer Messages `source.type=base64` **only on the wire**, never in the graph. Larger / reused files: `files_upload` then `source: {type:"file", file_id}`.
+limit
+Query-string parameter limit for operation: files_list.
+This field is optional.
+Allowed values: a number.
 
-### `operation = files_upload`
+page
+Query-string parameter page for operation: files_list.
+This field is optional.
+Allowed values: a number.
 
-**POST `/v1/files`**, `multipart/form-data`. Official example uses `file=@path`. Overview lists Files as GA; if a host returns 404 without beta, send `anthropic-beta: files-api-2025-04-14` (still documented on retrieve-metadata).
+filename
+Request-body parameter filename for operation: files_upload.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file` | file | yes | Platform ref-id. Max **500 MB** (overview request-size table). |
-| `filename` | string | no | Multipart filename; default from the ref. |
-| `expires_in_seconds` | number | no | If the live upload schema still accepts it; omit when unsupported. |
+Output port: llm_output
+This port is required. v2 LLM response envelope. Success includes status/data from this
+node. Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-### `operation = files_get`
+status
+ok on HTTP 2xx. Absent on failure.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file_id` | string | yes | Anthropic file id (`file_…`). |
+data
+Parsed Anthropic JSON (message, file metadata, or list).
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### `operation = files_list`
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Default 20; range 1–1000. |
-| `page` | string | no | Opaque `next_page` cursor (`page_…`). |
-| `ids` | list of string | no | Filter; mutually exclusive with `page`/`limit`; max 100. |
+outputFiles
+files produced by the model, e.g. generated images/audio
+This field is optional.
+Allowed values: a file.
 
-### `operation = files_delete`
+kind
+Part of outputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file_id` | string | yes | Path parameter. |
+mime_type
+Part of outputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+source
+Part of outputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `result.role` | string | always on chat/error | `assistant` |
-| `result.content` | list | chat success / error | Text blocks |
-| `result.tool_calls` | list | `stop_reason=tool_use` | Mapped from `tool_use` blocks (`id`, `name`, `input`→`args`) |
-| `result.thoughts` | list | thinking models | From `thinking` blocks + optional `signature` |
-| `result.finish_reason` | string | chat | Mapped stop reason |
-| `result.usage` | object | chat | `input_tokens`→`prompt_tokens`, `output_tokens`→`completion_tokens` |
-| `result.id` | string | files_* success | Anthropic file id |
-| `result.filename` | string | files_upload / files_get | |
-| `result.mime_type` | string | files metadata | |
-| `result.size_bytes` | number | files metadata | |
-| `result.created_at` | string | files metadata | RFC 3339 |
-| `result.downloadable` | boolean | files metadata | User uploads are typically not downloadable |
-| `result.data` | list | files_list | Array of FileMetadata |
-| `result.next_page` | string or null | files_list | Cursor |
-| `result.type` | string | files_delete | `file_deleted` |
-| `result.error` | string | failure | Redacted provider or validation error |
+data
+Part of outputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
 
-## Legal
+name
+Part of outputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
 
-- ToS: [Anthropic Consumer Terms](https://www.anthropic.com/legal/terms). API customers also accept Console / commercial terms shown at key creation. Usage: [Usage Policy](https://www.anthropic.com/legal/aup).
-- Rate / spend: organization **usage tiers** (Start / Build / Scale / Custom). Spend caps (Start $500, Build $1,000, Scale $200,000 USD / month as published 2026-08-20). RPM/TPM are per-tier and per-model — read [Rate limits](https://platform.claude.com/docs/en/api/rate-limits) and Console Limits. Hitting the monthly cap returns HTTP **429** `rate_limit_error` with `error.details.error_code = enforced_spend_limit_reached` (no `retry-after`). Files API has a **separate** org RPM (see Files guide). Request size: Messages **32 MB**, Files **500 MB**.
-- PII / residency: prompts, files, and tool payloads **leave the customer host** to Anthropic. Controller = workflow operator. Do not send PHI without a BAA / DPA covering Anthropic. No training-data exfil from this node; do not log prompts or keys.
-- Official-API-first: no scrape, no unofficial Discord/web wrapper.
+Settings
 
-## Implementation notes
+Operation
+Official Anthropic verb. EXACT values: chat, files_upload, files_get, files_list,
+files_delete. Default chat = POST /v1/messages.
+This setting is required. The default is chat.
+Allowed values: chat, files_upload, files_get, files_list, or files_delete.
 
-- JDK HTTP only (no vendor SDK). Shared process-wide `HttpClient` (HTTP/1.1). Connect **15s**, request **`timeout_seconds` (default 300)**. Do not follow redirects. Do not send `Authorization: Bearer` unless implementing Workload Identity Federation (out of v1).
-- Streaming: parse Anthropic **named** SSE events (version `2023-06-01`). `emitPartial("thinking"|"answer", delta)` best-effort over helper UDS. Assemble `tool_use` JSON by index.
-- Retry: do **not** retry 429 (including spend-cap 429). Retry once on transient **529** / **500** only if `retry-after` is absent and the body is not a spend cap. Cap attempts at 2.
-- Size: reject resolved files &gt; 500 MB before upload. Cap JSON body at 32 MB for Messages.
-- Error mapping: HTTP 4xx/5xx → `llm_output.result.error`. Typical types: `invalid_request_error`, `authentication_error` (401), `permission_error` (403), `not_found_error` (404), `request_too_large` (413), `rate_limit_error` (429), `overloaded_error` (529), `api_error` (500). Never include `api_key` in `error`.
-- Egress: `api.anthropic.com:443` (or configured `base_url` host).
-- Secrets: resolve `api_key` just-in-time; add to daemon redaction set.
+API Key
+Stored name: api_key. Anthropic Console API key. Sent as header x-api-key. StudioQuack
+secret binding only. Never logged. Empty → error 'api_key is required'.
+This setting is required.
+Allowed values: a secret value.
+
+Model
+Messages model id. Default claude-sonnet-5 (current Sonnet). Current production lineup:
+claude-fable-5, claude-opus-5, claude-sonnet-5, claude-haiku-4-5 (alias) /
+claude-haiku-4-5-20251001. Still available previous: claude-opus-4-8, claude-opus-4-7,
+claude-opus-4-6, claude-sonnet-4-6, claude-sonnet-4-5 / claude-sonnet-4-5-20250929,
+claude-opus-4-5. claude-sonnet-4-5 remains valid (alias of the 20250929 snapshot) until
+not sooner than 2026-09-29. Verify live list via GET /v1/models. Docs:
+https://platform.claude.com/docs/en/about-claude/models/overview .
+This setting is optional. The default is claude-sonnet-5.
+Allowed values: claude-fable-5, claude-opus-5, claude-sonnet-5, claude-haiku-4-5,
+claude-haiku-4-5-20251001, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6,
+claude-sonnet-4-6, claude-sonnet-4-5, claude-sonnet-4-5-20250929, claude-opus-4-5, or
+claude-opus-4-5-20251101.
+
+Max tokens
+Stored name: max_tokens. Messages max_tokens (API required). Default 1024. Positive
+integer.
+This setting is optional. The default is 1024.
+Allowed values: a number.
+
+Temperature
+Messages temperature 0 to 1. Empty → omitted.
+This setting is optional. The default is 0.
+Allowed values: a number.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 300. Floor 1.
+This setting is optional. The default is 300.
+Allowed values: a number.
+
+Stream
+Purpose: controls whether Anthropic Claude requests a streamed completion and fans live
+deltas through helper emitPartial. Canonical flag. When true the node POSTs stream:true,
+parses SSE data: lines, emitPartial("thinking", delta) for reasoning/thinking and
+emitPartial("answer", delta) for content; thoughts also appear on
+llm_output.result.thoughts / thinking; finish_reason, usage and tool_calls are assembled
+at the end. Accepted: select true, false. Default: true. Invalid/blank → true. Example:
+true.
+This setting is optional. The default is true.
+Allowed values: true or false.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

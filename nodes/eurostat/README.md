@@ -1,54 +1,105 @@
-# Eurostat
+EUROSTAT
 
-Official-API node driven by `OfficialApiNode` + `api_spec.json`.
+What this node is for
+Operations: query, metadata_get. Docs:
+https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-detailed-guidelines/api-statistics.
 
-| | |
-|---|---|
-| Folder | `nodes/eurostat` |
-| `templateId` | `2da5e3d9-df92-5504-833f-1e99d9fc4406` |
-| Env override | `SQ_TEMPLATE_ID_EUROSTAT` |
-| Category | Data & Analytics |
-| Official docs | https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-detailed-guidelines/api-statistics |
-| Auth | `none` — config `api_key` unused (public API) |
-| Base URL | `https://ec.europa.eu/eurostat/api/dissemination` |
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is
+https://ec.europa.eu/eurostat/api/dissemination. The call does not use an authorization header.
+A successful call returns status ok, the HTTP status, and the provider body in data. The
+Eurostat statistics guide builds a URL as the dissemination host, statistics/1.0/data/, then the
+dataset code. format and lang are optional. Filters such as geo and time are optional. Responses
+use JSON-stat. This node runs only the operations in its definition.
 
-## Operations
+Operations
 
-| operation | HTTP | Path |
-|---|---|---|
-| `query` | GET | `/statistics/1.0/data/{datasetCode}?format=JSON` |
-| `metadata_get` | GET | `/sdmx/2.1/dataflow/ESTAT/{datasetCode}?format=JSON` |
+query
+The node sends GET /statistics/1.0/data/datasetCode?format=JSON. Required: datasetCode.
 
-Default config operation is **`query`** when INPUT omits `operation`.
+metadata_get
+The node sends GET /sdmx/2.1/dataflow/ESTAT/datasetCode?format=JSON. Required: datasetCode.
 
-## Query filters
+Input port: input
+This port is required. Send one object.
 
-| Parameter | Applies to | Notes |
-|---|---|---|
-| `datasetCode` | both | Required path segment (Eurostat dataset id, e.g. `nama_10_gdp`). |
-| `lang` | both | **`EN`**, **`FR`**, or **`DE`** only (case-insensitive). Default upstream is English. |
-| `time` | `query` | Single **TIME_PERIOD** value: year `2022`, semester `2015-S1`, quarter `2015-Q4`, month `2015-02`, week `2020-W28`, day `2015-12-31`. Not a range — `2020-2022` and `2020--2022` are rejected locally and by Eurostat. |
-| `sinceTimePeriod` / `untilTimePeriod` | `query` | Inclusive range; **must be used together** and **not** with `time` or `lastTimePeriod`. Same period code format as `time`. |
-| `lastTimePeriod` | `query` | Positive integer — latest N periods (e.g. `1` = most recent). Cannot combine with `time` or since/until. |
-| `geo` | `query` | Dimension filter (e.g. `DE`, `EU27_2020`); passed through to Eurostat — invalid codes fail upstream. |
-| `geoLevel` | `query` | `aggregate` \| `country` \| `nuts1` \| `nuts2` \| `nuts3` \| `city` (validated locally). |
-| `precision` | `query` | Decimal precision per official API. |
+operation
+Which official HTTP operation to run. Accepted values: query, metadata_get. Default: first
+listed or instance operation. Example: 'query'.
+Optional. Text.
+Allowed values: query, metadata_get.
 
-For multiple explicit periods, repeat `time` in the REST URL (`time=2019&time=2020`); this node sends one `time` query key per request — use multiple runs or extend INPUT if you need several `time` values in one call.
+datasetCode
+Sent with the call as datasetCode. Required for query, metadata_get.
+Optional. Text.
 
-## Success output
+geo
+Sent with the call as geo. Used by query.
+Optional. Text.
 
-On HTTP 2xx: `{ "status": "ok", "http_status": <number>, "data": <parsed JSON-stat / SDMX JSON> }`.  
-`query` returns JSON-stat 2.0; `metadata_get` returns dataflow metadata JSON.
+geoLevel
+query only: aggregate, country, nuts1, nuts2, nuts3, city. Used by query.
+Optional. Text.
 
-## Errors
+lang
+Response language: EN, FR, DE (case-insensitive). Default upstream is EN. Used by query,
+metadata_get.
+Optional. Text.
 
-Local: missing `datasetCode`, unknown `operation`, invalid `lang` / `time` / `geoLevel`, incompatible time filters.  
-Upstream: structured provider JSON in the error payload (e.g. `HTTP_404` when the dataset is unknown or not disseminated, `HTTP_400` for invalid filters).  
-If **every** dataset returns `ERR_NOT_FOUND_4 … not available for dissemination`, check daemon **outbound HTTPS** to `ec.europa.eu` (firewall/allow-list), not the wrapper.
+time
+query: single TIME_PERIOD (e.g. 2022, 2015-Q4, 2015-02). Not a range . use
+sinceTimePeriod/untilTimePeriod instead. Used by query.
+Optional. Text.
 
-## Legal
+sinceTimePeriod
+query range start (same format as time). Pair with untilTimePeriod; do not combine with time or
+lastTimePeriod. Used by query.
+Optional. Text.
 
-Commission reuse licence. Statistics API 1.0 JSON-stat 2.0. No API key. Citation required.
+untilTimePeriod
+query range end (same format as time). Pair with sinceTimePeriod. Used by query.
+Optional. Text.
 
-Operator accepts the provider terms. Official HTTP only — no HTML scrape.
+lastTimePeriod
+query: return the N most recent periods (positive integer). Do not combine with time or
+since/until. Used by query.
+Optional. A number.
+
+precision
+query decimal precision. Official precision. Used by query.
+Optional. A number.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+Exact ok on HTTP 2xx.
+Optional. Text.
+
+http_status
+Provider HTTP status code.
+Optional. A number.
+
+data
+Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Optional. An object.
+
+Settings
+
+Operation
+Default operation when input.operation is omitted. Accepted values: query, metadata_get.
+Required. A choice.
+Allowed values: query, metadata_get.
+
+Timeout Seconds
+Connect+read timeout seconds. Default 45. Keep under the engine sandbox request budget.
+Optional. A number.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

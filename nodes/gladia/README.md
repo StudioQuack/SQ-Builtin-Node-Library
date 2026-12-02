@@ -1,82 +1,130 @@
-# Gladia
+GLADIA
 
-Official Gladia Speech-to-Text node (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_GLADIA`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
+This node uses the official Gladia v2 pre-recorded STT on INPUT input becomes OUTPUT output.
+pre_recorded = POST /v2/pre-recorded.
 
-## Official API
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is https://api.gladia.io.
+The node sends API Key in the x-gladia-key header. A successful call returns status ok, the HTTP
+status, and the provider body in data. Listen or trigger operations wait for an incoming event
+instead of calling out.
 
-- **Name / version:** Gladia API v2 (pre-recorded REST + live WebSocket). Researched 2026-08-20.
-- **Origin:** `https://api.gladia.io`
-- **Docs:** [Auth](https://docs.gladia.io/api-reference/authentication) · [Init pre-recorded](https://docs.gladia.io/api-reference/v2/pre-recorded/init) · [Get pre-recorded](https://docs.gladia.io/api-reference/v2/pre-recorded/get) · [Live quickstart](https://docs.gladia.io/chapters/live-stt/quickstart)
-- **Auth:** StudioQuack secret `api_key` → header `x-gladia-key`. Never on INPUT. Never logged.
+Operations
 
-## Scope
+pre_recorded
+The node sends POST /v2/pre-recorded. Required: audio_url.
 
-One node for Gladia async pre-recorded transcription and a live-stream ingress stub. Submit `POST /v2/pre-recorded` with `audio_url`; poll `GET /v2/pre-recorded/{id}` until `status` is `done`. Live transcription is WebSocket after `POST /v2/live` returns a `url` — operation `live` is `kind: ingress` and does **not** open a socket. Use a BPMN message event.
+get_transcript
+The node sends GET /v2/pre-recorded/id. Required: id.
 
-EU-hosted option: confirm the current Gladia data-residency endpoint in their docs before sending regulated audio; this package uses the documented global `https://api.gladia.io`.
+live
+This waits for an incoming event and does not call out.
 
-Dropped catalog `transcribe` as a duplicate of `pre_recorded` (same HTTP path).
+Input port: input
+This port is required. Send one object.
 
-## Operations
+operation
+Which call. Accepted values: pre_recorded, get_transcript, live. Blank: infer from audio_url
+(submit) vs id-only (poll), else config default pre_recorded.
+Optional. Text.
+Allowed values: pre_recorded, get_transcript, live.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `pre_recorded` | POST | `/v2/pre-recorded` | Submit hosted `audio_url` (async job) |
-| `get_transcript` | GET | `/v2/pre-recorded/{id}` | Poll job metadata / result |
-| `live` | — | ingress | Live WebSocket STT — not opened by this node |
+audio_url
+Required for pre_recorded (http/https). Selecting submit when present; ignored for
+get_transcript unless operation is forced. Required for pre_recorded.
+Optional. Text.
 
-### Operation selection
+id
+Job UUID for GET /v2/pre-recorded/{id}. Required for get_transcript.
+Optional. Text.
 
-Set **`operation`** on INPUT (or instance config), or let the node infer it when the tool omits the verb:
+model
+Optional model. Accepted documented values include solaria-1 (default) and solaria-3
+(async-only, limited languages). Used by pre_recorded.
+Optional. Text.
 
-| Payload | Inferred operation |
-|---|---|
-| `audio_url` present (with or without `id`) | `pre_recorded` |
-| `id` only (no `audio_url`) | `get_transcript` |
-| Neither | config default (`pre_recorded`) → needs `audio_url` |
+language_config
+Optional {languages:[...], code_switching?:bool} as documented. Used by pre_recorded.
+Optional. An object.
 
-Agent tools should expose `operation`, `audio_url`, and `id` so create→poll round-trips work.
+diarization
+Used by pre_recorded.
+Optional. Yes or no.
 
-### Local validation (`pre_recorded`)
+diarization_config
+Sent with the call as diarization config. Used by pre_recorded.
+Optional. An object.
 
-- `audio_url`: required; `http`/`https` URL.
-- `model`: `solaria-1` or `solaria-3` when set.
-- `language_config.languages`: non-empty when the key is present.
+translation
+Sent with the call as translation. Used by pre_recorded.
+Optional. Yes or no.
 
-### Local validation (`get_transcript`)
+translation_config
+Sent with the call as translation config. Used by pre_recorded.
+Optional. An object.
 
-- `id`: required UUID.
+subtitles
+Sent with the call as subtitles. Used by pre_recorded.
+Optional. Yes or no.
 
-## Ports
+sentences
+Sent with the call as sentences. Used by pre_recorded.
+Optional. Yes or no.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | `audio_url` / `id`. No file upload; no secrets. |
-| `output` | OUTPUT | object | `{status, http_status, data}` or `BPMN error`. Secrets redacted. |
+punctuation_enhanced
+Sent with the call as punctuation enhanced. Used by pre_recorded.
+Optional. Yes or no.
 
-FUNCTION ports: none.
+callback
+Sent with the call as callback. Used by pre_recorded.
+Optional. Yes or no.
 
-## Configuration parameters
+callback_config
+Sent with the call as callback config. Used by pre_recorded.
+Optional. An object.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Verb above. Default `pre_recorded`. |
-| `api_key` | password | **yes** | `x-gladia-key`. |
-| `timeout_seconds` | number | no | Default `60`. Floor 1. |
+custom_metadata
+Sent with the call as custom metadata. Used by pre_recorded.
+Optional. An object.
 
-## Legal
+Output port: output
+This port is required. You receive one object.
 
-- [General Terms of Use (Gladia Inc.)](https://www.gladia.io/general-terms-of-use-gladia-inc)
-- Operator is the Gladia customer. Audio and transcripts leave the daemon toward Gladia. DPIA if the workflow handles identifiable content. Do not log `api_key`, audio bytes, or transcript text.
+status
+ok on HTTP 2xx. Absent on failure.
+Optional. Text.
 
-## Implementation notes
+http_status
+Upstream status code.
+Optional. A number.
 
-- JDK HTTP via `OfficialApiNode`. Auth type `header` / `x-gladia-key`.
-- `POST /v2/live` is the official HTTP session init (returns `id` + WebSocket `url`). This node does not call it because `live` is ingress-only.
-- Do not poll `get_transcript` in a tight loop inside one invoke; use a later BPMN timer step or Gladia `callback`.
-- HTTP 4xx/5xx → `BPMN error` on OUTPUT. Never log `api_key`.
+data
+Parsed Gladia JSON.
+Optional. An object.
 
-## Unverified
+Settings
 
-- Whether a dedicated EU control-plane host exists besides app-level residency settings.
-- Default model when `model` is omitted (docs: Solaria-1; Solaria-3 is async-only and language-limited).
+Operation
+Official Gladia verb. Accepted values: pre_recorded, get_transcript, live. Default pre_recorded
+= POST /v2/pre-recorded.
+Required. A choice.
+Allowed values: pre_recorded, get_transcript, live.
+
+API Key
+Gladia API key. Sent as x-gladia-key. StudioQuack secret only. Never logged. Store this as a
+secret. Do not send it on the input.
+Required. A secret.
+
+Timeout (seconds)
+HTTP timeout. Default 60. Floor 1.
+Optional. A number.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

@@ -1,173 +1,338 @@
-# Snapchat Ads
+SNAPCHAT ADS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/snapchat-ads/`
-- **Researched:** 2026-08-20
-- **Official API:** Snap Marketing API — **Ads API v1** (`https://adsapi.snapchat.com/v1`) + **Conversions API v3** (`https://tr.snapchat.com/v3/{ID}/events`)
-- **Docs:** https://developers.snap.com/api/marketing-api · https://developers.snap.com/marketing-api/Ads-API/authentication · https://developers.snap.com/marketing-api/Ads-API/organizations · https://developers.snap.com/marketing-api/Ads-API/campaigns · https://developers.snap.com/marketing-api/Ads-API/ad-squads · https://developers.snap.com/marketing-api/Ads-API/measurement · https://developers.snap.com/marketing-api/Ads-API/quick-start · https://developers.snap.com/marketing-api/Conversions-API/UsingTheAPI · https://developers.snap.com/marketing-api/Conversions-API/GetStarted
-- **Auth:** OAuth 2.0 — secret bindings: `client_secret`, `refresh_token`; optional long-lived CAPI token `capi_token`
+What this node is for
 
-## Scope
+This node is for Snapchat Ads. Snap Marketing API v1, campaigns, ads, stats, conversions.
+Official Snap Marketing API v1 at https://adsapi.snapchat.com/v1 plus CAPI v3 at https://tr.snapchat.com.
+Docs: https://developers.snap.com/marketing-api/home.
+https://developers.snap.com/marketing-api/Conversions-API/Parameters.
+Create operations take official campaigns/adsquads/ads/creatives arrays.
+conversion.upload takes data[] + test_event_code.
 
-One node for Snap Ads Manager entities (organizations, campaigns, ad squads, ads, creatives, stats) and server-side conversion upload. Access tokens from the user OAuth flow expire in **3600 seconds (60 minutes)**; refresh with `grant_type=refresh_token`. Marketing calls need scope `snapchat-marketing-api`. Conversion upload needs **`snapchat-offline-conversions-api`** (separate) **or** a Business Manager **long-lived Conversions API token**. Do not use a Snap Business SDK.
+How it works
 
-## Operations (`operation` config values)
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://adsapi.snapchat.com/v1.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `organization.list` | GET | `/v1/me/organizations` | Orgs the token can access; `?with_ad_accounts=true` to include ad accounts |
-| `campaign.create` | POST | `/v1/adaccounts/{ad_account_id}/campaigns` | Create campaign(s) |
-| `campaign.list` | GET | `/v1/adaccounts/{ad_account_id}/campaigns` | List + cursor |
-| `adsquad.create` | POST | `/v1/campaigns/{campaign_id}/adsquads` | Create ad squad |
-| `adsquad.list` | GET | `/v1/campaigns/{campaign_id}/adsquads` | List squads |
-| `ad.create` | POST | `/v1/adsquads/{ad_squad_id}/ads` | Create ad |
-| `ad.list` | GET | `/v1/adsquads/{ad_squad_id}/ads` | List ads |
-| `creative.create` | POST | `/v1/adaccounts/{ad_account_id}/creatives` | Create creative |
-| `stats.get` | GET | `/v1/{entity}/{id}/stats` | Measurement |
-| `conversion.upload` | POST | `https://tr.snapchat.com/v3/{pixel_or_app_id}/events?access_token=` | CAPI v3 events |
+Operations
 
-`entity` for stats is `adaccounts` \| `campaigns` \| `adsquads` \| `ads` (official). No catalog `trigger.listen`.
+organization.list
+GET https://adsapi.snapchat.com/v1/me/organizations
+Required fields: none.
+Query fields: with_ad_accounts.
 
-## Configuration parameters
+campaign.create
+POST https://adsapi.snapchat.com/v1/adaccounts/{ad_account_id}/campaigns
+Required fields: ad_account_id, name.
+Body fields: campaigns, name, status, objective, start_time, daily_budget_micro.
+campaigns is sent as campaigns[0].
+name is sent as campaigns[0].name.
+status is sent as campaigns[0].status.
+objective is sent as campaigns[0].objective.
+start_time is sent as campaigns[0].start_time.
+daily_budget_micro is sent as campaigns[0].daily_budget_micro.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `campaign.list` | no | |
-| `client_id` | string | yes | empty | no | OAuth app from Business Manager |
-| `client_secret` | password | yes | empty | yes | Shown only at app creation |
-| `refresh_token` | password | no | empty | yes | Long-lived; used to mint 60m access tokens |
-| `access_token` | password | no | empty | yes | Optional pre-minted Bearer; still refresh on 401 |
-| `ad_account_id` | string | no | empty | no | Default ad account UUID |
-| `capi_token` | password | no | empty | yes | Long-lived CAPI token (does not expire). Used for `conversion.upload` when set |
-| `timeout_seconds` | number | no | `30` | no | |
+campaign.list
+GET https://adsapi.snapchat.com/v1/adaccounts/{ad_account_id}/campaigns
+Required fields: ad_account_id.
+Query fields: limit, cursor.
 
-## Ports
+adsquad.create
+POST https://adsapi.snapchat.com/v1/adaccounts/{ad_account_id}/adsquads
+Required fields: ad_account_id, name, campaign_id.
+Body fields: adsquads, name, status, campaign_id, type, bid_micro, daily_budget_micro.
+adsquads is sent as adsquads[0].
+name is sent as adsquads[0].name.
+status is sent as adsquads[0].status.
+campaign_id is sent as adsquads[0].campaign_id.
+type is sent as adsquads[0].type.
+bid_micro is sent as adsquads[0].bid_micro.
+daily_budget_micro is sent as adsquads[0].daily_budget_micro.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Creative media should be a `file` ref if uploading assets (follow live creatives media docs) |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo tokens |
+adsquad.list
+GET https://adsapi.snapchat.com/v1/adaccounts/{ad_account_id}/adsquads
+Required fields: ad_account_id.
+Query fields: limit, cursor.
 
-FUNCTION ports: none.
+ad.create
+POST https://adsapi.snapchat.com/v1/adaccounts/{ad_account_id}/ads
+Required fields: ad_account_id, name, ad_squad_id, creative_id.
+Body fields: ads, name, status, ad_squad_id, creative_id, type.
+ads is sent as ads[0].
+name is sent as ads[0].name.
+status is sent as ads[0].status.
+ad_squad_id is sent as ads[0].ad_squad_id.
+creative_id is sent as ads[0].creative_id.
+type is sent as ads[0].type.
 
-## Input fields (by operation)
+ad.list
+GET https://adsapi.snapchat.com/v1/adaccounts/{ad_account_id}/ads
+Required fields: ad_account_id.
+Query fields: limit, cursor.
 
-### `organization.list`
+creative.create
+POST https://adsapi.snapchat.com/v1/adaccounts/{ad_account_id}/creatives
+Required fields: ad_account_id, name, type.
+Body fields: creatives, name, type, brand_name, headline, call_to_action, top_snap_media_id, shareable.
+creatives is sent as creatives[0].
+name is sent as creatives[0].name.
+type is sent as creatives[0].type.
+brand_name is sent as creatives[0].brand_name.
+headline is sent as creatives[0].headline.
+call_to_action is sent as creatives[0].call_to_action.
+top_snap_media_id is sent as creatives[0].top_snap_media_id.
+shareable is sent as creatives[0].shareable.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `with_ad_accounts` | boolean | no | Query `with_ad_accounts=true` (official) |
+stats.get
+GET https://adsapi.snapchat.com/v1/{entity_type}/{entity_id}/stats
+Required fields: entity_type, entity_id.
+Query fields: granularity, start_time, end_time, fields.
 
-### `campaign.create`
+conversion.upload
+POST https://tr.snapchat.com/v3/{pixel_id}/events
+Required fields: pixel_id, data.
+Query fields: access_token.
+Body fields: data, test_event_code.
+This operation uses its own base address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_account_id` | string | yes | Path |
-| `name` | string | yes | Max 375 chars |
-| `status` | string | yes | `ACTIVE` \| `PAUSED` |
-| `start_time` | string | yes | ISO 8601 |
-| `end_time` | string | no | |
-| `buy_model` | string | no | Default `AUCTION` |
-| `objective_v2_properties` | object | no | `{ objective_v2_type, promotion_type? }` — required for new Ads Manager parity |
-| `campaign` | object | no | Full campaign object merged into `campaigns: [ ]` body |
 
-### `campaign.list`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_account_id` | string | yes | |
-| `limit` | number | no | e.g. 100 |
-| `cursor` | string | no | From `paging.next_link` |
-| `sort` | string | no | e.g. `updated_at-desc` |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-### `adsquad.create` / `adsquad.list`
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values:
+organization.list
+campaign.create
+campaign.list
+adsquad.create
+adsquad.list
+ad.create
+ad.list
+creative.create
+stats.get
+conversion.upload
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_id` | string | yes | |
-| `name` | string | create | |
-| `status` | string | create | |
-| `type` | string | create | Usually `SNAP_ADS` |
-| `billing_event` | string | create | e.g. `IMPRESSION` |
-| `optimization_goal` | string | create | |
-| `bid_strategy` | string | create | |
-| `bid_micro` | number | create | Micro-currency |
-| `daily_budget_micro` | number | no | |
-| `targeting` | object | create | Official targeting object |
-| `placement_v2` | object | no | e.g. `{ "config": "AUTOMATIC" }` |
-| `adsquad` | object | no | Full squad JSON if the operator supplies it |
+ad_account_id
+Optional. Text. Ad account UUID. Required for campaign/adsquad/ad/creative operations unless set in config.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is campaign.create, campaign.list, adsquad.create, adsquad.list, ad.create, ad.list, or creative.create.
 
-### `ad.create` / `ad.list`
+campaigns
+Optional. An object. One campaign object escape hatch merged into campaigns[0]. Named purpose fields win.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on campaign.create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_squad_id` | string | yes | |
-| `name` | string | create | |
-| `creative_id` | string | create | |
-| `type` | string | create | e.g. `SNAP_AD` |
-| `status` | string | create | |
+adsquads
+Optional. An object. One adsquad object escape hatch merged into adsquads[0]. Named purpose fields win.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on adsquad.create as body.
 
-### `creative.create`
+ads
+Optional. An object. One ad object escape hatch merged into ads[0]. Named purpose fields win.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on ad.create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_account_id` | string | yes | |
-| `creative` | object | yes | Official creative payload (brand name, headline, media) |
-| `media_file` | file | no | If the live creatives API requires a prior media upload, upload via official media endpoint first using this ref-id |
+creatives
+Optional. An object. One creative object escape hatch merged into creatives[0]. Named purpose fields win.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on creative.create as body.
 
-### `stats.get`
+entity_type
+Optional. Text. stats.get path entity.
+Allowed values: ads, adsquads, campaigns, or adaccounts.
+Required when the operation is stats.get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `entity` | string | yes | `adaccounts` \| `campaigns` \| `adsquads` \| `ads` |
-| `id` | string | yes | Entity UUID |
-| `granularity` | string | yes | `TOTAL` \| `DAY` \| `HOUR` \| `LIFETIME` |
-| `start_time` | string | often | ISO 8601; required except some LIFETIME |
-| `end_time` | string | often | |
-| `fields` | string | no | Comma-separated metrics |
-| `breakdown` | string | no | Official breakdown |
-| `async` | boolean | no | If true, poll `stats_report` instead of inline stats |
+entity_id
+Optional. Text. stats.get entity UUID.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is stats.get.
 
-### `conversion.upload`
+granularity
+Optional. Text. stats.get TOTAL or DAY or HOUR or LIFETIME as documented.
+Allowed values: text. Leave it empty to omit it.
+Also sent on stats.get as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pixel_or_app_id` | string | yes | Path `{ID}` |
-| `events` | array | yes | CAPI v3 `data` array. Each event: `event_name`, `event_time`, `action_source`, `event_source_url` (web), `user_data` |
-| `test_mode` | boolean | no | If true, POST `…/events/validate` instead of production |
+start_time
+Optional. Text. campaign.create start_time ISO-8601. Wired to campaigns[0].start_time. Also stats.get query.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.create as body, stats.get as query.
 
-Hash emails/phones as official SHA-256 hex in `user_data.em` / `ph` **before** send if the operator passed plaintext — prefer requiring pre-hashed values to avoid logging PII.
+end_time
+Optional. Text. stats.get ISO-8601 end.
+Allowed values: text. Leave it empty to omit it.
+Also sent on stats.get as query.
 
-## Output fields (by operation)
+fields
+Optional. Text. stats.get comma-separated metrics.
+Allowed values: text. Leave it empty to omit it.
+Also sent on stats.get as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | `request_status=SUCCESS` | `ok` |
-| `request_id` | string | 2xx | Snap `request_id` |
-| `organizations` / `campaigns` / `adsquads` / `ads` / `creatives` | array | list/create | Nested official entities |
-| `paging` | object | list | `next_link` |
-| `stats` | object/array | stats | Timeseries / totals |
-| `conversion_response` | object | CAPI | v3 response body |
-| `error` | string | failure | `request_status` + sub errors |
-| `http_status` | number | HTTP error | 401 token expired |
-| `retry_after_seconds` | number | 429 | |
+limit
+Optional. A number. List page size (cursor pagination).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on campaign.list as query, adsquad.list as query, ad.list as query.
 
-## Legal
+cursor
+Optional. Text. List cursor from the previous page.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.list as query, adsquad.list as query, ad.list as query.
 
-- Snap Developer Terms + Snap Business Tools Terms (accepted when creating the OAuth app in Business Manager).
-- Auth: https://developers.snap.com/marketing-api/Ads-API/authentication
-- Ads policy / HCE (housing, credit, employment) restricted_delivery_signals — operator responsibility.
-- Conversion payloads are **PII** (hashed identifiers still personal data). Customer owns the ad account. Never log access tokens, refresh tokens, `user_data`, or event arrays.
-- Marketing API rate limit commonly **10 req/s** (CAPI OAuth). Long-lived CAPI token: Snap recommends pacing (~1000 QPS); still cap this node at **10 rps**.
-- CAPI `event_time` cannot be more than **7 days** in the past.
+with_ad_accounts
+Optional. Text. organization.list query with_ad_accounts=true to include ad accounts.
+Allowed values: text. Leave it empty to omit it.
+Also sent on organization.list as query.
 
-## Implementation notes
+pixel_id
+Optional. Text. CAPI v3 asset/pixel id for conversion.upload path /v3/{pixel_id}/events. Required.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is conversion.upload.
 
-- JDK HTTP. Ads: `Authorization: Bearer {access_token}`, `Content-Type: application/json`, base `https://adsapi.snapchat.com`.
-- Token refresh: `POST https://accounts.snapchat.com/login/oauth2/access_token` with `grant_type=refresh_token`, `client_id`, `client_secret`, `refresh_token`. On Ads 401 `invalid_token`, refresh once and retry. Never log token JSON.
-- CAPI: prefer `capi_token` as `access_token` query param on `tr.snapchat.com` (official). Do not put the token in logs or OUTPUT. If only marketing refresh token exists, it works for CAPI **only** if the grant included `snapchat-offline-conversions-api`.
-- Timeout **30 s**. Stats async: poll with total budget **120 s**.
-- Response size cap **5_000_000** bytes.
-- Retry 429/5xx twice. Do not retry 400 validation.
-- `creative.create` media: if implement-day docs require a separate `/media` upload, use `file` type and the official multipart/JSON media route — re-fetch https://developers.snap.com/marketing-api/Ads-API (Creatives) on build day.
+data
+Optional. A list. CAPI v3 events array for conversion.upload (required). Each event: event_name (PURCHASE or PAGE_VIEW), event_time (epoch sec/ms), action_source (WEB or OFFLINE or MOBILE_APP), event_source_url, event_id, user_data (hashed em/ph, client_ip_address, client_user_agent), custom_data (currency, value). Hash identifiers; do not log.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Required when the operation is conversion.upload.
+
+test_event_code
+Optional. Text. Top-level CAPI v3 test_event_code for conversion.upload. Any string, e.g. datahash.
+Allowed values: text. Leave it empty to omit it.
+Also sent on conversion.upload as body.
+
+name
+Optional. Text. Create-op name. campaign.create → campaigns[0].name; adsquad.create → adsquads[0].name; ad.create → ads[0].name; creative.create → creatives[0].name.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is campaign.create, adsquad.create, ad.create, or creative.create.
+
+status
+Optional. Text. Create-op status. Wired to campaigns[0]/adsquads[0]/ads[0].status.
+Allowed values: PAUSED.
+Also sent on campaign.create as body, adsquad.create as body, ad.create as body.
+
+objective
+Optional. Text. campaign.create objective. Wired to campaigns[0].objective.
+Allowed values: CONSIDERATION, CONVERSIONS, or SALES.
+Also sent on campaign.create as body.
+
+daily_budget_micro
+Optional. A number. campaign.create / adsquad.create daily_budget_micro (micro-currency).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on campaign.create as body, adsquad.create as body.
+
+campaign_id
+Optional. Text. adsquad.create campaign_id. Wired to adsquads[0].campaign_id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is adsquad.create.
+
+type
+Optional. Text. adsquad/ad/creative type. adsquads[0].type / ads[0].type / creatives[0].type (SNAP_AD or APP_INSTALL).
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is creative.create.
+Also sent on adsquad.create as body, ad.create as body.
+
+bid_micro
+Optional. A number. adsquad.create bid_micro. Wired to adsquads[0].bid_micro.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on adsquad.create as body.
+
+ad_squad_id
+Optional. Text. ad.create ad_squad_id. Wired to ads[0].ad_squad_id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is ad.create.
+
+creative_id
+Optional. Text. ad.create creative_id. Wired to ads[0].creative_id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is ad.create.
+
+brand_name
+Optional. Text. creative.create brand_name. Wired to creatives[0].brand_name.
+Allowed values: text. Leave it empty to omit it.
+Also sent on creative.create as body.
+
+headline
+Optional. Text. creative.create headline. Wired to creatives[0].headline.
+Allowed values: text. Leave it empty to omit it.
+Also sent on creative.create as body.
+
+call_to_action
+Optional. Text. creative.create call_to_action. Wired to creatives[0].call_to_action.
+Allowed values: text. Leave it empty to omit it.
+Also sent on creative.create as body.
+
+top_snap_media_id
+Optional. Text. creative.create top_snap_media_id. Wired to creatives[0].top_snap_media_id.
+Allowed values: text. Leave it empty to omit it.
+Also sent on creative.create as body.
+
+shareable
+Optional. Yes or no. creative.create shareable. Wired to creatives[0].shareable.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on creative.create as body.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Provider JSON. PII may be present, do not log bodies.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values:
+organization.list
+campaign.create
+campaign.list
+adsquad.create
+adsquad.list
+ad.create
+ad.list
+creative.create
+stats.get
+conversion.upload
+Default: campaign.list.
+
+Access token
+Required. Secret text. Snap OAuth access token (StudioQuack secret). Sent as Authorization: Bearer. Refresh outside this node (~60 minutes). Never log or place on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Ad account id
+Optional. Text. Default ad account UUID for campaign/adsquad/ad/creative paths when input.ad_account_id is blank.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 30.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

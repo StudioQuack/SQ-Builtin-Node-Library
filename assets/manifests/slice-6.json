@@ -39,7 +39,7 @@
     "matchCategory": "conversion",
     "displayName": "DuckBot Start",
     "slug": "duckbot-start",
-    "iconId": "builtin-duckbot-start",
+    "iconId": "builtin-duckbot-start-v2",
     "iconPath": "assets/icons/duckbot-start.png",
     "documents": [
       {
@@ -56,7 +56,7 @@
     "matchCategory": "conversion",
     "displayName": "DuckBot End",
     "slug": "duckbot-end",
-    "iconId": "builtin-duckbot-end",
+    "iconId": "builtin-duckbot-end-v2",
     "iconPath": "assets/icons/duckbot-end.png",
     "documents": [
       {

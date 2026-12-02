@@ -1,116 +1,118 @@
-# GNews
+GNEWS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/gnews/`
-- **Researched:** 2026-08-20
-- **Official API:** GNews API v4 (`https://gnews.io/api/v4`)
-- **Docs:** https://docs.gnews.io/ — search: https://docs.gnews.io/endpoints/search-endpoint — top headlines: https://docs.gnews.io/endpoints/top-headlines-endpoint — JSON: https://docs.gnews.io/json-response — auth: https://docs.gnews.io/authentication
-- **Auth:** api_key — secret binding: `api_key` (header `X-Api-Key` only)
+What this node is for
+This node searches articles and reads top headlines from GNews. You get titles, snippets, and links. The article copyright stays with the publisher. Do not republish the full article as your own.
 
-## Scope
+How it works
+Calls go to https://gnews.io/api/v4. Search is GET /search and requires q. Top headlines is GET /top-headlines. The search page shows the key as the query apikey. This node does not send that query. It sends the key in the header X-Api-Key. That is how the node is defined.
 
-One node for the official GNews REST API. The designer picks `operation`; the handler calls `GET /search` or `GET /top-headlines` on `https://gnews.io/api/v4`. Use this for keyword news search (boolean operators, date window, language/country) and Google News–ranked headlines by category.
+The search page says max defaults to 10, the free plan allows from 1 to 10, and a paid plan allows from 1 to 100. Page starts at 1. sortby on that page is publishedAt or relevance, and any other value is treated as publishedAt. The node default language is en.
 
-Do not scrape publisher HTML or Google News HTML. Do not call unofficial GNews wrappers. Vendor documents both query `apikey` and header `X-Api-Key` — **use the header only**; never put the key on the query string or INPUT.
+There is no webhook listener.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used. The input default text is the word first, which is not a real operation. Use search or top_headlines.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `search` | GET | `/search` | Keyword search (`q` required). Boolean operators, `from`/`to`, `lang`, `country`. |
-| `top_headlines` | GET | `/top-headlines` | Trending articles by Google News ranking. Default category `general`. `q` optional. |
+Input port: input
+This port is required. Send one object. Do not put the key on this port.
 
-Base origin: `https://gnews.io/api/v4`. Trailing slashes stripped. Official docs list **only these two** endpoints — do not add `latest-headlines` or `sources`.
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: search, top_headlines.
 
-## Configuration parameters
+category
+A headline category. Optional. Sent on top_headlines.
+Allowed values: text the headlines call accepts. Leave it empty to skip it.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | GNews API key. Header `X-Api-Key` only. Never INPUT, never query `apikey`, never logged. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. `<= 0` → 25. Floor 1 s. |
-| `default_lang` | string | no | empty | no | Default ISO 639-1 `lang` when input `lang` is blank. |
-| `default_country` | string | no | empty | no | Default ISO 3166-1 alpha-2 `country` when input `country` is blank. |
-| `default_max` | number | no | `10` | no | Default `max` (1–100, plan-capped). Free plan max 10. |
-| `base_url` | string | no | `https://gnews.io/api/v4` | no | Documented proxy that speaks the same REST shape. No key in this URL. |
+country
+A country code. Optional. Sent on search and top_headlines. A blank input can use the Country setting.
+Allowed values: an ISO 3166-1 code, or empty.
 
-## Ports
+from
+The start of the time window. Optional. Sent on search and top_headlines.
+Allowed values: a date or time the API accepts. Leave it empty to skip it.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
+in
+Which parts of the article to search. Optional. Sent on search.
+Allowed values: text. Leave it empty to search the default fields.
 
-FUNCTION ports: none.
+lang
+The language. Optional. Sent on search and top_headlines. A blank input uses the Lang setting, whose default is en.
+Allowed values: an ISO 639-1 code, such as en.
 
-## Input fields (by operation)
+max
+How many articles to return. Optional. The stored default is 0. The search page defaults this to 10.
+Allowed values: a number from 1 to 10 on a free plan, or from 1 to 100 on a paid plan.
 
-### `operation = search`
+q
+The search words. Optional on the port. Required for search. Also sent on top_headlines when you set it.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Wire `q`. Max 200 characters. URL-encode. Logical `AND`/`OR`/`NOT`, quoted phrases. Alias `q`. Empty → `{ error }` no HTTP. |
-| `lang` | string | no | ISO 639-1 (`en`, `es`, `fr`, …). Else config `default_lang`. Omit when both blank. |
-| `country` | string | no | ISO 3166-1 alpha-2 (`us`, `gb`, …). Else config `default_country`. Publication country, not article topic. |
-| `max` | number | no | Articles per page. Min 1, max 100 (plan may be lower; free = 10). Else `default_max`. |
-| `in` | string | no | Comma-separated search attributes: `title`, `description`, `content`. Default on wire if omitted: `title,description`. |
-| `nullable` | string | no | Attributes allowed to be null: `description`, `content`, `image`. |
-| `from` | string | no | ISO 8601 lower bound on `publishedAt` (e.g. `2026-08-18T21:32:58.500Z`). |
-| `to` | string | no | ISO 8601 upper bound. |
-| `sortby` | string | no | `publishedAt` (default) \| `relevance`. |
-| `page` | number | no | 1-based. Page window is `max` wide. Cannot paginate past 1000 articles. |
-| `truncate` | string | no | `content` to truncate `content`. Free plan truncates `content` automatically. |
+to
+The end of the time window. Optional. Sent on search and top_headlines.
+Allowed values: a date or time the API accepts. Leave it empty to skip it.
 
-### `operation = top_headlines`
+nullable
+Which fields may be null. Optional. Sent on search and top_headlines.
+Allowed values: text. Leave it empty to skip it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `category` | string | no | `general` (default) \| `world` \| `nation` \| `business` \| `technology` \| `entertainment` \| `sports` \| `science` \| `health`. |
-| `query` | string | no | Optional `q` (same syntax/200-char cap as search). Alias `q`. |
-| `lang` | string | no | Same as search. Headlines language list is a superset of search (see docs). |
-| `country` | string | no | Same as search. |
-| `max` | number | no | Same as search. |
-| `nullable` | string | no | Same as search. |
-| `from` | string | no | ISO 8601 lower bound. |
-| `to` | string | no | ISO 8601 upper bound. |
-| `page` | number | no | Same as search (max 1000 articles). |
-| `truncate` | string | no | `content`. |
+sortby
+The search order. Optional. Sent on search. The search page uses publishedAt or relevance. Any other value is treated as publishedAt on that page.
+Allowed values: publishedAt or relevance.
 
-## Output fields (by operation)
+page
+Which page to return. Optional. Sent on search and top_headlines. The search page starts at 1, and paging stops at 1000 articles.
+Allowed values: a number. Page 1 is the first page.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `total_articles` | number | success | Provider `totalArticles` (index size, may exceed this page). |
-| `articles_returned` | number | success | `articles.length` on this page. |
-| `articles` | array | success | Mapped hits. Each object: `id`, `title`, `description`, `content`, `url`, `image`, `published_at` (from `publishedAt`), `lang`, `source_id` (`source.id`), `source` (`source.name`), `source_url` (`source.url`), `source_country` (`source.country` — search only). Missing JSON → `""`. Free-plan `content` is truncated. |
-| `error` | string | failure | Actionable; never the API key. |
-| `http_status` | number | HTTP error | Provider status. |
-| `retry_after_seconds` | number | 429 only | From `Retry-After` if parseable, else 60. Honor **once**. |
+truncate
+How much of the content to cut. Optional. Sent on search and top_headlines.
+Allowed values: a number. Leave it empty to skip it.
 
-## Legal
+Output port: output
+You receive this object when the call succeeds. The key is never included.
 
-- Terms: https://gnews.io/legal/terms-of-service (Last Updated: June 22, 2026). Operator: Gigathink Sàrl (Switzerland).
-- Pricing / commercial: https://gnews.io/pricing — **Free plan is non-commercial** (development/testing only; abuse → account termination). **Commercial / production use requires a paid plan** (Essential and above).
-- Rate / quota (published 2026-08-20): Free 100 requests/day, max 10 articles/request, 12-hour delay, 30 days history, localhost CORS. Essential 1,000/day, max 25, real-time, history from 2020. Hitting the daily cap returns **HTTP 403**; counter resets 00:00 UTC.
-- Copyright: article text and images remain with publishers / third parties. GNews does not transfer ownership. Images may be third-party copyrighted; the operator is solely responsible for rights to reuse media.
-- Do not misrepresent the source. Do not republish full articles as your own news product. Do not create a competing news-API service from bulk downloads. Reasonable response caching for application performance is permitted.
-- Attribution to GNews is **appreciated but not required** unless the subscription plan says otherwise.
-- PII: do not send personal data in `q`. Logs: operation, status, sizes, counts — never `api_key`, never query text beyond length.
-- Official-API-first: JDK HTTP to `gnews.io/api/v4` only. No HTML scrape of publishers or Google News.
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when GNews returns a status from 200 to 299.
 
-## Implementation notes
+http_status
+The status code from GNews.
+Allowed values: a number. The stored default before a call is 0.
 
-- JDK `HttpClient` only. No GNews SDK / official libraries. TLS verified. `Redirect.NEVER`.
-- Headers: `X-Api-Key: {api_key}`, `Accept: application/json`, `User-Agent: StudioQuack/1.0 (gnews; support@studioquack.com)`. **User-Agent is required** and must identify StudioQuack plus a contact address.
-- Never send query `apikey`.
-- Body cap **~8 MiB** (`8_388_608` bytes). Timeout default 25 s.
-- Retry: none on 4xx (except a **single** 429 that honors `Retry-After` once, then `{ error }`). No unbounded retry. 5xx → `{ error }` no auto-retry.
-- Empty `api_key` → `{ error: "Missing GNews API key. Bind api_key in node parameters." }` — no HTTP.
-- Empty `query` on `search` → `{ error: "query is required for search." }` — no HTTP.
-- HTTP 401 → `Invalid GNews API key.` + `http_status: 401`.
-- HTTP 403 → `GNews request limit reached for this plan. Counter resets 00:00 UTC.` + `http_status: 403`.
-- Other 4xx/5xx → truncated provider message (240 chars), key redacted to `***`.
-- Timeout → `GNews request timed out after {n}s.`
-- Failures go on OUTPUT `{ error }`. Never throw past dispatch.
+data
+The parsed body. Keep the publisher link with each article.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. The call used when input operation is blank. Default search.
+Allowed values: search, top_headlines.
+
+Token
+Required. Sent as the header X-Api-Key, not as the apikey query shown on the search page. Never log it.
+Allowed values: the GNews key.
+
+Lang
+Optional. The language used when the input lang is empty. Default en.
+Allowed values: an ISO 639-1 code.
+
+Country
+Optional. The country used when the input country is empty.
+Allowed values: an ISO 3166-1 code, or empty.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25.
+Allowed values: a number of seconds.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
+
+INVALID_INPUT means search is missing q, or max is outside the plan limit.
+
+AUTH_FAILED means the key was rejected. This node sends it as a header. A key that only works as a query will fail here.
+
+RATE_LIMITED means GNews asked you to slow down.
+
+A name that starts with HTTP_ and a status number means GNews returned an error status. Read http_status.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

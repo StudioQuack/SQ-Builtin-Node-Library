@@ -1,125 +1,135 @@
-# Moz
+MOZ
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/moz/`
-- **Researched:** 2026-08-20
-- **Official API:** Moz **unified API** (JSON-RPC 2.0). Docs: “currently not versioned.” Catalog “Links API + HMAC” is **legacy** (Links v1 HMAC-SHA1 / Links v2 `lsapi.seomoz.com`). **Do not implement HMAC.** Ship JSON-RPC + `x-moz-token`.
-- **Docs:** https://moz.com/api/docs/guides/getting-started · auth https://moz.com/api/docs/guides/authentication · metrics https://moz.com/api/docs/methods/DataSiteMetricsFetchMultipleAction · links https://moz.com/api/docs/methods/DataSiteLinkListAction · anchors https://moz.com/api/docs/methods/DataSiteAnchorTextListAction · top pages https://moz.com/api/docs/methods/DataSiteTopPageListAction · v3 overview https://moz.com/help/links-api/v3-overview
-- **Auth:** api_key — secret binding: `api_token`. Header `x-moz-token`. (Catalog `accessId`+`secretKey` HMAC is retired for this node.)
+What this node is for
 
-## Scope
+Official Moz unified API (JSON-RPC 2.0, currently unversioned) at POST
+https://api.moz.com/jsonrpc. Auth: header x-moz-token (api_token). Catalog HMAC
+accessId+secretKey is legacy Links v1, has no HMAC and this node does not call
+lsapi.seomoz.com.
 
-One node for Moz **link/URL metrics** used in SEO workflows. Every call is `POST https://api.moz.com/jsonrpc` with body `{ jsonrpc: "2.0", id, method, params: { data } }`. `id` is a client JSON-RPC id (**≥ 24 chars**, UUID v4 recommended), **not** the Moz token.
+How it works
 
-Do not call `lsapi.seomoz.com`. Do not scrape Moz Pro. Do not redistribute bulk link graphs beyond Moz API terms.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the API token on the x-moz-token header.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `urlMetrics.get` | POST | method `data.site.metrics.fetch.multiple` | Domain/page authority, spam score, link counts for 1+ URLs |
-| `links.list` | POST | method `data.site.link.list` | Inbound links to a target |
-| `anchorText.list` | POST | method `data.site.anchor-text.list` | Anchor-text aggregates |
-| `topPages.list` | POST | method `data.site.top-page.list` | Top pages on a domain |
+Calls go to https://api.moz.com.
 
-Optional (not in catalog; omit from v1 UI): `quota.lookup` for remaining rows.
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-## Configuration parameters
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `urlMetrics.get` | no | Chooses the method |
-| `api_token` | password | yes | empty | yes | Moz API token (dashboard; up to 5 per account). Header `x-moz-token` |
-| `timeout_seconds` | number | no | `30` | no | Floor 1 s |
-| `default_scope` | select | no | `url` | no | `domain` \| `subdomain` \| `subfolder` \| `url` |
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-Moz API is a **separate paid SKU** from Moz Pro. Free tier: 50 rows/month (card on file).
+Operations
 
-## Ports
+urlMetrics.get
+Domain/page authority, spam score, link counts for 1+ URLs. The node calls POST
+https://api.moz.com/jsonrpc. Required: params. The body also includes jsonrpc, id, and
+method when those values are set. The node always sends jsonrpc to 2.0 and method to
+data.site.metrics.fetch.multiple.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Target URLs only |
-| `output` | OUTPUT | `{ status, result, … }` or `{ error }` | Never log token |
+links.list
+Inbound links to a target. The node calls POST https://api.moz.com/jsonrpc. Required:
+params. The body also includes jsonrpc, id, and method when those values are set. The
+node always sends jsonrpc to 2.0 and method to data.site.link.list.
 
-FUNCTION ports: none.
+anchorText.list
+Anchor-text aggregates. The node calls POST https://api.moz.com/jsonrpc. Required:
+params. The body also includes jsonrpc, id, and method when those values are set. The
+node always sends jsonrpc to 2.0 and method to data.site.anchor-text.list.
 
-## Input fields (by operation)
+topPages.list
+Top pages on a domain. The node calls POST https://api.moz.com/jsonrpc. Required:
+params. The body also includes jsonrpc, id, and method when those values are set. The
+node always sends jsonrpc to 2.0 and method to data.site.top-page.list.
 
-### `urlMetrics.get`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `targets` | array | yes | URLs/domains. Mapped to `site_queries[]`. Cap 50 per call |
-| `scope` | string | no | Overrides config `default_scope` for all queries unless per-item `scope` is set |
+This port is required. Send one object.
+Per-operation fields. Do not put secrets here.
 
-Each `targets[]` item maps to `params.data.site_queries[]`: `{ "query": "<url>", "scope": "domain"|"subdomain"|"subfolder"|"url" }`. Quota: **one row per returned result**.
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: urlMetrics.get, links.list, anchorText.list, and topPages.list. Default
+is urlMetrics.get.
 
-### `links.list`
+id
+JSON-RPC request id. Example: 1. Used when the operation is urlMetrics.get, links.list,
+anchorText.list, and topPages.list.
+Optional. The value is a number.
+Allowed values: a number. Default is 1.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target` | string | yes | URL or domain |
-| `scope` | string | no | Parse scope |
-| `limit` | number | no | Page size as method docs allow; cap 50 |
-| `next_token` | string | no | Pagination token from prior `result` |
-| `filters` | object | no | Method-specific filters (nofollow, etc.) only if present in current method schema |
+params
+JSON-RPC params object for the method (targets, date_range,.). Required for
+urlMetrics.get, links.list, anchorText.list, and topPages.list.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `anchorText.list`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target` | string | yes | Target site |
-| `scope` | string | no | Parse scope |
-| `limit` | number | no | Result cap |
-| `next_token` | string | no | Pagination |
+You receive one object. Success: status=ok, http_status, data (provider JSON).
 
-### `topPages.list`
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target` | string | yes | Usually a domain |
-| `scope` | string | no | Prefer `domain` |
-| `limit` | number | no | Cap 50 |
-| `sort` | string | no | As docs: page authority / linking root domains / external pages |
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-## Output fields (by operation)
+data
+Provider JSON. Size-capped. Never log secrets or raw PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-JSON-RPC success: HTTP 200 + `result`. JSON-RPC error object → `{ error }` even if HTTP 200.
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `rpc_id` | string | always | Echo of request `id` |
-| `result` | object | success | Provider `result` (metrics, `links`, `anchor_texts`, `top_pages`) |
-| `quota` | object | if present | Rows consumed / remaining when echoed |
-| `next_token` | string | paged methods | Pass back on next run |
-| `error` | string | failure | JSON-RPC `error.message` or HTTP |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | Honor Retry-After; else 60 |
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-`urlMetrics.get` quota: **one row per returned result**.
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: urlMetrics.get, links.list, anchorText.list, and topPages.list. Default
+is urlMetrics.get.
 
-## Legal
+API token
+Stored as api_token. Moz API token. Header x-moz-token. Up to 5 per account. Never on
+INPUT. HMAC accessId/secretKey is not sent.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
 
-- Moz API legal / terms on the Moz API dashboard (separate from Moz Pro).
-- Beta methods: prototyping only; do not expose beta methods on this node.
-- **Bulk export / redistribution** of link indexes is restricted — operator duty.
-- Rate limits and monthly **row** quota are plan-specific. HTTP 429 must not tight-loop.
-- Catalog drift: replace `auth=accessId+secretKey` with `auth=apiToken` (`x-moz-token`). HMAC Links v1 is not current.
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 30.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
 
-## Implementation notes
+When the call fails
 
-- JDK `HttpClient` only. `Redirect.NEVER`.
-- Headers: `x-moz-token: {api_token}`, `Content-Type: application/json`.
-- Generate `id` with `UUID.randomUUID().toString()` (36 chars).
-- Envelope:
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
 
-```json
-{ "jsonrpc": "2.0", "id": "<uuid>", "method": "<method>", "params": { "data": { } } }
-```
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
 
-- Empty token → `{ error }` no HTTP.
-- Body cap **1_000_000** bytes. Timeout 30 s.
-- Logs: operation, method name, target **host** only (not full URL query strings), HTTP status, row counts — never `x-moz-token`.
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

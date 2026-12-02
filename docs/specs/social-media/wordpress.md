@@ -1,207 +1,254 @@
-# WordPress
+WordPress
 
-- **Status:** done
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/wordpress/`
-- **Researched:** 2026-08-20
-- **Official API:** WordPress REST API namespace `wp/v2` (core since 4.7). Self-host: `https://{site}/wp-json/wp/v2/`. WordPress.com: `https://public-api.wordpress.com/wp/v2/sites/{site_id}/`. Same node; `host` = `self` \| `wpcom`.
-- **Docs:** https://developer.wordpress.org/rest-api/ — Application Passwords: https://developer.wordpress.org/advanced-administration/security/application-passwords/ — WP.com REST: https://developer.wordpress.com/docs/api/ — OAuth2: https://developer.wordpress.com/docs/api/oauth2/ — namespaces: https://developer.wordpress.com/docs/api/namespaces/
-- **Auth:** self = HTTP Basic (username + application password). wpcom = OAuth2 Bearer on `public-api.wordpress.com`. Secrets: `application_password` / `client_secret` / `access_token` as bound below.
+What this node is for
 
-## Scope
+WordPress REST API wp/v2 (WP.com sites/{site}). Official WordPress REST API namespace wp/v2. Packaged WP.com baseUrl https://public-api.wordpress.com/wp/v2/sites/{site} (https://developer.wordpress.com/docs/api/getting-started/).
 
-One node for WordPress content CRUD. `host=self` talks to the operator’s site over customer egress (SSRF allow-list that origin only). `host=wpcom` talks to Automattic’s public API with a numeric site id (preferred) or site slug.
+How it works
 
-Use **`/wp/v2/`** for posts, pages, users, and media on both hosts so field names stay aligned. Do not use XML-RPC. Do not scrape wp-admin. Do not send cookie/nonce auth from the daemon (that is in-dashboard only).
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://public-api.wordpress.com/wp/v2/sites/{site}. HTTP Basic wp_username + application_password is the documented self-host auth (https://developer.wordpress.org/rest-api/), This node keeps the WordPress.com host. WordPress.com typically uses OAuth2 Bearer on public-api.wordpress.com. This node calls the WordPress.com REST API at public-api.wordpress.com and sends the access token as Authorization Bearer. The self-hosted WordPress REST handbook uses HTTP Basic and the site's own host. This node has no setting to replace the WordPress.com host. It still requires a username and an application password on the form.
 
-**Trigger:** WordPress core REST has **no official outbound webhook subscribe**. `trigger` is a **poll** of `GET .../posts?modified_after={cursor}&orderby=modified`. Do not ship a third-party webhook plugin as if it were core.
+The calls you can run
 
-Media: type `file` (daemon ref-id) on `media_upload` and optional featured-image file on create/update.
+post_create
+Post create. Method POST. Path /posts. The call requires title. Body fields: title, content, excerpt, status, slug, author, featured_media, categories, tags, and comment_status.
 
-## Operations (`operation` config values)
+post_get
+Post get. Method GET. Path /posts/{post_id}. The call requires post_id. Query fields: context and password.
 
-Self-host path is under `{site_url}/wp-json`. WP.com path is `https://public-api.wordpress.com/wp/v2/sites/{site_id}` (same resource suffix).
+post_list
+Post list. Method GET. Path /posts. Query fields: per_page, page, search, status, after, modified_after, author, order, orderby, and slug.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `post_create` | POST | `/wp/v2/posts` | Create post |
-| `post_get` | GET | `/wp/v2/posts/{id}` | Fetch one post |
-| `post_list` | GET | `/wp/v2/posts` | List/filter posts |
-| `post_update` | POST | `/wp/v2/posts/{id}` | Update post (WP uses POST, not PUT) |
-| `page_create` | POST | `/wp/v2/pages` | Create page |
-| `page_get` | GET | `/wp/v2/pages/{id}` | Fetch one page |
-| `page_list` | GET | `/wp/v2/pages` | List pages |
-| `page_update` | POST | `/wp/v2/pages/{id}` | Update page |
-| `user_create` | POST | `/wp/v2/users` | Create user (needs `create_users`) |
-| `user_get` | GET | `/wp/v2/users/{id}` or `/wp/v2/users/me` | Fetch user |
-| `user_list` | GET | `/wp/v2/users` | List users |
-| `user_update` | POST | `/wp/v2/users/{id}` | Update user |
-| `media_upload` | POST | `/wp/v2/media` | Multipart upload; type `file` |
-| `trigger` | GET poll | `/wp/v2/posts` (`modified_after`) | No official webhooks — poll |
+post_update
+Post update. Method POST. Path /posts/{post_id}. The call requires post_id. Body fields: title, content, excerpt, status, slug, author, featured_media, categories, tags, and comment_status.
 
-Do not add XML-RPC `metaWeblog.newPost`. Catalog has no delete verbs — omit `DELETE` unless product adds them later.
+page_create
+Page create. Method POST. Path /pages. The call requires title. Body fields: title, content, excerpt, status, slug, author, featured_media, parent, and comment_status.
 
-## Configuration parameters
+page_get
+Page get. Method GET. Path /pages/{page_id}. The call requires page_id. Query fields: context and password.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `post_create` | no | Chooses the row above |
-| `host` | select | yes | `self` | no | `self` or `wpcom` |
-| `site_url` | string | yes if `host=self` | | no | Origin + optional subdir, e.g. `https://blog.example.com`. HTTPS required. No path except WordPress subdirectory. |
-| `site_id` | string | yes if `host=wpcom` | | no | Numeric WP.com site id (preferred) or `example.wordpress.com` |
-| `username` | string | yes if `host=self` | | no | WP login for Basic auth |
-| `application_password` | password | yes if `host=self` | | yes | Application Password (spaces optional) |
-| `access_token` | password | yes if `host=wpcom` | | yes | OAuth2 Bearer from `https://public-api.wordpress.com/oauth2/token` |
-| `client_id` | string | no | | no | WP.com app id — token refresh / password grant only; not sent on resource calls |
-| `client_secret` | password | no | | yes | WP.com app secret — token endpoint only |
-| `poll_seconds` | number | no | `60` | no | `trigger` interval (min 15) |
-| `timeout_seconds` | number | no | `30` | no | HTTP timeout |
-| `max_upload_bytes` | number | no | `10485760` | no | Media cap (10 MiB default) |
+page_list
+Page list. Method GET. Path /pages. Query fields: per_page, page, search, status, after, modified_after, author, order, orderby, and slug.
 
-Obtain WP.com tokens via Authorization Code (production) or password grant + Application Password (owner scripts only). Do not implement implicit flow. Do not send Application Passwords directly to `public-api.wordpress.com` resource URLs.
+page_update
+Page update. Method POST. Path /pages/{page_id}. The call requires page_id. Body fields: title, content, excerpt, status, slug, author, featured_media, parent, and comment_status.
 
-## Ports
+user_create
+User create. Method POST. Path /users. The call requires username, email, and password. Body fields: username, email, password, name, and roles.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Media: type `file` |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo passwords or tokens |
+user_get
+User get. Method GET. Path /users/{user_id}. The call requires user_id. Query fields: context.
 
-FUNCTION ports: none.
+user_list
+User list. Method GET. Path /users. Query fields: per_page, page, search, and roles.
 
-## Input fields (by operation)
+user_update
+User update. Method POST. Path /users/{user_id}. The call requires user_id. Body fields: email, name, password, and roles.
 
-### Shared post/page write fields (`post_create`, `post_update`, `page_create`, `page_update`)
+trigger
+Trigger. This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes on update | Resource id |
-| `title` | string | yes on create | `title` (string; WP wraps as rendered/raw) |
-| `content` | string | no | HTML/`content` raw |
-| `excerpt` | string | no | Excerpt |
-| `status` | string | no | `publish` \| `future` \| `draft` \| `pending` \| `private` |
-| `slug` | string | no | Slug |
-| `author` | number | no | Author user id |
-| `featured_media` | number | no | Media id |
-| `categories` | array | no | Category ids (posts) |
-| `tags` | array | no | Tag ids (posts) |
-| `parent` | number | no | Parent page id (pages) |
-| `comment_status` | string | no | `open` \| `closed` |
+Input port: input
 
-Create with empty `title` → `{ error }`, no HTTP.
+This port is required. Send one object. Per-operation fields. Path vars post_id, page_id, user_id. Do not put application_password here. Example: {"operation":"post_list","per_page":10,"page":1}.
 
-### `post_get` / `page_get`
+operation
+Overrides config operation. Accepted values: post_create, post_get, post_list, post_update, page_create, page_get, page_list, page_update, user_create, user_get, user_list, user_update, trigger.
+Optional.
+Allowed values: post_create, post_get, post_list, post_update, page_create, page_get, page_list, page_update, user_create, user_get, user_list, user_update, or trigger. Default is post_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Resource id |
-| `context` | string | no | `view` (default) \| `edit` \| `embed` |
-| `password` | password | no | Password-protected content; never log |
+access_token
+WordPress.com OAuth2 Bearer access token for public-api.wordpress.com. Example: ya29.….
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `post_list` / `page_list`
+post_id
+Path {post_id} for post_get / post_update.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page of collection (default 1) |
-| `per_page` | number | no | Default 10; cap 100 (core max) |
-| `search` | string | no | Search string |
-| `status` | string | no | Default `publish`; `edit` context needed for drafts |
-| `after` | string | no | ISO-8601 published after |
-| `modified_after` | string | no | ISO-8601 modified after |
-| `author` | number | no | Author id |
-| `order` | string | no | `asc` \| `desc` |
-| `orderby` | string | no | e.g. `date`, `modified` |
-| `slug` | string | no | Filter by slug |
+page_id
+Path {page_id} for page_get / page_update.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `user_create`
+user_id
+Path {user_id} for user_get / user_update.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `user_login` | string | yes | WP `username` |
-| `email` | string | yes | Email |
-| `password` | password | yes | New user’s password — secret; never log or return |
-| `name` | string | no | Display name |
-| `roles` | array | no | Role slugs; default subscriber |
+title
+Post/page title (string or {raw}). Required on post_create / page_create.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `user_get`
+content
+Official WP REST content (HTML or {raw,rendered}). post_create/update and page_create/update. Example: Hello. https://developer.wordpress.org/rest-api/reference/posts/
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | no | Omit to use `/users/me` |
-| `context` | string | no | `edit` required for email |
+excerpt
+Excerpt.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `user_list`
+status
+WP status.  create/update/list.
+Optional.
+Allowed values: publish, future, draft, pending, or private. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Pagination |
-| `per_page` | number | no | Cap 100 |
-| `search` | string | no | Search |
-| `roles` | string | no | Role filter |
+slug
+Slug (write or list filter).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `user_update`
+author
+Author user id.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | User id |
-| `email` | string | no | Email |
-| `name` | string | no | Display name |
-| `password` | password | no | New password — secret |
-| `roles` | array | no | Roles |
+featured_media
+Media attachment id.
+Optional.
+Allowed values: a number. Default is 0.
 
-### `media_upload`
+categories
+Category ids (posts).
+Optional.
+Allowed values: a list. Default is an empty list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file` | file | yes | Daemon file ref; multipart field |
-| `title` | string | no | Attachment title |
-| `alt_text` | string | no | Alt text |
-| `caption` | string | no | Caption |
-| `post` | number | no | Parent post id |
+tags
+Tag ids (posts).
+Optional.
+Allowed values: a list. Default is an empty list.
 
-### `trigger`
+parent
+Parent page id (pages).
+Optional.
+Allowed values: a number. Default is 0.
 
-No per-fire input. Poll uses last `modified` cursor stored by the trigger runtime. Output one item per new/updated post.
+comment_status
+Open, closed.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Output fields (by operation)
+per_page
+List page size. Core max 100.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | number | item ops | WP resource id |
-| `link` | string | item ops | Permalink |
-| `title` | string | item ops | `title.rendered` or raw |
-| `content` | string | get | `content.rendered` |
-| `slug` | string | item ops | Slug |
-| `wp_status` | string | item ops | `publish` / `draft` / … |
-| `modified` | string | item / trigger | `modified_gmt` |
-| `author` | number | item ops | Author id |
-| `featured_media` | number | item ops | Media id |
-| `source_url` | string | media | File URL |
-| `mime_type` | string | media | MIME |
-| `items` | array | list | `{ id, link, title, modified, wp_status }` |
-| `total` | number | list | `X-WP-Total` |
-| `total_pages` | number | list | `X-WP-TotalPages` |
-| `event` | string | trigger | `post.modified` |
-| `error` | string | failure | Message + HTTP status; no secrets |
+page
+List page number (default 1).
+Optional.
+Allowed values: a number. Default is 0.
 
-## Legal
+search
+List search string (posts).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- Self-host: operator’s site ToS plus WordPress GPL. Application Passwords: https://developer.wordpress.org/advanced-administration/security/application-passwords/ (HTTPS; not for wp-login).
-- REST handbook: https://developer.wordpress.org/rest-api/ — authentication: https://developer.wordpress.org/rest-api/using-the-rest-api/authentication/
-- WP.com: https://developer.wordpress.com/docs/api/guidelines-for-responsible-use-of-automattics-apis/ — no excessive calls; privacy policy on apps; do not share tokens; WordPress.com Terms of Service for published content.
-- WP.com OAuth scopes: request `posts`, `media`, `users` only as needed — not `global`.
-- No published numeric WP.com rate limit; back off on 429. Self-host: honor `Retry-After`; `per_page` max 100.
-- Users/email are PII (GDPR). Do not log `password` or Application Passwords.
-- Official-API-first: no admin-ajax scrape, no cookie jar.
+context
+View, edit, embed. edit needed for drafts/email.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Implementation notes
+password
+Password-protected content or new user password. Never log.
+Optional.
+Allowed values: the secret value. Leave it empty when you do not need it.
 
-- JDK `HttpClient` only. No wordpress-java SDK.
-- **self:** `Authorization: Basic base64(username:application_password)`. Strip spaces in the password. Reject non-HTTPS `site_url`. Resolve host once; SSRF-deny link-local, metadata, and off-allowlist hosts.
-- **wpcom:** `Authorization: Bearer {access_token}`. Base `https://public-api.wordpress.com/wp/v2/sites/{site_id}`. Prefer numeric `site_id`.
-- JSON `Content-Type: application/json` except media: `multipart/form-data` with file part (filename + MIME). Do not set a boundary-less Content-Type by hand incorrectly.
-- WP update = **POST** to `/posts/{id}` (not PUT).
-- Timeout 30 s. Upload timeout 60 s. Body cap 2 MiB JSON. No inner retry; 429/5xx → `{ error }`.
-- HTTP 4xx/5xx: parse WP `{ code, message, data.status }` → `{ error }`. Never throw past dispatch.
-- `trigger`: GET `per_page=10&orderby=modified&order=desc&modified_after={cursor}&status=publish`. Advance cursor to max `modified_gmt` seen. Min interval 15 s.
+username
+WP REST username for user_create (login).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+email
+Email for user_create / user_update. PII.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+name
+Display name.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+roles
+Role slugs. user_create default subscriber. Also user_list filter.
+Optional.
+Allowed values: a list. Default is an empty list.
+
+after
+Query-string parameter after for operations: post_list, page_list.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+modified_after
+Query-string parameter modified_after for operations: post_list, page_list.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+order
+Query-string parameter order for operations: post_list, page_list.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+orderby
+Query-string parameter orderby for operations: post_list, page_list.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Output port: output
+
+This port is required. You receive one object. Success: status=ok, http_status, data (WP JSON). trigger returns the workflow ingress message, not HTTP. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+WP REST JSON (post, page, user, or list).
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation. Accepted values: post_create, post_get, post_list, post_update, page_create, page_get, page_list, page_update, user_create, user_get, user_list, user_update, trigger.
+Required.
+Allowed values: post_create, post_get, post_list, post_update, page_create, page_get, page_list, page_update, user_create, user_get, user_list, user_update, or trigger. Default is post_create.
+
+WordPress username
+HTTP Basic user (WP login). Paired with application_password.
+Required.
+Allowed values: any text.
+
+Application password
+WP Application Password (strip spaces). HTTP Basic secret. Users to Profile to Application Passwords. Never log or place on INPUT. HTTPS required on self-host.
+Required.
+Allowed values: the secret value.
+
+site
+WordPress.com site id or domain interpolated into /wp/v2/sites/{site}. Numeric ID recommended. Example: '241031857' or 'example.wordpress.com'. Self-host uses /wp-json/wp/v2 instead of this host.
+Required.
+Allowed values: any text.
+
+Access Token
+WordPress.com OAuth2 Bearer token (public-api.wordpress.com). Application passwords only exchange at /oauth2/token. Never log.
+Required.
+Allowed values: the secret value.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 30. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 30.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

@@ -1,40 +1,144 @@
-# Google BigQuery
+GOOGLE BIGQUERY
 
-Official BigQuery **REST v2** (`OfficialApiNode` via `api_spec.json`). Customer-owned GCP project.
+What this node is for
+This node uses the official BigQuery REST v2 at https://bigquery.googleapis.com. POST
+/bigquery/v2/projects/{projectId}/queries and tabledata.insertAll. Google BigQuery REST v2 .
+jobs.query and insertAll.
 
-- **Verified HTTP:** origin `https://bigquery.googleapis.com` — [REST reference](https://cloud.google.com/bigquery/docs/reference/rest) (2026-08-20).
-  - Query: `POST /bigquery/v2/projects/{projectId}/queries` ([jobs.query](https://cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query))
-  - Stream insert: `POST /bigquery/v2/projects/{projectId}/datasets/{datasetId}/tables/{tableId}/insertAll` ([tabledata.insertAll](https://cloud.google.com/bigquery/docs/reference/rest/v2/tabledata/insertAll))
-- **`baseUrl`:** `https://bigquery.googleapis.com` (static; no host substitution). Regional `bigquery.<location>.googleapis.com` is unused unless you edit `api_spec.json`.
-- **Auth:** Bearer `oauth_access_token` (OAuth 2 access token or service-account access token). Scope `https://www.googleapis.com/auth/bigquery` or `cloud-platform`. Not a service-account PEM (engine cannot mint JWT). Never on INPUT.
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is
+https://bigquery.googleapis.com. The node sends OAuth access token in the Authorization header,
+after Bearer. A successful call returns status ok, the HTTP status, and the provider body in
+data.
 
-## Operations
+Operations
 
-| operation | HTTP | Path |
-|---|---|---|
-| `execute.sql` | POST | `/bigquery/v2/projects/{projectId}/queries` |
-| `table.insert` | POST | `/bigquery/v2/projects/{projectId}/datasets/{datasetId}/tables/{tableId}/insertAll` |
+execute.sql
+The node sends POST /bigquery/v2/projects/projectId/queries. Required: projectId, query.
 
-`execute.sql` bodyFrom `[query, useLegacySql, maxResults, defaultDataset]`. Set `useLegacySql` to `false` (GoogleSQL). `defaultDataset` is a DatasetReference object (`datasetId`, optional `projectId`). Parameterized queries (`queryParameters`) are official but not in this `bodyFrom` list — add keys to `api_spec.json` if needed. If `jobComplete` is false, poll is **not** automatic (no follow-up GET in this node).
+table.insert
+The node sends POST /bigquery/v2/projects/projectId/datasets/datasetId/tables/tableId/insertAll.
+Required: projectId, datasetId, tableId, rows.
 
-`table.insert` bodyFrom `[rows, skipInvalidRows, ignoreUnknownValues]`. Each row is `{ "json": { … }, "insertId"? }` per insertAll.
+Input port: input
+This port is required. Send one object.
 
-## Config
+operation
+Overrides config operation when non-blank. Accepted values: 'execute.sql', 'table.insert'.
+Optional. Text.
+Allowed values: execute.sql, table.insert.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Default verb |
-| `oauth_access_token` | password | yes | Bearer access token |
-| `timeout_seconds` | number | no | HTTP timeout, default 45 |
+projectId
+GCP project id (path). Billed project. Required for execute.sql, table.insert. If you set this,
+it overrides the setting with the same name.
+Optional. Text.
 
-`projectId` / `datasetId` / `tableId` are path params on INPUT (or config if you add them).
+query
+GoogleSQL for execute.sql. Official JSON key query. Required for execute.sql.
+Optional. Text.
 
-## Ports
+useLegacySql
+Official JSON key. Send false for GoogleSQL. Used by execute.sql.
+Optional. Yes or no.
 
-`input` / `output` only. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted. 
+maxResults
+Official JSON key maxResults (page size). Used by execute.sql.
+Optional. A number.
 
-## Legal
+defaultDataset
+DatasetReference object {datasetId, projectId?}. Used by execute.sql.
+Optional. An object.
 
-- Bytes billed to the customer GCP project. Result rows may be personal data; customer is controller.
-- Google APIs ToS: https://developers.google.com/terms · Cloud: https://cloud.google.com/terms
-- Official REST v2 only. Do not scrape the console.
+datasetId
+Path dataset for table.insert. Required for table.insert.
+Optional. Text.
+
+tableId
+Path table for table.insert. Required for table.insert.
+Optional. Text.
+
+rows
+insertAll rows: [{json: {…}, insertId?}]. Required for table.insert.
+Optional. An object.
+
+skipInvalidRows
+Official insertAll JSON key. Used by table.insert.
+Optional. Yes or no.
+
+ignoreUnknownValues
+Official insertAll JSON key. Used by table.insert.
+Optional. Yes or no.
+
+location
+jobs.query location (dataset location). execute.sql. Example: US, EU, us-central1. Used by
+execute.sql.
+Optional. Text.
+
+timeoutMs
+jobs.query timeoutMs. execute.sql. Example: 10000. Used by execute.sql.
+Optional. A number.
+
+dryRun
+jobs.query dryRun . validate and estimate bytes without running. execute.sql. Used by
+execute.sql.
+Optional. Yes or no.
+
+useQueryCache
+jobs.query useQueryCache. execute.sql. Used by execute.sql.
+Optional. Yes or no.
+
+labels
+jobs.query labels map. execute.sql. Example: {"team":"finance"}. Used by execute.sql.
+Optional. An object.
+
+templateSuffix
+tabledata.insertAll templateSuffix . write to tableId+suffix. table.insert. Used by
+table.insert.
+Optional. Text.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+Exact 'ok' on HTTP 2xx.
+Optional. Text.
+
+http_status
+Upstream status code.
+Optional. A number.
+
+data
+Provider JSON (jobComplete, rows, schema, insertErrors).
+Optional. An object.
+
+Settings
+
+Operation
+Default operation when input.operation is blank. Accepted values: execute.sql, table.insert.
+Required. A choice.
+Allowed values: execute.sql, table.insert.
+
+OAuth access token
+Bearer access token (StudioQuack secret). Scope bigquery or cloud-platform. Never log or place
+on INPUT. Short-lived; refresh outside this node. Store this as a secret. Do not send it on the
+input.
+Required. A secret.
+
+GCP project
+Default projectId when INPUT is empty. The input value overrides this when both are set.
+Optional. Text.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; 0 or less becomes 45. Keep below the engine invoke
+budget.
+Optional. A number.
+Default: 45.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

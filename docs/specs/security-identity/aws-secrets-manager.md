@@ -1,255 +1,154 @@
-# AWS Secrets Manager
+AWS SECRETS MANAGER
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/aws-secrets-manager/`
-- **Researched:** 2026-08-20
-- **Official API:** AWS Secrets Manager API version **2017-10-17**
-- **Docs:** https://docs.aws.amazon.com/secretsmanager/latest/apireference/Welcome.html
-- **Auth:** `awsAccessKey` or `iamRole` — secret bindings: `accessKeyId`, `secretAccessKey`, `sessionToken` (optional), `externalId` (optional). Config: `region`; optional KMS key on create/update.
+What this node is for
+This node reads, creates, updates, deletes, lists, describes, and rotates secrets in AWS Secrets Manager. The secret value is secret material. Do not log the response. Bind the value into the secret store.
 
-## Scope
+How it works
+Calls are signed with AWS Signature Version 4 for the service secretsmanager. The host is https://secretsmanager. and the region .amazonaws.com. Each call is POST / with content type application/x-amz-json-1.1. Get is GetSecretValue. Create is CreateSecret. Update, delete, list, rotate, and describe are the matching actions.
 
-Create, read, update, delete, list, describe, and rotate secrets in one Region. **Retrieved secret values never appear on OUTPUT and never in logs.** On `get-secret`, the handler writes `SecretString` / `SecretBinary` into a StudioQuack secret binding and returns `secretRef` plus metadata (`ARN`, `Name`, `VersionId`, `VersionStages`, `CreatedDate`). Put/update **input** values come from SQ secret bindings, never plaintext in graph JSON.
+Get can ask for a version id or a stage such as AWSCURRENT. Create and update can send SecretString or SecretBinary, not both as the value you mean to store. Delete can wait a recovery window or force a delete with no recovery. A session token, when set, is sent as x-amz-security-token.
 
-IAM on the caller must be least privilege: `secretsmanager:GetSecretValue` (and `kms:Decrypt` if a CMK is used) scoped to named secret ARNs — not `Resource: "*"`.
+Listen does not call Secrets Manager. It is an inbound event. There is no webhook key on this node.
 
-**DO NOT BUILD:** `BatchGetSecretValue` (would dump many values into one dispatch), `GetRandomPassword`, resource-policy APIs, replica APIs, `RestoreSecret` (not in catalog). Do not add a plaintext `SecretString` config field.
+If the input leaves operation blank, the operation setting is used.
 
-## Wire protocol
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the AWS keys or the secret value in a log.
 
-[Welcome](https://docs.aws.amazon.com/secretsmanager/latest/apireference/Welcome.html) documents a Query API (`Action` + HTTPS GET/POST) **and** JSON request/response strings. Current **action pages** show JSON 1.1 (implement this — it matches samples and avoids URL size limits):
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: get-secret, put-secret, update-secret, delete-secret, list-secrets, rotate-secret, describe-secret, listen.
 
-- URL: `https://secretsmanager.{region}.amazonaws.com/` (path `/`)
-- Method: `POST`
-- `Content-Type: application/x-amz-json-1.1`
-- `X-Amz-Target: secretsmanager.{ActionName}` (e.g. `secretsmanager.GetSecretValue`)
-- Body: single-line JSON (pretty JSON in docs is for humans)
-- Auth: [Signature Version 4](https://docs.aws.amazon.com/general/latest/gr/signature-version-4.html) — service `secretsmanager`
-- HTTPS required
+SecretId
+The secret. Optional on the port. Required for get, create, update, delete, rotate, and describe.
+Allowed values: the secret name or the secret ARN.
 
-JDK HTTP only. **No AWS SDK** — JSON + SigV4 is sufficient. Query `Action=` is acceptable only if a JSON call fails to document an edge; prefer the sample POST/JSON.
+SecretString
+The secret text. Optional. Sent on put-secret and update-secret.
+Allowed values: a secret binding. Never log it.
 
-`iamRole`: STS Query `AssumeRole` (`Action=AssumeRole&Version=2011-06-15`) then sign Secrets Manager. Temporary credentials stay in memory and the redaction set.
+VersionId
+Which version to read. Optional. Sent on get-secret.
+Allowed values: a version UUID, or empty for the stage you name.
 
-Raw HTTP **must** send `ClientRequestToken` (UUID, 32–64 chars) on create / put / update / rotate when the SDK would have generated one.
+VersionStage
+Which stage to read. Optional. Sent on get-secret.
+Allowed values: a stage label, such as AWSCURRENT.
 
-## Operations (`operation` config values)
+SecretBinary
+The secret bytes. Optional. Sent on put-secret and update-secret.
+Allowed values: the binary value the action accepts. Prefer SecretString unless the secret is binary. Never log it.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `get-secret` | POST | `X-Amz-Target: secretsmanager.GetSecretValue` | Read value → SQ `secretRef` + metadata |
-| `put-secret` | POST | `…CreateSecret` | Create a **new** named secret |
-| `update-secret` | POST | `…UpdateSecret` | Metadata and/or new version of an existing secret |
-| `delete-secret` | POST | `…DeleteSecret` | Schedule delete (recovery window) or force |
-| `list-secrets` | POST | `…ListSecrets` | Metadata list (no values) |
-| `rotate-secret` | POST | `…RotateSecret` | Configure and/or start rotation |
-| `describe-secret` | POST | `…DescribeSecret` | Metadata only (no value) |
+Description
+A description. Optional. Sent on put-secret and update-secret.
+Allowed values: text.
 
-Action docs: [GetSecretValue](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_GetSecretValue.html), [CreateSecret](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_CreateSecret.html), [UpdateSecret](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_UpdateSecret.html), [DeleteSecret](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_DeleteSecret.html), [ListSecrets](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_ListSecrets.html), [RotateSecret](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_RotateSecret.html), [DescribeSecret](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_DescribeSecret.html).
+KmsKeyId
+The key that encrypts the secret. Optional. Sent on put-secret and update-secret.
+Allowed values: a KMS key id or ARN, or empty to use the default.
 
-`PutSecretValue` is **not** a catalog verb. v1 value writes on existing secrets use `UpdateSecret`. Do not expose `PutSecretValue` as a second operation. (AWS also documents PutSecretValue; using it internally for value-only updates is allowed if `UpdateSecret` is not needed for description/KMS — still one catalog op: `update-secret`.)
+ClientRequestToken
+A unique token so a retry does not create a second secret or a second version. Optional. Sent on put, update, and rotate.
+Allowed values: a unique string.
 
-## Configuration parameters
+Tags
+Tags on a new secret. Optional. Sent on put-secret.
+Allowed values: the tag list the action accepts.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `get-secret` | no | Row above |
-| `auth` | select | yes | `awsAccessKey` | no | `awsAccessKey` or `iamRole` |
-| `accessKeyId` | password | if `awsAccessKey` | | yes | Access key id |
-| `secretAccessKey` | password | if `awsAccessKey` | | yes | Secret access key |
-| `sessionToken` | password | no | | yes | STS session token |
-| `roleArn` | string | if `iamRole` | | no | Role to assume |
-| `roleSessionName` | string | no | `studioquack-secretsmanager` | no | STS session name |
-| `externalId` | password | no | | yes | STS ExternalId |
-| `region` | string | yes | | no | Secrets Manager Region |
-| `kmsKeyId` | string | no | | no | Default CMK id/ARN/alias for create/update when INPUT omits `KmsKeyId` |
+RecoveryWindowInDays
+How long a deleted secret can be restored. Optional. Sent on delete-secret.
+Allowed values: a number of days the action accepts. Do not set this together with a force delete.
 
-## Ports
+ForceDeleteWithoutRecovery
+Whether to delete with no recovery window. Optional. Sent on delete-secret.
+Allowed values: true or false. True cannot be undone.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Secret **values** only as password/secret-binding fields |
-| `output` | OUTPUT | object — `{ status, secretRef?, … }` or `{ error }` | **Never** `SecretString` or `SecretBinary` |
+MaxResults
+How many secrets to list. Optional. Sent on list-secrets.
+Allowed values: a number.
 
-FUNCTION ports: none.
+NextToken
+The next page. Optional. Sent on list-secrets.
+Allowed values: the token from the previous list.
 
-## Input fields (by operation)
+Filters
+List filters. Optional. Sent on list-secrets.
+Allowed values: the filter list the action accepts.
 
-### `operation = get-secret` → `GetSecretValue`
+IncludePlannedDeletion
+Whether the list includes secrets that are scheduled for deletion. Optional. Sent on list-secrets.
+Allowed values: true or false.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `SecretId` | string | yes | Name or ARN (ARN required for cross-account). 1–2048 |
-| `VersionId` | string | no | Version UUID (32–64). Must match `VersionStage` if both set |
-| `VersionStage` | string | no | e.g. `AWSCURRENT` (default), `AWSPREVIOUS`. 1–256 |
-| `secretBindingName` | string | no | **SQ-only** (not an AWS parameter). Binding name for the retrieved value; default `aws-sm:{Name}:{VersionId}` |
+SortBy
+How to sort the list. Optional. Sent on list-secrets.
+Allowed values: text the action accepts.
 
-### `operation = put-secret` → `CreateSecret`
+SortOrder
+The sort direction. Optional. Sent on list-secrets.
+Allowed values: text the action accepts.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `Name` | string | yes | New secret name (1–512). Do not end with hyphen + six chars |
-| `SecretString` | password | one of string/binary | SQ secret binding. JSON object recommended by AWS. Max 65536 |
-| `SecretBinary` | password | one of string/binary | SQ binding; send as base64 per API. Not both with `SecretString` |
-| `Description` | string | no | Max 2048 |
-| `KmsKeyId` | string | no | Else config `kmsKeyId`; else `aws/secretsmanager` |
-| `ClientRequestToken` | string | no | UUID; handler generates if omitted |
-| `Tags` | array of `{ Key, Value }` | no | Requires `secretsmanager:TagResource` |
-| `Type` | string | no | External-partner type string |
-| `AddReplicaRegions` | array of `{ Region, KmsKeyId }` | no | Optional replicas (`secretsmanager:ReplicateSecretToRegions`) |
-This node requires `SecretString` or `SecretBinary` (not both) so `put-secret` actually stores a value. AWS `CreateSecret` can omit both; do not omit them here.
+RotationLambdaARN
+The function that rotates the secret. Optional. Sent on rotate-secret.
+Allowed values: a Lambda ARN, or empty.
 
-### `operation = update-secret` → `UpdateSecret`
+RotationRules
+How often to rotate. Optional. Sent on rotate-secret.
+Allowed values: the rotation rules object the action accepts.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `SecretId` | string | yes | Name or ARN |
-| `Description` | string | no | New description |
-| `KmsKeyId` | string | no | New CMK; empty string → `aws/secretsmanager` |
-| `SecretString` | password | no | SQ binding; new version if set |
-| `SecretBinary` | password | no | SQ binding; not both with `SecretString` |
-| `ClientRequestToken` | string | no | Required on raw HTTP when creating a version; handler generates UUID |
-| `Type` | string | no | External-partner type |
+RotateImmediately
+Whether to rotate now. Optional. Sent on rotate-secret.
+Allowed values: true or false.
 
-Do not call value updates more than once per 10 minutes sustained ([quotas](https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html)).
+Output port: output
+You receive this object when the call succeeds. The AWS keys are never included. Data can contain the secret value. Do not log it.
 
-### `operation = delete-secret` → `DeleteSecret`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Secrets Manager returns a status from 200 to 299. It is absent when the call fails.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `SecretId` | string | yes | Name or ARN |
-| `RecoveryWindowInDays` | number | no | 7–30; default 30 if neither force nor window set |
-| `ForceDeleteWithoutRecovery` | boolean | no | Permanent delete; **cannot** combine with `RecoveryWindowInDays` |
+http_status
+The status code from Secrets Manager.
+Allowed values: a number.
 
-Prefer recovery window. Force-delete is irreversible.
+data
+The parsed body. Get secret puts the value here. Bind it. Do not print it.
+Allowed values: an object.
 
-### `operation = list-secrets` → `ListSecrets`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `MaxResults` | number | no | 1–100 |
-| `NextToken` | string | no | Pagination |
-| `Filters` | array of `{ Key, Values }` | no | Max 10. `Key`: `description` \| `name` \| `tag-key` \| `tag-value` \| `primary-region` \| `owning-service` \| `all`. `Values`: 1–10 strings (max 512); prefix `!` negates |
-| `IncludePlannedDeletion` | boolean | no | Include secrets scheduled for deletion |
-| `SortBy` | string | no | `created-date` \| `last-accessed-date` \| `last-changed-date` \| `name` |
-| `SortOrder` | string | no | `asc` \| `desc` |
+Operation
+Required. The call used when input operation is blank. Default get-secret.
+Allowed values: get-secret, put-secret, update-secret, delete-secret, list-secrets, rotate-secret, describe-secret, listen.
 
-List is eventually consistent (~5 minutes). No secret values in this response.
+AWS access key ID
+Required. Used to sign the call. Never log it.
+Allowed values: the access key id.
 
-### `operation = rotate-secret` → `RotateSecret`
+Region
+Required. The secret's region. The host is secretsmanager. then the region .amazonaws.com.
+Allowed values: an AWS region name, such as us-east-1.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `SecretId` | string | yes | Name or ARN |
-| `RotationLambdaARN` | string | no | Lambda rotator; omit for managed rotation |
-| `RotationRules` | object | no | `AutomaticallyAfterDays`, `Duration`, `ScheduleExpression` |
-| `RotateImmediately` | boolean | no | Default `true` if omitted by AWS |
-| `ClientRequestToken` | string | no | Handler generates UUID |
-| `ExternalSecretRotationRoleArn` | string | no | Partner-managed rotation role |
-| `ExternalSecretRotationMetadata` | array of `{ Key, Value }` | no | Partner metadata |
+AWS secret access key
+Required. Used to sign the call. Never log it. This is the IAM key, not the secret you are reading.
+Allowed values: the secret access key.
 
-Caller also needs `lambda:InvokeFunction` on the rotator when using Lambda rotation.
+AWS session token
+Optional. The STS session token. Leave it empty for a long-lived key. Never log it.
+Allowed values: the session token, or empty.
 
-### `operation = describe-secret` → `DescribeSecret`
+Timeout (seconds)
+Optional. How long to wait for connect and read. Default 25.
+Allowed values: a number of seconds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `SecretId` | string | yes | Name or ARN |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the keys are removed from the message. If a get succeeded, data holds the secret. Do not log it.
 
-## Output fields (by operation)
+INVALID_INPUT means SecretId is missing, or delete sets both a recovery window and force delete.
 
-### `get-secret` — **strip value fields**
+AUTH_FAILED means the signature was rejected or IAM cannot call that action on that secret.
 
-AWS returns `SecretString` and/or `SecretBinary`. The node **must not** copy them onto OUTPUT.
+RATE_LIMITED means Secrets Manager asked you to slow down.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `ARN` | string | success | Secret ARN |
-| `Name` | string | success | Friendly name |
-| `VersionId` | string | success | Version id |
-| `VersionStages` | array of string | success | Staging labels |
-| `CreatedDate` | number | success | Version created |
-| `secretRef` | string | success | SQ secret binding holding the value |
-| `hasSecretString` | boolean | success | Whether AWS returned string (not the string) |
-| `hasSecretBinary` | boolean | success | Whether AWS returned binary (not the bytes) |
+A name that starts with HTTP_ and a status number means Secrets Manager returned an error status. A secret in another region looks missing. A deleted secret can still be in the recovery window.
 
-Immediately add the raw `SecretString` / decoded `SecretBinary` to the redaction set, write the binding, drop locals.
-
-### `put-secret`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `ARN` | string | success | New ARN (name + six random chars) |
-| `Name` | string | success | Name |
-| `VersionId` | string | success | Initial version |
-| `ReplicationStatus` | array | if replicas | Replica statuses |
-
-### `update-secret` / `rotate-secret`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `ARN` | string | success | ARN |
-| `Name` | string | success | Name |
-| `VersionId` | string | if new version | New version id |
-
-### `delete-secret`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `ARN` | string | success | ARN |
-| `Name` | string | success | Name |
-| `DeletionDate` | number | success | When permanent delete may occur |
-
-### `list-secrets`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `SecretList` | array | success | `SecretListEntry` metadata: `ARN`, `Name`, `Description`, `KmsKeyId`, `LastChangedDate`, `LastAccessedDate`, `LastRotatedDate`, `NextRotationDate`, `RotationEnabled`, `RotationLambdaARN`, `RotationRules`, `SecretVersionsToStages`, `Tags`, `OwningService`, `PrimaryRegion`, `DeletedDate`, `CreatedDate`, `Type`, `ExternalSecretRotationMetadata`, `ExternalSecretRotationRoleArn`. **No values** |
-| `NextToken` | string | more pages | Pass back |
-
-### `describe-secret`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `ARN` | string | success | ARN |
-| `Name` | string | success | Name |
-| `Description` | string | if set | Description |
-| `KmsKeyId` | string | if CMK | Omitted for `aws/secretsmanager` |
-| `CreatedDate` | number | success | Created |
-| `DeletedDate` | number | if pending delete | Schedule |
-| `LastAccessedDate` | number | if accessed | Last access in Region |
-| `LastChangedDate` | number | if set | Last change |
-| `LastRotatedDate` | number | if rotated | Last rotation |
-| `NextRotationDate` | number | if rotation on | Next rotation bound |
-| `RotationEnabled` | boolean | if ever configured | Rotation on/off |
-| `RotationLambdaARN` | string | if set | Rotator |
-| `RotationRules` | object | if set | Schedule |
-| `VersionIdsToStages` | object | success | version id → labels |
-| `Tags` | array | if set | Tags |
-| `OwningService` | string | if service-managed | Owner service |
-| `PrimaryRegion` | string | if set | Primary Region |
-| `ReplicationStatus` | array | if replicas | Replica status |
-| `Type` | string | if set | External type |
-| `ExternalSecretRotationRoleArn` | string | if set | Partner role |
-| `ExternalSecretRotationMetadata` | array | if set | Partner metadata |
-
-## Legal
-
-- [AWS Customer Agreement](https://aws.amazon.com/agreement/)
-- [AWS Service Terms](https://aws.amazon.com/service-terms/)
-- [AWS Acceptable Use Policy](https://aws.amazon.com/aup/)
-- [AWS Privacy Notice](https://aws.amazon.com/privacy/)
-- Secret **values** are credentials / possibly PHI. StudioQuack custody: OS secret manager + encrypted store; REF-only engine vars; never plaintext in graph JSON, logs, or OUTPUT. Rotation of the SQ binding must not require redeploying the graph (stable refs).
-- CloudTrail: AWS logs these APIs; do not put values in request fields that CloudTrail keeps (AWS marks `SecretString` / `SecretBinary` sensitive — still never log them on the daemon).
-- **Rate limits** ([Secrets Manager quotas](https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html), per Region, not adjustable): `GetSecretValue` 10,000 rps; `DescribeSecret` 40,000 rps; `ListSecrets` 100 rps; `CreateSecret` 50 rps; `DeleteSecret` 50 rps; combined Put/Update/replica/version-stage 50 rps; combined Rotate/CancelRotate 50 rps. Secret value max 65,536 bytes; 500,000 secrets per Region; 100 versions per secret. Cross-account calls count against the **caller’s** account quota.
-- Official-API-first.
-
-## Implementation notes
-
-- JDK HTTP + SigV4. No AWS SDK.
-- Connect 10 s; read 30 s; cap body at **128 KiB** on OUTPUT paths after stripping values. In-memory AWS response for GetSecretValue must be dropped after binding write (value max 64 KiB).
-- Retry 429 / `ThrottlingException` / `InternalServiceError` / 5xx max 3 with jitter. Do not retry `ResourceExistsException`, `ResourceNotFoundException`, `InvalidRequestException` (e.g. secret pending deletion), `DecryptionFailure`.
-- Error mapping: 4xx/5xx → `{ error: { httpStatus, code, message, requestId } }`. Typical: `ResourceNotFoundException` 400, `InvalidParameterException` 400, `InvalidRequestException` 400, `DecryptionFailure` 400, `EncryptionFailure` 400, `LimitExceededException` 400, `ResourceExistsException` 400, `InternalServiceError` 500. Never include secret material in `error.message` if AWS echoed it — redact using the literal set.
-- Log `ARN`, `Name`, `VersionId`, HTTP status, payload **sizes** — never values.
-- UNVERIFIED APIs: none of the seven catalog-mapped actions. Catalog `put-secret` → `CreateSecret` (not `PutSecretValue`). Catalog ops otherwise 1:1 with the table above.
+REQUEST_FAILED means the call did not finish, such as a timeout.

@@ -1,165 +1,233 @@
-# Google Chat
+GOOGLE CHAT
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/google-chat/`
-- **Researched:** 2026-08-20
-- **Official API:** Google Chat API **v1** (`chat.googleapis.com`) + Google Workspace Events API for push `listen`
-- **Docs:** https://developers.google.com/workspace/chat/api/reference/rest · Events: https://developers.google.com/workspace/events/guides/events-chat
-- **Auth:** `oauth2` (user) or `service_account` (Chat app / app auth) — secret binding: `oauth_refresh_token` / `service_account_json`
+What this node is for
+Google Chat via the official Google Chat API v1. Base https://chat.googleapis.com/v1.
 
-## Scope
+How it works
+Docs: https://developers.google.com/workspace/chat/api/reference/rest. Chat app must be
+installed in the space. Workspace admin allow-list. Customer-level preview subscriptions
+are out of v1. this node (api_spec.json). OUTPUT is {status,http_status,data} or
+{error}. Inbound webhooks: selecting the :listen operation (listen) via webhook_key
+($webhookKeyRef) + provider signing/verification config (webhook_secret,
+webhook_header_name) blocks the canvas INPUT port and compiles as a webhook-triggered
+Message Start (or binds to any Activity's MESSAGE Boundary Event); selecting the
+:send_and_wait operation (send-and-wait) performs the outbound send and waits on
+correlationKey for the matching inbound webhook reply. The usual host is
+https://chat.googleapis.com/v1. The access_token setting is sent in the Authorization
+header as a bearer token. If timeout_seconds is empty, the call waits 25 seconds. Each
+operation does one call. The public Google Chat API also covers custom emoji, space
+events, read state, and user availability. This node runs the operations listed here.
 
-Manages Google Chat **spaces**, **memberships**, and **messages** via Chat API v1 (`https://chat.googleapis.com/v1/…`). JDK HTTP; JWT for service accounts (Sheets/Gmail pattern); **no** Google client library.
+create-message
+Sends POST https://chat.googleapis.com/v1/{parent}/messages. This call needs parent.
 
-`listen` is **Google Workspace Events API** subscriptions (Pub/Sub) for `google.workspace.chat.message.v1.created` (and related types). Chat **incoming webhooks** (space webhook URLs) are send-only and are **not** `listen`. Catalog leftover “no Chat trigger” means: use **`listen` on this node** (Workspace Events / Chat app HTTP), not a second node.
+get-message
+Sends GET https://chat.googleapis.com/v1/{name}. This call needs name.
 
-`send-and-wait` is **StudioQuack correlation** after `spaces.messages.create` — wait for a following message event in the same space/thread.
+update-message
+Sends PATCH https://chat.googleapis.com/v1/{name}. This call needs name.
 
-**Developer Preview** Chat features (`spaces.messages.replaceCards`, customer-level Workspace Events subscriptions) are **DO NOT BUILD** for v1.
+delete-message
+Sends DELETE https://chat.googleapis.com/v1/{name}. This call needs name.
 
-The Chat app must be installed in the target space (Workspace admin allow-list often required).
+list-messages
+Sends GET https://chat.googleapis.com/v1/{parent}/messages. This call needs parent.
 
-## Operations (`operation` config values)
+get-membership
+Sends GET https://chat.googleapis.com/v1/{name}. This call needs name.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `create-message` | POST | `/v1/{parent=spaces/*}/messages` | Post to a space. Optional `thread` / `messageReplyOption`. |
-| `get-message` | GET | `/v1/{name=spaces/*/messages/*}` | One message. |
-| `update-message` | PATCH | `/v1/{message.name=spaces/*/messages/*}` | `updateMask` required. |
-| `delete-message` | DELETE | `/v1/{name=spaces/*/messages/*}` | Delete (app or user auth rules apply). |
-| `send-and-wait` | POST + correlate | create-message then Events | StudioQuack wait for reply in space/thread. |
-| `list-messages` | GET | `/v1/{parent=spaces/*}/messages` | First-class; not in catalog seed. Caller must be a member. |
-| `get-membership` | GET | `/v1/{name=spaces/*/members/*}` | One membership. |
-| `list-memberships` | GET | `/v1/{parent=spaces/*}/members` | Members of a space. |
-| `get-space` | GET | `/v1/{name=spaces/*}` | Space details. |
-| `list-spaces` | GET | `/v1/spaces` | Spaces the caller belongs to. |
-| `listen` | POST | Workspace Events `subscriptions.create` → Pub/Sub | Push events. Alternative catch-up: `GET /v1/{parent=spaces/*}/spaceEvents` (28-day history, user auth). |
+list-memberships
+Sends GET https://chat.googleapis.com/v1/{parent}/members. This call needs parent.
 
-Optional later on **this** node (official v1, not preview): `spaces.messages.attachments.get`, reactions create/delete, `spaces.members.create`. Not required for v1 ship.
+get-space
+Sends GET https://chat.googleapis.com/v1/{name}. This call needs name.
 
-## Configuration parameters
+list-spaces
+Sends GET https://chat.googleapis.com/v1/spaces. This call has no required input fields
+of its own.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `create-message` | no | Chooses the row above. |
-| `auth_type` | select | yes | `oauth2` | no | `oauth2` \| `service_account`. |
-| `oauth_client_id` | string | oauth2 | — | no | OAuth client. |
-| `oauth_client_secret` | password | oauth2 | — | **yes** | Client secret. |
-| `oauth_refresh_token` | password | oauth2 | — | **yes** | Refresh token. Scopes e.g. `https://www.googleapis.com/auth/chat.messages` `chat.spaces` `chat.memberships`. |
-| `service_account_json` | password | service_account | — | **yes** | Chat app service account JSON. |
-| `default_space` | string | no | — | no | Resource name `spaces/{space}` or space id. |
-| `pubsub_topic` | string | listen | — | no | `projects/{p}/topics/{t}` for Workspace Events. |
-| `event_types` | string | listen | `google.workspace.chat.message.v1.created` | no | Comma-separated CloudEvent types. |
-| `send_and_wait_timeout_seconds` | number | no | `3600` | no | Correlation wait. |
-| `timeout_seconds` | number | no | `30` | no | RPC timeout. |
-| `upload_timeout_seconds` | number | no | `120` | no | Attachment upload. |
-| `max_upload_bytes` | number | no | `209715200` | no | Chat attachment cap (confirm live docs; fail on 400). |
+send-and-wait
+send-and-wait waits for an inbound event. It does not send an outbound HTTP call. Use it
+when the workflow should start or resume from that event.
 
-## Ports
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | No secrets. |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Do not log message text. |
+Input port: input
+This port is required. One Google Chat operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. Example:
+{"operation":"create-message"}.
 
-FUNCTION ports: none.
+operation
+Which official call to run. EXACT values: create-message, get-message, update-message,
+delete-message, list-messages, get-membership, list-memberships, get-space, list-spaces,
+send-and-wait, listen. listen (:listen role) is configured on the node via webhook_key
+($webhookKeyRef) for inbound webhooks (blocks the canvas INPUT port); send-and-wait
+(:send_and_wait role) sends the outbound message and waits on correlationKey for the
+matching inbound webhook reply. Example: first verb.
+This field is required. The default is create-message.
+Allowed values: any text.
 
-## Input fields (by operation)
+parent
+Space resource name, e.g. spaces/AAAA. Used as {parent}. Purpose: operation input. Omit
+when unused.
+This field is optional.
+Allowed values: any text.
 
-Space name: accept `spaces/AAA…` or bare id; handler prefixes `spaces/`.
+name
+Resource name spaces/{space}/messages/{message} or members/spaces. Purpose: operation
+input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = create-message` / `send-and-wait`
+text
+Plain text body. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `space` | string | if config blank | Space name. |
-| `text` | string | if no cards/attachment | Plain text. |
-| `thread` | string | no | `spaces/{s}/threads/{t}` to reply. |
-| `message_reply_option` | string | no | `REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD` etc. as Chat enum. |
-| `attachment_resource` | string | no | Existing `spaces/…/messages/…/attachments/…`. |
-| `correlation_timeout_seconds` | number | send-and-wait | Override wait. |
+updateMask
+Field mask for update-message, e.g. text. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-Cards/v2 JSON: optional `cards_v2` object for app messages — do not log.
+messageReplyOption
+Query-string parameter messageReplyOption for operation: create-message.
+This field is optional.
+Allowed values: any text.
 
-### `operation = get-message` / `delete-message`
+cardsV2
+Request-body parameter cardsV2 for operations: create-message, update-message.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | `spaces/{space}/messages/{message}`. |
+thread
+Request-body parameter thread for operation: create-message.
+This field is optional.
+Allowed values: any text.
 
-### `operation = update-message`
+pageSize
+Query-string parameter pageSize for operations: list-messages, list-memberships,
+list-spaces.
+This field is optional.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Message resource name. |
-| `text` | string | no | New text. |
-| `update_mask` | string | yes | e.g. `text` or `text,cards`. |
+pageToken
+Query-string parameter pageToken for operations: list-messages, list-memberships,
+list-spaces.
+This field is optional.
+Allowed values: any text.
 
-### `operation = list-messages`
+filter
+Query-string parameter filter for operation: list-spaces.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `space` | string | yes | Parent space. |
-| `page_size` | number | no | Page size. |
-| `page_token` | string | no | Pagination. |
-| `filter` | string | no | Chat list filter if documented for the method. |
-| `order_by` | string | no | Order. |
+messageId
+create-message query messageId (spaces/any/messages/{id} client-assigned). Example:
+client-abc.
+This field is optional.
+Allowed values: any text.
 
-### Membership / spaces
+requestId
+create-message query requestId, idempotency key.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | get-membership / get-space | Resource name `spaces/…/members/…` or `spaces/…`. |
-| `space` | string | list-memberships | Parent. |
-| `page_size` / `page_token` | number/string | list-* | Pagination. |
-| `filter` | string | list-spaces, no | e.g. `spaceType = "SPACE"`. |
+showDeleted
+list-messages showDeleted.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-### `operation = listen`
+orderBy
+list-messages orderBy. Example: createTime DESC.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `start` (create Workspace Events subscription) \| `stop` \| `event` \| `list_space_events` (catch-up GET spaceEvents). |
-| `target_space` | string | start | `//chat.googleapis.com/spaces/{SPACE}`. |
-| `filter` | string | list_space_events | Required by Chat: at least one `eventType:` (see spaceEvents.list). History **28 days**. |
+showGroups
+list-memberships showGroups.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-Customer (`//admin.googleapis.com/customers/…`) subscriptions are **Developer Preview** — DO NOT BUILD.
+showInvited
+list-memberships showInvited.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-## Output fields (by operation)
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Inbound
+webhook events (:listen) and matched webhook replies (:send_and_wait) emit normalized
+event data on output. Secrets never appear. Errors raise a BPMN error for the error
+boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED);
+secrets are redacted.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `error` | string | failure | Chat/Events API error. No tokens. |
-| `http_status` | number | HTTP error | Status. |
-| `name` | string | message/space/member | Resource name. |
-| `text` | string | get-message | Body — do not log. |
-| `thread` | string | create/get | Thread name. |
-| `messages` | array | list-messages | `{ name, createTime, sender_type }`. |
-| `memberships` | array | list-memberships | `{ name, role, state }`. |
-| `spaces` | array | list-spaces | `{ name, displayName, spaceType }`. |
-| `space` | object | get-space | Space resource (ids/names). |
-| `attachment` | object | upload | Attachment resource name. |
-| `file` | file | download path | If implementing attachment download later. |
-| `next_page_token` | string | lists | Pagination. |
-| `subscription_name` | string | listen start | Workspace Events subscription. |
-| `event` | object | listen | `{ event_type, space, message_name }` — ids, not full text in logs. |
-| `reply_name` | string | send-and-wait | Correlated message name. |
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
 
-## Legal
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-- Google APIs Terms: https://developers.google.com/terms
-- Google Workspace user data / Chat app policies; Workspace admin must allow the Chat app.
-- Chat quotas: per-minute per-project (see Cloud Console Chat API quotas). 429 → backoff.
-- Space messages are personal data. Pub/Sub payloads may include message text if resource data is requested — treat as PII; do not log.
-- Incoming Chat webhooks (the URL a space admin copies) are **not** a substitute for Events API `listen`.
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Implementation notes
+Settings
 
-- JDK HTTP. Service account: JWT to `https://oauth2.googleapis.com/token` with Chat scopes (app auth). User OAuth: refresh grant.
-- Message create JSON: `{ text, thread, cardsV2, attachment }`.
-- Timeouts 30s / 120s upload. Retry 429/503 exponential; no retry 400/401/403/404.
-- Workspace Events: create subscription with Pub/Sub topic; grant publisher to Google’s Events service account as documented. Ingress verifies OIDC/push token. Decode CloudEvent; then optional `messages.get` if payload is name-only.
-- `spaceEvents.list` is user-auth only and not real-time — use for backfill, not as the primary `listen`.
-- HTTP errors → `{ error }` on OUTPUT; never throw past dispatch.
-- Never log OAuth/service-account material or message text.
+Operation
+Default operation when INPUT omits operation. EXACT: create-message, get-message,
+update-message, delete-message, list-messages, get-membership, list-memberships,
+get-space, list-spaces, send-and-wait, listen. Selecting listen (:listen role) reveals
+webhook_key ($webhookKeyRef) and provider verification fields (webhook_secret,
+webhook_header_name), blocks the canvas INPUT port, and compiles as a webhook-triggered
+Message Start or Activity MESSAGE Boundary Event; selecting send-and-wait
+(:send_and_wait role) reveals the same webhook fields, sends the outbound message, and
+waits on correlationKey for the matching inbound webhook reply.
+This setting is required. The default is create-message.
+Allowed values: create-message (Create Message), get-message (Get Message),
+update-message (Update Message), delete-message (Delete Message), list-messages (List
+Messages), get-membership (Get Membership), list-memberships (List Memberships),
+get-space (Get Space), list-spaces (List Spaces), send-and-wait (Send & Wait), or listen
+(Listen (Incoming)), which waits for an inbound event.
+
+OAuth access token
+Stored name: access_token. Google OAuth access token or Chat app service-account token.
+Header Authorization: Bearer. StudioQuack secret. Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
+
+Webhook Key
+Stored name: webhook_key. Engine Node-scoped API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node via full URL key
+(.../runtime/message-events/<apiKey>) or X-SQ-WEBHOOK-KEY header (verified alongside the
+provider's secret header).
+This setting is optional.
+Allowed values: a webhook key from this product.
+
+Chat App Verification Token
+Stored name: webhook_secret. Provider webhook secret verified in constant time against
+inbound header Authorization. Never logged.
+This setting is optional.
+Allowed values: a secret value.
+
+Webhook Auth Header Name
+Stored name: webhook_header_name. HTTP header name carrying the provider webhook secret
+(default: Authorization).
+This setting is optional. The default is Authorization.
+Allowed values: any text.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

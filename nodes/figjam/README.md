@@ -1,50 +1,133 @@
-# FigJam
+FIGJAM
 
-In-process StudioQuack builtin. Handler: `OfficialApiNode` loading `nodes/figjam/api_spec.json`.
+What this node is for
+This node uses the official Figma REST. Canvas writes are plugin/widget only . Figma REST API
+(FigJam files).
 
-## Overview
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is
+https://api.figma.com/v1. The node sends Personal Access Token in the X-Figma-Token header. A
+successful call returns status ok, the HTTP status, and the provider body in data. Listen or
+trigger operations wait for an incoming event instead of calling out. The Figma REST reference,
+which FigJam uses, uses https://api.figma.com. This node sends the personal access token in the
+X-Figma-Token header.
 
-Official Figma REST. Canvas writes are plugin/widget only — this node is file metadata + comments. webhook_listen is ingress (BPMN), not a socket.
+Operations
 
-- **Official API:** Figma REST API (FigJam files)
-- **Docs:** https://www.figma.com/developers/api
-- **Researched:** 2026-08-20
-- **Auth:** `header` bound to configuration `personal_access_token` (password / secret). Never place credentials on INPUT.
-- **Folder:** `nodes/figjam/`
+file_get
+The node sends GET /files/file_key. Required: file_key.
 
-## Operations
+comments_list
+The node sends GET /files/file_key/comments. Required: file_key.
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `file_get` | GET | `https://api.figma.com/v1/files/{file_key}` | Official |
-| `comments_list` | GET | `https://api.figma.com/v1/files/{file_key}/comments` | Official |
-| `comment_post` | POST | `https://api.figma.com/v1/files/{file_key}/comments` | Official |
-| `comment_delete` | DELETE | `https://api.figma.com/v1/files/{file_key}/comments/{comment_id}` | Official |
-| `project_files` | GET | `https://api.figma.com/v1/projects/{project_id}/files` | Official |
-| `webhook_listen` | — | ingress | BPMN message event; this node does not open a socket |
+comment_post
+The node sends POST /files/file_key/comments. Required: file_key, message.
 
-## Ports
+comment_delete
+The node sends DELETE /files/file_key/comments/comment_id. Required: file_key, comment_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — `operation` plus per-op fields | File payloads use type `file` (ref-id) |
-| `output` | OUTPUT | `{ status, http_status, data }` or `{ error }` | Failures never include secrets |
+project_files
+The node sends GET /projects/project_id/files. Required: project_id.
 
-FUNCTION ports: none.
+webhook_listen
+Listen (Webhook). This waits for an incoming event and does not call out.
 
-## Configuration parameters
+Input port: input
+This port is required. Send one object.
 
-See `node_definition.json`. Always includes `operation` (select), the auth secret, `timeout_seconds` (default 25), and provider ids listed in the catalog row.
+operation
+Which official HTTP verb to run. Overrides instance operation when non-blank. Accepted values:
+'file_get', 'comments_list', 'comment_post', 'comment_delete', 'project_files',
+'webhook_listen'. Example: 'file_get'.
+Optional. Text.
+Allowed values: file_get (File Get), comments_list (Comments List), comment_post (Comment Post),
+comment_delete (Comment Delete), project_files (Project Files), webhook_listen (Listen
+(Webhook)).
 
-## Legal
+file_key
+Request field for operations that declare file_key as a path, query, or JSON body key.
+Omitted/blank is dropped. Example: 'example-value'. Required for file_get, comments_list,
+comment_post, comment_delete.
+Optional. Text.
 
-- Terms: https://www.figma.com/legal/developer-terms/
-- Official-API-first: no scrape, no unofficial wrappers.
-- PII may leave the sandbox toward the provider. The operator is the data controller.
-- `listen` / `webhook_listen` are not a StudioQuack Webhook node — use a BPMN message event delivered through the StudioQuack engine's message-event ingress.
+ids
+Request field for operations that declare ids as a path, query, or JSON body key. Omitted/blank
+is dropped. Example: 'example-value'. Used by file_get.
+Optional. Text.
 
-## Implementation notes
+depth
+Request field for operations that declare depth as a path, query, or JSON body key.
+Omitted/blank is dropped. Example: 'example-value'. Used by file_get.
+Optional. A number.
 
-- JDK HTTP via OfficialApiNode (no vendor SDK).
-- HTTP 4xx/5xx → `{ error }` on OUTPUT; never throw past dispatch.
-- Extra provider headers (Notion-Version, Harvest-Account-Id, Basecamp User-Agent) are documented engine limits — do not add Java in this task.
+message
+comment_post message text. Required for comment_post. Required for comment_post.
+Optional. Text.
+
+client_meta
+comment_post pin position {x, y, node_id, node_offset}. Official client_meta. Used by
+comment_post.
+Optional. An object.
+
+comment_id
+Request field for operations that declare comment_id as a path, query, or JSON body key.
+Omitted/blank is dropped. Example: 'example-value'. Required for comment_delete.
+Optional. Text.
+
+project_id
+Request field for operations that declare project_id as a path, query, or JSON body key.
+Omitted/blank is dropped. Example: 'example-value'. Required for project_files.
+Optional. Text.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+Present on HTTP 2xx. Accepted value: 'ok'. Example: 'ok'.
+Optional. Text.
+
+http_status
+Provider HTTP status code. Example: 200.
+Optional. A number.
+
+data
+Parsed JSON body from the official API, or the raw string when not JSON. Example: {}.
+Optional. An object.
+
+Settings
+
+Operation
+Default official API call for this instance when input.operation is blank. Accepted values:
+file_get, comments_list, comment_post, comment_delete, project_files, webhook_listen. Default:
+file_get. Example: file_get.
+Required. A choice.
+Allowed values: file_get (File Get), comments_list (Comments List), comment_post (Comment Post),
+comment_delete (Comment Delete), project_files (Project Files), webhook_listen (Listen
+(Webhook)).
+
+Personal Access Token
+Provider credential for auth.type=header (configKey personal_access_token). REQUIRED secret .
+StudioQuack secret binding only; never put this on INPUT. Never logged. Example:
+'redacted-token'. Store this as a secret. Do not send it on the input.
+Required. A secret.
+
+Timeout (seconds)
+Connect+read timeout for the official HTTPS call. Positive integer. Blank/0/negative becomes 25.
+Example: 25.
+Optional. A number.
+Default: 25.
+
+Webhook Key
+Identifies the incoming address for this node so an outside service can deliver events here. Use
+it with a listen or trigger operation. Do not send this value on the input.
+Optional. A webhook binding.
+Shown when the operation is webhook_listen.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

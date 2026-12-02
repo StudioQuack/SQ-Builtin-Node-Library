@@ -1,67 +1,168 @@
-# Email
+EMAIL
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/email/`
-- **Researched:** 2026-08-20
-- **Official API:** SMTP RFC 5321, IMAP4rev1 RFC 3501 / IMAP4rev2 RFC 9051, RFC 8314 TLS
-- **Docs:** https://www.rfc-editor.org/rfc/rfc5321
-- **Auth:** password / app password — secret binding: `password`
-- **Handler:** `EmailNode` (`com.studioquack.nodelibrary.nodes.protocol.EmailNode`)
+What this node is for
+Send mail via SMTP and search/get/move/mark via IMAP. listen_imap is ingress (mailbox events
+correlate as an incoming messages). SMTP send + IMAP mailbox.
 
-## Scope
+How it works
+Send mail over SMTP, or search, read, move, and flag messages over IMAP. The listen operation
+waits for mailbox events. Put the host, username, and password in settings. TLS is on unless you
+turn it off. SMTP defaults to port 587 and IMAP defaults to port 993. Attachments are file
+references. A value on the input overrides the matching setting.
 
-Official SMTP + IMAP only. `send` submits a message. `search` / `get` / `move` / `mark` talk IMAP. `listen_imap` does not open a mailbox — use a BPMN message start / catch / boundary event. `send_and_wait` is not an operation. No webmail scrape.
+Operations
 
-Attachments use the platform `file` type (ContentBlock with name / mime_type / source / data, or a sandbox path under `/sandbox/files`). They are resolved the same way as other file-typed ports (`FilesSupport.readFileValue`). `get` returns attachment ContentBlocks on `data.attachments` and the first one on output `file`.
+send
+Sends one message. To and from are required. You can include cc, bcc, subject, text, html, and
+attachments.
 
-TLS is required by default: SMTPS on port 465, STARTTLS required on other SMTP ports, IMAPS for mailbox ops. Set `tls=false` only for lab plain sockets. Passwords are never logged or echoed.
+listen_imap
+Waits for mailbox events. It does not send a message.
 
-## Operations (`operation` config values)
+search
+Searches one IMAP folder. The default folder is INBOX and the default query is ALL.
 
-- `send` — SMTP submit (RFC 5321)
-- `listen_imap` — ingress; do not open IMAP here
-- `search` — IMAP UID SEARCH (capped)
-- `get` — IMAP UID FETCH
-- `move` — IMAP UID MOVE
-- `mark` — IMAP UID STORE (`seen` / `flagged` / `deleted`)
+get
+Reads one message by IMAP uid. The result can include a file reference.
 
-## Configuration parameters
+move
+Moves one message by uid to the target folder.
 
-- `operation` (select, required, default send) — verb
-- `smtp_host` (string) — required for send
-- `smtp_port` (number, default 587)
-- `imap_host` (string) — required for mailbox ops
-- `imap_port` (number, default 993)
-- `user` (string) — mailbox username
-- `password` (password, secret) — app password
-- `tls` (select, default true) — RFC 8314; `false` is lab plain only
-- `from` (string) — default From
-- `timeout_seconds` (number, default 25) — connect+read budget
+mark
+Sets a flag on one message. The flag is seen, flagged, or deleted.
 
-## Ports
+Input port: input
+This port is required. Send one object.
 
-- INPUT `input`: to, cc, bcc, from, subject, text, html, attachments, folder, uid, query, target_folder, flag. Input wins over config. Failures never include secrets.
-- OUTPUT `output`: `{ status, data, file? }`. Errors raise a BPMN error (INVALID_INPUT, AUTH_FAILED, REQUEST_FAILED); secrets are redacted.
+operation
+Overrides config operation. Accepted values: send, listen_imap, search, get, move, mark.
+listen_imap is ingress.
+Optional. Text.
+Allowed values: send, listen_imap, search, get, move, mark.
 
-FUNCTION ports: none.
+to
+Recipients. Required for send.
+Optional. A list.
 
-## Caps
+cc
+CC recipients for send.
+Optional. A list.
 
-- Recipients: 50
-- Body: 200000 characters
-- Search results: 100 UIDs
-- Attachments: 8, 8 MiB each
-- Query: 1024 characters, no control characters
+bcc
+BCC recipients for send.
+Optional. A list.
 
-## Legal
+from
+From address. Overrides config from. Required for send. If you set this, it overrides the
+setting with the same name.
+Optional. Text.
 
-- Official SMTP/IMAP. No webmail HTML scrape.
-- Prefer app passwords. TLS required in production (RFC 8314).
-- Message bodies may be personal data.
+subject
+Subject for send.
+Optional. Text.
 
-## Implementation notes
+text
+text/plain body.
+Optional. Text.
 
-- In-process Jakarta Mail (Angus Mail). One Session per invoke; `Session.setDebug(false)`.
-- `listen_imap` raises INVALID_INPUT pointing at a BPMN message event (same text as OfficialApiNode).
-- Timeouts from `timeout_seconds` (default 25, max 60).
+html
+text/html body.
+Optional. Text.
+
+attachments
+Attachment file refs (platform file type: ContentBlock or sandbox path). Repeat as a list.
+Optional. A file.
+
+folder
+IMAP mailbox. Default INBOX.
+Optional. Text.
+
+uid
+IMAP UID. Required for get, move, mark.
+Optional. Text.
+
+query
+IMAP SEARCH criteria. Default ALL.
+Optional. Text.
+
+target_folder
+MOVE destination. Required for move.
+Optional. Text.
+
+flag
+seen, flagged, deleted. Required for mark.
+Optional. Text.
+
+Output port: output
+This port is required. You receive one object.
+
+file
+Result file ref when the operation produces a file. Type file (platform ref-id). Never inline
+bytes.
+Optional. A file.
+
+status
+Present on success. Accepted value: 'ok'.
+Optional. Text.
+
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional. An object.
+
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional. A number.
+
+Settings
+
+Operation
+Which capability to run. Accepted values: send, listen_imap, search, get, move, mark.
+listen_imap is ingress. Required. Example: 'send'.
+Required. A choice.
+Allowed values: send, listen_imap, search, get, move, mark.
+Default: send.
+
+Smtp Host
+SMTP host. Required for send.
+Optional. Text.
+
+Smtp Port
+SMTP port. Default 587.
+Optional. A number.
+
+Imap Host
+IMAP host. Required for mailbox ops.
+Optional. Text.
+
+Imap Port
+IMAP port. Default 993.
+Optional. A number.
+
+User
+Mailbox username.
+Optional. Text.
+
+Password
+Password or app password. Secret. Store this as a secret. Do not send it on the input.
+Optional. A secret.
+
+Tls
+Require TLS (SMTPS/STARTTLS, IMAPS). Default true.
+Optional. A choice.
+Allowed values: false, true.
+
+From
+Default From address. The input value overrides this when both are set.
+Optional. Text.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or
+below the sandbox request budget. Example: 25.
+Optional. A number.
+Default: 25.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required value is missing or not
+allowed. AUTH_FAILED means the server rejected the username, password, or key. REQUEST_FAILED
+means the connection did not finish, including a timeout. Check the host, port, username, and
+password. TLS is required unless you set it to false. Secrets are left out of the error text.

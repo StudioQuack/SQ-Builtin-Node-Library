@@ -1,175 +1,118 @@
-# Instagram Connector
+INSTAGRAM CONNECTOR
 
-In-process StudioQuack builtin (`templateId` `a733c45d-a5b1-42e6-ac5c-2dc7a7770b65`, env `SQ_TEMPLATE_ID_INSTAGRAM`) for the official **Instagram Graph API** (Meta Graph, Instagram Professional account linked to a Facebook Page). Handler: `InstagramNode`. Live traffic is `https://graph.facebook.com/{version}/...` with the Page Access Token as query `access_token=` — never an `Authorization` header.
+What this node is for
 
-This is not the legacy hashtag-search node.
+This node reads an Instagram professional account, lists conversations and comments, sends a text direct message, and replies to a comment. Live mode calls graph.facebook.com and sends the page access token as the access_token query parameter. Sandbox mode returns sample data and does not call Meta. Speaks https://graph.facebook.com/{version}/ with a Page Access Token (PAT) passed as the access_token query parameter, never as an Authorization header. EXACT mode values: 'sandbox' (default, canned stubs, no HTTP) or 'live' (real Graph calls).
 
-Provider docs: [Instagram Platform](https://developers.facebook.com/docs/instagram-platform), [Graph API](https://developers.facebook.com/docs/graph-api), [Instagram Messaging](https://developers.facebook.com/docs/messenger-platform/instagram).
+How it works
 
-## 1. Overview
+The default mode is sandbox, which returns canned data and does not call Meta. Set mode to live to call Graph. The page access token stays in settings. Choose an action and send the ids that action requires. list_messages needs a conversation id. send_message needs a recipient id and body. reply_comment needs a comment id and body.
 
-Default `mode` is **`sandbox`**: canned stubs, **zero HTTP** to Meta. Set `mode=live` (config or per-call override) to call Graph. Live writes (`send_message`, `reply_comment`) **are implemented** as real POSTs; they are not code stubs. Meta **App Review** is still required before those permissions work on assets you do not admin — that is a platform gate, not a missing handler.
+Input port: input
 
-| Action | Sandbox (default) | Live Graph |
-|---|---|---|
-| `get_account_info` | Stub profile (`studioquack_ig`) | `GET /{ig_id}` fields `id,username,name,followers_count,media_count,profile_picture_url,biography` |
-| `list_conversations` | `min(limit, 3)` stub threads | `GET /{page_id}/conversations?platform=instagram` |
-| `list_messages` | One inbound stub DM (`conversation_id` still required) | `GET /{conversation_id}` fields `messages{id,message,from,to,created_time}` |
-| `send_message` | Stub `{message_id, text}` — **no send** | `POST /{page_id}/messages` `{recipient:{id}, message:{text}}` |
-| `list_comments` | One stub comment (`media_id` optional) | `GET /{media_id}/comments` |
-| `reply_comment` | Stub `{reply_id, text}` — **no reply** | `POST /{comment_id}/replies` `{message}` |
-| `stats` (default) | Local snapshot, no HTTP | Same shape; `base_url` is Graph. Never the PAT. |
+This port is optional. When you send data, send one object. One Instagram Connector request. Purpose: select the Graph action and supply the ids/text that action needs. Required shape is a JSON object (the daemon may wrap it as a one-element list). Fields: action, mode, ig_business_id, page_id, conversation_id, recipient_igsid, media_id, comment_id, body, limit. EXACT action enum: 'get_account_info' or 'list_conversations' or 'list_messages' or 'send_message' or 'list_comments' or 'reply_comment' or 'stats'. EXACT mode override enum: 'sandbox' or 'live'. Example: {"action":"get_account_info"} in sandbox (no token) returns a stub profile.
 
-Unknown `action` → `INVALID_INPUT` listing the seven names (alphabetically). No HTTP.
+action
+Which Graph operation to run. Purpose: dispatch to one Meta endpoint (or a sandbox stub of the same shape). EXACT accepted values (case-insensitive, stored lower-case): 'get_account_info' (GET /{version}/{ig_business_id}?fields=id,username,name,followers_count,media_count,profile_picture_url,biography, needs ig_business_id or default_ig_business_id in live), 'list_conversations' (GET /{version}/{page_id}/conversations?platform=instagram&fields=id,participants,updated_time, needs page_id or default_page_id in live), 'list_messages' (GET /{version}/{conversation_id}?fields=messages{id,message,from,to,created_time}, conversation_id required even in sandbox), 'send_message' (POST /{version}/{page_id}/messages JSON {recipient:{id:IGSID}, message:{text:body}}, recipient_igsid AND body required; page_id or default_page_id required in live), 'list_comments' (GET /{version}/{media_id}/comments?fields=id,text,username,timestamp,like_count, media_id required in live only; sandbox uses stub-media when omitted), 'reply_comment' (POST /{version}/{comment_id}/replies JSON {message:text}, comment_id AND body required), 'stats' (no HTTP; returns mode, base_url, default ids; never the PAT). Unknown values raise INVALID_INPUT "Unknown action '{a}'. Valid: ['get_account_info', 'list_comments', 'list_conversations', 'list_messages', 'reply_comment', 'send_message', 'stats']" without the Error:Type wrapper. Type: string. Default: 'stats'. Example: 'list_conversations'.
+Required. Text.
+Allowed values: Text this field accepts.
 
-## 2. Ports
+mode
+Optional per-call override of settings.mode. Purpose: run one invoke against Graph (live) or the canned stubs (sandbox) without changing the instance config. EXACT accepted values (case-insensitive): 'sandbox' or 'live'. Blank/omitted keeps the instance config (default 'sandbox'). Any other non-blank string is applied as-is; only the exact value 'live' triggers HTTP . Live + action!='stats' + blank PAT then INVALID_INPUT page_access_token required for live mode (derive from /me/accounts with a User Token holding instagram_manage_messages scope). Type: string. Example: 'live'.
+Optional. Text.
+Allowed values: 'sandbox' or 'live'.
 
-Two ports. Failures raise a BPMN error. No helper-channel calls.
+ig_business_id
+Instagram Professional / business account id (numeric string). Purpose: identify which IG account get_account_info should load. Required for action='get_account_info' in live mode unless settings.default_ig_business_id is set; missing in live raises Error: ValueError: ig_business_id required (or default_ig_business_id config). In sandbox, omitted then stub id 'stub-ig-id'. Type: string. Example: '17841400008460000'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-| Port | Direction | Type | Required | Data flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | no (schema) | Previous node → `inputVariables.input`. List-wrapped values unwrap to the first element. Missing → `{}` → default `action=stats`. |
-| `output` | OUTPUT | object | no (schema) | Reply key `output`. Success: `{status, action, result}`. Failures raise a BPMN error. Never contains the PAT. |
+page_id
+Facebook Page id linked to the IG Professional account. Purpose: Instagram Messaging conversations and DM send are Page-scoped on Graph. Required for action='list_conversations' and action='send_message' in live mode unless settings.default_page_id is set; missing in live raises Error: ValueError: page_id required (or default_page_id config). Sandbox uses 'stub-page' when omitted. Type: string. Example: '123456789012345'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-### INPUT `input` schema
+conversation_id
+Conversation id returned by list_conversations (Graph id, often t_…). Purpose: list_messages fetches DMs inside one thread. REQUIRED for action='list_messages' in both sandbox and live . Missing then Error: ValueError: conversation_id required. Type: string. Example: 't_1234567890'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-| Field | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `action` | string | schema yes; runtime default `stats` | `stats` | Case-insensitive: `get_account_info`, `list_conversations`, `list_messages`, `send_message`, `list_comments`, `reply_comment`, `stats`. | Dispatch. Stored lower-case on the success envelope. |
-| `mode` | string | no | instance config | `sandbox` \| `live` (case-insensitive). Any other non-blank string is applied as-is; **only exact `live`** triggers HTTP. | Per-call override of config `mode`. |
-| `ig_business_id` | string | live `get_account_info` unless default | sandbox: `stub-ig-id` | Numeric IG Professional id. | Account lookup. |
-| `page_id` | string | live conversations / send unless default | sandbox: `stub-page` | Facebook Page id. | Messaging is Page-scoped. |
-| `conversation_id` | string | `list_messages` (sandbox **and** live) | — | Graph conversation id (`t_…`). | DM thread. Missing → `Error: ValueError: conversation_id required.` |
-| `recipient_igsid` | string | `send_message` | — | Instagram-scoped user id. | Graph `recipient.id`. From `participants.data[].id`. |
-| `media_id` | string | live `list_comments` | sandbox: `stub-media` | IG media id. | Comment listing. |
-| `comment_id` | string | `reply_comment` | — | Comment id from `list_comments`. | Reply target. |
-| `body` | string | `send_message`, `reply_comment` | — | UTF-8. **Not trimmed** — whitespace-only counts as present. Empty/`null` fails validation. | DM text or comment reply. Meta may reject oversize in live. |
-| `limit` | number | no | `25` | Integer. Not clamped by this node. Sandbox conversations: `min(limit, 3)` (negative → `0`). | Graph `limit=` for conversations/comments. |
+recipient_igsid
+Instagram-scoped user id (IGSID) of the DM recipient. Purpose: send_message addresses Graph recipient.id. REQUIRED for action='send_message' (with body) in sandbox and live. IGSIDs appear in list_conversations participants.data[].id. Missing igsid or body then Error: ValueError: recipient_igsid and body required for send_message. Type: string. Example: '12345678901234567'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-### OUTPUT `output` schema
+media_id
+IG media id (feed post, reel, or story media). Purpose: list_comments reads /{media_id}/comments. Required for action='list_comments' in live mode; missing in live then Error: ValueError: media_id required for list_comments. Sandbox does NOT require it (uses 'stub-media' when omitted). Type: string. Example: '17912345678901234'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-| Field | Type | When present | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok`. |
-| `action` | string | success | Echo of the dispatched (lower-case) action. |
-| `result` | object | success | Sandbox stub or raw Graph JSON. `stats` never includes the PAT. |
-| `error` | string | failure | Unwrapped (unknown action, missing live PAT) or `Error: ValueError: …` / `Error: ApiException: HTTP {status}: …`. |
+comment_id
+Existing comment id from list_comments (or a prior Graph payload). Purpose: reply_comment POSTs /{comment_id}/replies. REQUIRED for action='reply_comment' together with body, in sandbox and live. Missing comment_id or body then Error: ValueError: comment_id and body required for reply_comment. Type: string. Example: '17891234567890123'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-**Sandbox `result` shapes**
+body
+Message or reply text. Purpose: send_message posts message.text; reply_comment posts {message:body}. REQUIRED for action='send_message' and action='reply_comment'. UTF-8; Meta DM text is typically bounded (~1000 bytes), oversize is rejected by Graph in live, not by this node. Empty string fails validation (Error: ValueError: …). Type: string. Example: 'Thanks for reaching out, we will follow up shortly.'
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-| Action | `result` |
-|---|---|
-| `get_account_info` | `{mode, id, username:studioquack_ig, name:StudioQuack, followers_count:1234, media_count:42}` |
-| `list_conversations` | `{mode, page_id, data:[{id, participants, updated_time}, …]}` |
-| `list_messages` | `{mode, conversation_id, data:[{id, message, from, created_time}]}` |
-| `send_message` | `{mode, page_id, recipient_igsid, message_id, text}` |
-| `list_comments` | `{mode, media_id, data:[{id, text, username}]}` |
-| `reply_comment` | `{mode, comment_id, text, reply_id}` |
-| `stats` | `{mode, base_url:sandbox://instagram, default_page_id, default_ig_business_id}` (ids JSON `null` when unset) |
+limit
+Maximum rows for list actions. Purpose: list_conversations and list_comments pass this as Graph limit=; sandbox list_conversations returns min(limit, 3) stub rows. Type: integer. Default: 25. Not clamped by this node (Graph may reject out-of-range values in live). Example: 10.
+Optional. Number.
+Allowed values: A number. Leave it empty to omit it.
 
-Live `result` is the Graph JSON for that endpoint. Live `stats` uses `base_url=https://graph.facebook.com/{version}`.
+Output port: output
 
-## 3. Configuration parameters
+You receive one object here when the port is connected. Instagram Connector response object (the port value is this object, not a wrapper). Purpose: success is {status:'ok', action:echo, result:stub or Graph JSON}; failures raise a workflow error. Never contains page_access_token. Example success: {"status":"ok","action":"stats","result":{"mode":"sandbox","base_url":"sandbox://instagram","default_page_id":null,"default_ig_business_id":null}}. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
 
-| shortCode | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `mode` | string | no | `sandbox` | `sandbox` \| `live` (case-insensitive). | Instance default. `input.mode` overrides when non-blank. |
-| `page_access_token` | password | live except `stats` | (empty) | Page Access Token from `/me/accounts`. | Query `access_token=` on live GET/POST. **Only** source of the PAT. |
-| `version` | string | no | `v26.0` | `v` + digits/dots only (`v26.0`, `v25.0`, `v23.0`). Anything else (including `../`) is replaced with `v26.0` (handler fallback). Latest Graph: v26.0 (2026-07-29). v23.0 supported until 2027-10-08. | Graph path segment. Path-injection guard. |
-| `timeout_seconds` | number | no | `25` | Positive integer. `≤0` → `25`. | Live HTTP timeout. |
-| `default_page_id` | string | no | (empty) | Facebook Page id. | Fallback for conversations / send. Echoed on `stats`. |
-| `default_ig_business_id` | string | no | (empty) | IG Professional id. | Fallback for account info. Echoed on `stats`. |
+status
+Set to 'ok' when the action ran (sandbox stub or live Graph 2xx). EXACT success value: 'ok'. Example: 'ok'.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-### Page Access Token
+action
+Echo of the dispatched action (lower-case). EXACT values: 'get_account_info' or 'list_conversations' or 'list_messages' or 'send_message' or 'list_comments' or 'reply_comment' or 'stats'. Example: 'stats'.
+Present when the result includes it. Text.
+Allowed values: 'get_account_info' or 'list_conversations' or 'list_messages' or 'send_message' or 'list_comments' or 'reply_comment' or 'stats'.
 
-1. Create a Business-type app at [developers.facebook.com](https://developers.facebook.com/).
-2. Add Messenger and/or Instagram; connect the Facebook Page linked to the Instagram Professional account.
-3. A Page admin grants scopes. Facebook Login: `instagram_basic`, `instagram_manage_messages`, `pages_manage_metadata`. Instagram Login: `instagram_business_basic` + `instagram_business_manage_messages`.
-4. Exchange the **User** token for a **Page** token:
+result
+Action payload. Sandbox: object with mode='sandbox' plus action-specific stub fields (never HTTP). Live: raw Graph JSON for that endpoint (fields vary by action). stats result: {mode, base_url, default_page_id, default_ig_business_id}, base_url is https://graph.facebook.com/{version} in live else sandbox://instagram; default ids are JSON null when unset; never includes the PAT. Example sandbox get_account_info: {"mode":"sandbox","id":"stub-ig-id","username":"studioquack_ig","name":"StudioQuack","followers_count":1234,"media_count":42}.
+Present when the result includes it. Object.
+Allowed values: One object.
 
-```text
-GET https://graph.facebook.com/v26.0/me/accounts?access_token=USER_TOKEN
-```
+Settings
 
-Each Page row’s `access_token` is the PAT this node needs.
+Mode
+Default connector mode for every invoke. Purpose: keep design-time graphs on stubs until a PAT is configured. EXACT accepted values (case-insensitive): 'sandbox' (default, canned stub shapes, zero HTTP to Meta) or 'live' (https://graph.facebook.com/{version}/ with access_token=PAT). Per-call input.mode overrides this when non-blank. Live + action!='stats' requires a non-blank page_access_token on THIS config. Example: 'sandbox'.
+Optional. Text. Default is sandbox.
+Allowed values: 'sandbox' (default, canned stub shapes, zero HTTP to Meta) or 'live' (https://graph.
 
-5. Optional long-lived PAT: `grant_type=fb_exchange_token` on the User token, then `/me/accounts` again.
+Page Access Token (PAT)
+Page Access Token used as access_token=PAT on every live Graph call (query parameter only; never an Authorization header). Purpose: authenticate as the Facebook Page that owns the linked Instagram Professional account. Required scopes (Facebook Login flow): instagram_basic, instagram_manage_messages, pages_manage_metadata. Alternative (Instagram Login / Business Login): instagram_business_basic + instagram_business_manage_messages. How to obtain: (1) developers.facebook.com then My Apps then Create App then Business type. (2) Add Messenger and/or Instagram and connect the Facebook Page linked to the IG Professional account. (3) Have a Page admin grant the scopes, this yields a User Access Token. (4) GET https://graph.facebook.com/v26.0/me/accounts?access_token=USER_TOKEN, each Page entry includes a PAT. (5) For a long-lived PAT, first exchange the User Token at GET /v26.0/oauth/access_token?grant_type=fb_exchange_token&client_id=APP_ID&client_secret=APP_SECRET&fb_exchange_token=USER_TOKEN, then re-call /me/accounts. App Review is required for production assets you do not own. Keep the PAT on this password field; never on edges; this node never logs or returns it. Blank in live (except stats) then INVALID_INPUT page_access_token required for live mode (derive from /me/accounts with a User Token holding instagram_manage_messages scope). Example: omit in sandbox; paste the /me/accounts access_token value only in live.
+Optional. Secret text.
+Allowed values: Secret text. Keep it in settings.
 
-App Review is required for production assets you do not admin.
+Graph API Version
+Meta Graph API version path segment inserted as https://graph.facebook.com/{version}/…. Purpose: pin the Graph surface this instance talks to. Latest Graph is v26.0 (released 2026-07-29; https://developers.facebook.com/docs/graph-api/changelog/versions). Accepted shape (enforced): 'v' followed only by digits and dots, e.g. 'v26.0', 'v25.0', 'v23.0'. Any other string (including path fragments like '../' or 'v26.0/me') is replaced with 'v26.0' as a path-injection guard (handler fallback). v23.0 remains supported until 2027-10-08. Type: string. Default: 'v26.0'. Example: 'v26.0'.
+Optional. Text. Default is v26.0.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## 4. How it works
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout for live Graph GET/POST (connect+read via SocialHttp). Purpose: bound hung Meta calls so the sandbox thread is not blocked indefinitely. Missing, zero, or negative then 25. Type: integer seconds. Default: 25. Example: 25. Live Graph still applies Meta's own rate limits independently of this value.
+Optional. Number. Default is 25.
+Allowed values: A number. Leave it empty to omit it.
 
-1. **Dispatch.** Registered as `InstagramNode` under `SQ_TEMPLATE_ID_INSTAGRAM` / `a733c45d-a5b1-42e6-ac5c-2dc7a7770b65`.
-2. **Mode.** Config `mode` (default `sandbox`), then `input.mode` if non-blank. Live + non-`stats` + blank config PAT → `page_access_token required for live mode (derive from /me/accounts with a User Token holding instagram_manage_messages scope).` — this check runs **before** the unknown-action check.
-3. **Auth.** Live GET/POST append `access_token` last on the query string so extra keys cannot replace it. No `Authorization` header. Path ids are URL-encoded (`seg`) so they cannot inject extra Graph path components.
-4. **Action.** Lower-cased; must be one of the seven names. `dispatch` switches to the matching method. `stats` never calls HTTP and never returns the PAT.
-5. **Pagination.** This node does not follow Graph cursors. Pass `limit` and re-invoke; live list responses may include Graph paging fields inside `result` for a downstream node to use.
-6. **Errors.** Failures raise a BPMN error.
-   - Unknown action / missing live PAT: `INVALID_INPUT` (no `Error:` prefix).
-   - Validation: `Error: ValueError: {message}`.
-   - Transport / Graph: `Error: ApiException: HTTP {status}: {sanitized message}` (or other `SimpleName`).
-7. **Rate limits.** No retry loop. Meta Graph rate-limit / policy HTTP statuses surface as `ApiException`. Bound hung calls with `timeout_seconds`. `SocialHttp` caps response bodies at 5 MiB.
+Default Page ID
+Fallback Facebook Page id when input.page_id is blank. Purpose: avoid repeating the Page id on every list_conversations / send_message invoke. Used in live when those actions run; echoed on stats as default_page_id (JSON null when blank). Does not replace conversation_id, media_id, or comment_id. Type: string. Example: '123456789012345'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## 5. Security & legal
+Default IG Business ID
+Fallback Instagram Professional account id when input.ig_business_id is blank. Purpose: pin get_account_info to one IG account per instance. Used in live get_account_info; echoed on stats as default_ig_business_id (JSON null when blank). Type: string. Example: '17841400008460000'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-- PAT **only** from `configurationParameters.page_access_token`. Never put a PAT on an edge.
-- Never logged or returned. `SocialHttp.sanitize` redacts `access_token=` in error strings.
-- Customer owns the Meta app, the Page, and the PAT on their daemon. StudioQuack does not proxy Graph for this node.
-- **Meta Platform Terms:** [developers.facebook.com/terms](https://developers.facebook.com/terms)
-- **Meta Platform Terms (Developer):** [developers.facebook.com/dev/terms](https://developers.facebook.com/dev/terms) and [Instagram Terms](https://help.instagram.com/581066165581870)
-- Messaging and comment automation must follow Meta’s Platform Policy (no spam, consent for DMs, App Review for unowned assets). A sandbox stub is not a send.
-- **GDPR:** IGSIDs, usernames, DM bodies, and comments are personal data. Process only what the workflow needs; do not log message text; retain the minimum; the customer is the controller of that data on their daemon.
+When the call fails
 
-## 6. Examples
-
-### `stats` (sandbox)
-
-Input: `{"action":"stats"}`
-
-```json
-{
-  "status": "ok",
-  "action": "stats",
-  "result": {
-    "mode": "sandbox",
-    "base_url": "sandbox://instagram",
-    "default_page_id": null,
-    "default_ig_business_id": null
-  }
-}
-```
-
-### `get_account_info` (sandbox)
-
-Input: `{"action":"get_account_info"}`
-
-`result`: `{mode:sandbox, id:stub-ig-id, username:studioquack_ig, name:StudioQuack, followers_count:1234, media_count:42}`.
-
-### `list_conversations` / `list_messages`
-
-Input: `{"action":"list_conversations","page_id":"123456789012345","limit":10}`
-
-Sandbox `result.data` has at most 3 stub rows. Then:
-
-```json
-{"action": "list_messages", "conversation_id": "t_1234567890"}
-```
-
-### `send_message` (sandbox stub — no Graph send)
-
-```json
-{
-  "action": "send_message",
-  "page_id": "123456789012345",
-  "recipient_igsid": "12345678901234567",
-  "body": "Thanks for reaching out — we will follow up shortly."
-}
-```
-
-`result.message_id` is `sandbox-{epoch}`. For a real send: config `mode=live` and a PAT; same input (still **no** token on the payload).
-
-### `list_comments` / `reply_comment`
-
-Input: `{"action":"list_comments","media_id":"17912345678901234","limit":25}`
-
-Reply (sandbox stub): `{"action":"reply_comment","comment_id":"17891234567890123","body":"Thanks for the comment."}` → `result.reply_id` = `sandbox-reply-{epoch}`. Live POSTs `/replies`.
+Sandbox still requires conversation id, recipient id, comment id, and body on the actions that need them. Live mode also needs the page token and the account or page id. A Graph 401 or 403 means the token is missing, expired, or not a Page token for that Instagram account. The token is left out of the output.

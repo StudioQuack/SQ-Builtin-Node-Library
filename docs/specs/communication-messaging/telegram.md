@@ -1,232 +1,434 @@
-# Telegram
+TELEGRAM
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md` (canonical). Discovery cross-ref in `docs/catalog/social-media.md` — **same node**. Social `trigger` = this `listen`.
-- **Folder when built:** `nodes/telegram/`
-- **Researched:** 2026-08-20
-- **Official API:** Telegram **Bot API 10.2** (changelog 2026-07-14)
-- **Docs:** https://core.telegram.org/bots/api · Changelog: https://core.telegram.org/bots/api-changelog
-- **Auth:** `bot_token` — secret binding: `bot_token`. Webhook `secret_token` for `listen`.
+What this node is for
 
-## Scope
+Telegram uses the Telegram Bot API. Canonical messaging node; social-media.md is
+discovery only, same folder nodes/telegram. Attachments use type file (ref-id).
 
-Calls the **official Telegram Bot API** at `https://api.telegram.org/bot{token}/{method}` (file download `https://api.telegram.org/file/bot{token}/{file_path}`). JDK HTTP only — no TDLib, no MTProto user client, no unofficial “Telegram web” scrape.
+How it works
 
-`listen` is **setWebhook** (HTTPS POST of `Update` JSON) or **getUpdates** long-poll. The two are **mutually exclusive**; switching to long-poll requires `deleteWebhook`.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-Bots cannot start DMs with users who have never pressed Start.
+The node does not send an authorization header for the bot_token. That value is placed
+where each operation lists it, such as the path or the body.
 
-**Do not build:** user-account MTProto clients, session-string grabbers, or competing “Telegram user API” wrappers.
+Calls go to https://api.telegram.org.
 
-First-class on current Bot API and added vs seed: `send-voice` (distinct from `send-audio`), `send-draft` maps to `sendMessageDraft` (streaming) — **optional**; v1 keeps seed send methods and does **not** require Rich Messages (`sendRichMessage`, Bot API 10.1+) for the first ship. Rich Messages may be added later on **this** node.
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-## Operations (`operation` config values)
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `send-message` | POST | `sendMessage` | Text. `chat_id` + `text` (1–4096). |
-| `send-photo` | POST | `sendPhoto` | Photo. `photo` = `file` ref-id **or** Telegram `file_id` string. |
-| `send-document` | POST | `sendDocument` | General file. |
-| `send-audio` | POST | `sendAudio` | Music (tags, duration). |
-| `send-voice` | POST | `sendVoice` | Voice note (OGG/Opus). First-class; not in catalog seed. |
-| `send-video` | POST | `sendVideo` | Video. |
-| `send-animation` | POST | `sendAnimation` | GIF/H.264 without sound. |
-| `send-sticker` | POST | `sendSticker` | WebP/TGS/WEBM sticker. |
-| `send-location` | POST | `sendLocation` | `latitude`, `longitude`. |
-| `send-media-group` | POST | `sendMediaGroup` | 2–10 items (`InputMedia*`). Each media is `file` or `file_id`. |
-| `send-chat-action` | POST | `sendChatAction` | Typing/upload indicators. |
-| `edit-message` | POST | `editMessageText` (or `editMessageCaption` / `editMessageMedia` when those fields set) | Edit bot messages. |
-| `delete-message` | POST | `deleteMessage` | Delete. |
-| `pin-message` | POST | `pinChatMessage` | Pin. |
-| `unpin-message` | POST | `unpinChatMessage` or `unpinAllChatMessages` | Unpin one / all. |
-| `get-file` | POST | `getFile` then GET file URL | Metadata + optional download to platform `file`. |
-| `get-chat` | POST | `getChat` | Chat object. |
-| `get-chat-administrators` | POST | `getChatAdministrators` | Admins. |
-| `get-chat-member` | POST | `getChatMember` | One member. |
-| `leave-chat` | POST | `leaveChat` | Bot leaves. |
-| `set-chat-title` | POST | `setChatTitle` | Title. |
-| `set-chat-description` | POST | `setChatDescription` | Description. |
-| `answer-callback-query` | POST | `answerCallbackQuery` | ACK inline button. |
-| `answer-inline-query` | POST | `answerInlineQuery` | Inline mode results. |
-| `listen` | POST / GET | `setWebhook` / `deleteWebhook` / `getUpdates` | Inbound updates. |
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Configuration parameters
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-message` | no | Chooses the row above. |
-| `bot_token` | password | yes | — | **yes** | From `@BotFather`. Used in the URL path — never log the URL. |
-| `api_base_url` | string | no | `https://api.telegram.org` | no | Official host. Custom Bot API servers allowed if the operator self-hosts Telegram’s Bot API. |
-| `listen_mode` | select | `listen` | `webhook` | no | `webhook` \| `long_poll`. |
-| `webhook_url` | string | webhook listen | — | no | Public HTTPS URL (StudioQuack ingress). Telegram requires HTTPS. |
-| `webhook_secret_token` | password | webhook recommended | — | **yes** | 1–256 chars `[A-Za-z0-9_-]`. Telegram sends `X-Telegram-Bot-Api-Secret-Token`. Compare constant-time. |
-| `allowed_updates` | string | no | — | no | JSON array string, e.g. `["message","callback_query"]`. Empty = Telegram defaults (excludes some member/reaction types). |
-| `long_poll_timeout_seconds` | number | long_poll | `50` | no | `getUpdates` `timeout` (Telegram long-poll). Keep < daemon HTTP client max. |
-| `default_chat_id` | string | no | — | no | Default chat (id or `@username`). |
-| `timeout_seconds` | number | no | `30` | no | RPC timeout (not long-poll). |
-| `upload_timeout_seconds` | number | no | `120` | no | `multipart/form-data` sends. |
-| `max_upload_bytes` | number | no | `52428800` | no | Bot API typical 50 MB bot-upload cap (documents); photos smaller — honor Telegram errors. |
+Inbound calls are checked against the shared secret in settings. The secret is read from
+the x-telegram-bot-api-secret-token header.
 
-## Ports
+Operations
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | No bot token. Media is `file` ref-id or existing `file_id`. |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Telegram `ok:false` → `error` + `description`. |
+send-message
+Text. chat_id + text (1, 4096). The node calls POST
+https://api.telegram.org/bot{bot_token}/sendMessage. Text in braces is filled from the
+setting or the input field with that name. Required: chat_id and text. The body also
+includes parse_mode and reply_to_message_id when those values are set. The body is JSON.
 
-FUNCTION ports: none. No send-and-wait in v1 (not in seed; DMs still need the user to Start).
+send-photo
+Photo. photo = file ref-id or Telegram file_id string. The node calls POST
+https://api.telegram.org/bot{bot_token}/sendPhoto. Text in braces is filled from the
+setting or the input field with that name. Required: chat_id. The body also includes
+photo and caption when those values are set. The body is JSON.
 
-## Input fields (by operation)
+send-document
+General file. The node calls POST https://api.telegram.org/bot{bot_token}/sendDocument.
+Text in braces is filled from the setting or the input field with that name. Required:
+chat_id. The body also includes document and caption when those values are set. The body
+is JSON.
 
-Shared chat targeting:
+send-audio
+Music (tags, duration). The node calls POST
+https://api.telegram.org/bot{bot_token}/sendAudio. Text in braces is filled from the
+setting or the input field with that name. Required: chat_id. The body also includes
+audio and caption when those values are set. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `chat_id` | string | if config blank | Integer id, `-100…` groups, or `@channelusername`. |
-| `message_thread_id` | number | no | Forum topic / private topics (Bot API 9.5+). |
-| `reply_to_message_id` | number | no | Reply. |
-| `disable_notification` | boolean | no | Silent. |
-| `protect_content` | boolean | no | Forbid forwarding/saving. |
-| `parse_mode` | string | no | `HTML` \| `MarkdownV2` \| `Markdown` (legacy). |
-| `reply_markup` | object | no | InlineKeyboard / ReplyKeyboard JSON. |
+send-video
+Video. The node calls POST https://api.telegram.org/bot{bot_token}/sendVideo. Text in
+braces is filled from the setting or the input field with that name. Required: chat_id.
+The body also includes video and caption when those values are set. The body is JSON.
 
-### `operation = send-message`
+send-animation
+GIF/H.264 without sound. The node calls POST
+https://api.telegram.org/bot{bot_token}/sendAnimation. Text in braces is filled from the
+setting or the input field with that name. Required: chat_id. The body also includes
+animation and caption when those values are set. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `text` | string | yes | 1–4096 chars. |
-| `link_preview` | boolean | no | Maps to `link_preview_options.is_disabled` inverse. |
-| `receiver_user_id` | string | no | Bot API 10.2 ephemeral/receiver targeting. Optional. |
+send-sticker
+WebP/TGS/WEBM sticker. The node calls POST
+https://api.telegram.org/bot{bot_token}/sendSticker. Text in braces is filled from the
+setting or the input field with that name. Required: chat_id. The body also includes
+sticker when those values are set. The body is JSON.
 
-### Media sends (`send-photo`, `send-document`, `send-audio`, `send-voice`, `send-video`, `send-animation`, `send-sticker`)
+send-location
+latitude, longitude. The node calls POST
+https://api.telegram.org/bot{bot_token}/sendLocation. Text in braces is filled from the
+setting or the input field with that name. Required: chat_id, latitude, and longitude.
+The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file` | file | one of file / file_id / url | Platform ref-id → multipart field (`photo`, `document`, …). |
-| `file_id` | string | one of | Reuse a Telegram file_id (no re-upload). |
-| `url` | string | one of | Telegram fetches the URL (operator SSRF policy applies — prefer `file`). |
-| `caption` | string | no | 0–1024. |
-| `duration` / `width` / `height` / `performer` / `title` | number/string | no | Media metadata when applicable. |
+send-media-group
+2, 10 items (InputMedia). Each media is file or file_id. The node calls POST
+https://api.telegram.org/bot{bot_token}/sendMediaGroup. Text in braces is filled from
+the setting or the input field with that name. Required: chat_id and media. The body is
+JSON.
 
-Exactly one of `file`, `file_id`, `url`.
+send-chat-action
+Typing/upload indicators. The node calls POST
+https://api.telegram.org/bot{bot_token}/sendChatAction. Text in braces is filled from
+the setting or the input field with that name. Required: chat_id and action. The body is
+JSON.
 
-### `operation = send-location`
+edit-message
+Edit bot messages. The node calls POST
+https://api.telegram.org/bot{bot_token}/editMessageText. Text in braces is filled from
+the setting or the input field with that name. Required: text. The body also includes
+chat_id, message_id, inline_message_id, and parse_mode when those values are set. The
+body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `latitude` | number | yes | Lat. |
-| `longitude` | number | yes | Lon. |
-| `horizontal_accuracy` | number | no | Meters. |
-| `live_period` | number | no | Live location seconds. |
+delete-message
+Delete. The node calls POST https://api.telegram.org/bot{bot_token}/deleteMessage. Text
+in braces is filled from the setting or the input field with that name. Required:
+chat_id and message_id. The body is JSON.
 
-### `operation = send-media-group`
+pin-message
+Pin. The node calls POST https://api.telegram.org/bot{bot_token}/pinChatMessage. Text in
+braces is filled from the setting or the input field with that name. Required: chat_id
+and message_id. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `media` | object | yes | Array of 2–10 `{ type, file\|file_id\|url, caption? }`. `type` = `photo`\|`video`\|`document`\|`audio`. |
+unpin-message
+Unpin one and all. The node calls POST
+https://api.telegram.org/bot{bot_token}/unpinChatMessage. Text in braces is filled from
+the setting or the input field with that name. Required: chat_id. The body also includes
+message_id when those values are set. The body is JSON.
 
-### `operation = send-chat-action`
+get-file
+Metadata + optional download to platform file. The node calls GET
+https://api.telegram.org/bot{bot_token}/getFile. Text in braces is filled from the
+setting or the input field with that name. Required: file_id. The query string includes
+file_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | string | yes | `typing`, `upload_photo`, `record_video`, `upload_video`, `record_voice`, `upload_voice`, `upload_document`, `choose_sticker`, `find_location`, `record_video_note`, `upload_video_note`. |
+get-chat
+Chat object. The node calls GET https://api.telegram.org/bot{bot_token}/getChat. Text in
+braces is filled from the setting or the input field with that name. Required: chat_id.
+The query string includes chat_id.
 
-### `operation = edit-message`
+get-chat-administrators
+Admins. The node calls GET
+https://api.telegram.org/bot{bot_token}/getChatAdministrators. Text in braces is filled
+from the setting or the input field with that name. Required: chat_id. The query string
+includes chat_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | number | yes (chat messages) | Message to edit. |
-| `inline_message_id` | string | inline | Alternative to chat_id+message_id. |
-| `text` | string | edit text | New text. |
-| `caption` | string | edit caption | New caption. |
+get-chat-member
+One member. The node calls GET https://api.telegram.org/bot{bot_token}/getChatMember.
+Text in braces is filled from the setting or the input field with that name. Required:
+chat_id and user_id. The query string includes chat_id and user_id.
 
-### `operation = delete-message` / `pin-message` / `unpin-message`
+leave-chat
+Bot leaves. The node calls POST https://api.telegram.org/bot{bot_token}/leaveChat. Text
+in braces is filled from the setting or the input field with that name. Required:
+chat_id. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | number | yes (unless unpin_all) | Target. |
-| `unpin_all` | boolean | unpin, no | If true, `unpinAllChatMessages`. |
-| `disable_notification` | boolean | pin, no | Silent pin. |
+set-chat-title
+Title. The node calls POST https://api.telegram.org/bot{bot_token}/setChatTitle. Text in
+braces is filled from the setting or the input field with that name. Required: chat_id
+and title. The body is JSON.
 
-### `operation = get-file`
+set-chat-description
+Description. The node calls POST
+https://api.telegram.org/bot{bot_token}/setChatDescription. Text in braces is filled
+from the setting or the input field with that name. Required: chat_id. The body also
+includes description when those values are set. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file_id` | string | yes | From a Message. |
-| `download` | boolean | no | Default true: GET file path → platform `file`. |
+answer-callback-query
+ACK inline button. The node calls POST
+https://api.telegram.org/bot{bot_token}/answerCallbackQuery. Text in braces is filled
+from the setting or the input field with that name. Required: callback_query_id. The
+body also includes text and show_alert when those values are set. The body is JSON.
 
-### Chat admin
+answer-inline-query
+Inline mode results. The node calls POST
+https://api.telegram.org/bot{bot_token}/answerInlineQuery. Text in braces is filled from
+the setting or the input field with that name. Required: inline_query_id and results.
+The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `user_id` | number | get-chat-member | User. |
-| `title` | string | set-chat-title | 1–128 chars. |
-| `description` | string | set-chat-description | 0–255. |
+listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = answer-callback-query`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `callback_query_id` | string | yes | From Update. |
-| `text` | string | no | Toast. |
-| `show_alert` | boolean | no | Modal alert. |
-| `url` | string | no | Game/open URL. |
-| `cache_time` | number | no | Seconds. |
+This port is required. Send one object. A listen operation blocks this port.
+One Telegram operation. Set operation plus the fields that operation needs.
 
-### `operation = answer-inline-query`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: send-message (Send Message), send-photo (Send Photo), send-document
+(Send Document), send-audio (Send Audio), send-video (Send Video), send-animation (Send
+Animation), send-sticker (Send Sticker), send-location (Send Location), send-media-group
+(Send Media Group), send-chat-action (Send Chat Action), edit-message (Edit Message),
+delete-message (Delete Message), pin-message (Pin Message), unpin-message (Unpin
+Message), get-file (Get File), get-chat (Get Chat), get-chat-administrators (Get Chat
+Administrators), get-chat-member (Get Chat Member), leave-chat (Leave Chat),
+set-chat-title (Set Chat Title), set-chat-description (Set Chat Description),
+answer-callback-query (Answer Callback Query), answer-inline-query (Answer Inline
+Query), listen (Listen (Incoming)). Default is send-message.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `inline_query_id` | string | yes | From Update. |
-| `results` | object | yes | Array of `InlineQueryResult*` JSON. |
-| `cache_time` | number | no | Default 300. |
-| `is_personal` | boolean | no | Per-user cache. |
+chat_id
+Chat id or @username. Bots cannot DM users who have not started them. Integer id, -100.
+groups, or @channelusername. Chat id. Required for send-message, send-photo,
+send-document, send-audio, send-video, send-animation, send-sticker, send-location,
+send-media-group, send-chat-action, delete-message, pin-message, unpin-message,
+get-chat, get-chat-administrators, get-chat-member, leave-chat, set-chat-title, and
+set-chat-description.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = listen`
+text
+Message text (send-message and edit-message). 1, 4096 chars. New text. Toast. Required
+for send-message and edit-message.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `start` (setWebhook / begin poll) \| `stop` (deleteWebhook) \| `event` (inbound Update). |
-| `drop_pending_updates` | boolean | start/stop | Passed to setWebhook/deleteWebhook. |
-| `offset` | number | long_poll | `getUpdates` offset (handler persists last `update_id+1`). |
+message_id
+Message id for edit/delete/pin/unpin. Integer as Telegram requires. Required for
+delete-message and pin-message.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-## Output fields (by operation)
+file_id
+Telegram file_id for get-file. Reuse a Telegram file_id (no re-upload). From a Message.
+Telegram file_id for reuse. Required for get-file.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `error` | string | failure | Telegram `description` (`ok:false`) or HTTP error. Never the bot token. |
-| `error_code` | number | Telegram error | Telegram `error_code`. |
-| `message_id` | number | send/edit | Message id. |
-| `chat_id` | number | send/get-chat | Chat id. |
-| `date` | number | send | Unix date. |
-| `file_id` | string | media send / get-file | Telegram file_id for reuse. |
-| `file_unique_id` | string | get-file | Stable unique id. |
-| `file_path` | string | get-file | Do **not** log (contains token when composed into URL). |
-| `file` | file | get-file download / inbound media | Platform ref-id. |
-| `file_size` | number | get-file | Bytes. |
-| `chat` | object | get-chat | `{ id, type, title, username }`. |
-| `administrators` | array | get-chat-administrators | `{ user_id, status }`. |
-| `member` | object | get-chat-member | `{ user_id, status }`. |
-| `update` | object | listen | `{ update_id, type, chat_id, message_id, from_id, callback_query_id, inline_query_id, text_present }` — **do not log `text`**. |
-| `ok` | boolean | Telegram raw | Always map false to error OUTPUT. |
+latitude
+Latitude for send-location. Required for send-location.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-## Legal
+longitude
+Longitude for send-location. Required for send-location.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-- Telegram Bot Platform Developer Terms: https://telegram.org/tos/bot-developers
-- Telegram Terms of Service (users): https://telegram.org/tos
-- Rate limits (undocumented hard caps; commonly ~30 messages/s to different chats, tighter to one chat). HTTP 429 `retry_after`. Honor it.
-- Bots must not spam, must honor `/stop` where applicable, and cannot message users who never started the bot (except in groups they share).
-- Message content and phone numbers (if ever present) are personal data. Webhook must be HTTPS. `secret_token` required in production.
-- Cross-ref social catalog: one Telegram node only.
+parse_mode
+HTML, Markdown, MarkdownV2. Markdown (legacy). Used when the operation is send-message
+and edit-message.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+callback_query_id
+Callback query id to answer. From Update. Required for answer-callback-query.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK HTTP. Methods are POST (application/json **or** multipart). Multipart when a `file` ref-id is present.
-- **Never put the bot token in logs or OUTPUT.** The token appears in the URL path — log `{method}` only.
-- `ok: false` → `{ error, error_code }` even on HTTP 200.
-- Timeouts: 30s RPC; long-poll uses `long_poll_timeout_seconds` + 10s grace. Uploads 120s.
-- Retry: 429 with `retry_after`; 5xx max 4; no retry on 400/401/403/404.
-- Webhook: compare `X-Telegram-Bot-Api-Secret-Token`. Respond 2xx quickly.
-- File download: `getFile` then GET `/file/bot{token}/{file_path}` — stream into file store; OUTPUT `file` ref-id.
-- Errors never throw past dispatch.
+inline_query_id
+Inline query id to answer. From Update. Required for answer-inline-query.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+reply_to_message_id
+send-message reply_to_message_id (integer message id). Used when the operation is
+send-message.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+photo
+Request-body parameter photo for operation: send-photo. Used when the operation is
+send-photo.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+caption
+Request-body parameter caption for operations: send-photo, send-document, send-audio,
+send-video, send-animation. 0, 1024. New caption. Used when the operation is send-photo,
+send-document, send-audio, send-video, and send-animation.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+document
+Request-body parameter document for operation: send-document. Used when the operation is
+send-document.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+audio
+Request-body parameter audio for operation: send-audio. Used when the operation is
+send-audio.
+Optional. The value is a file.
+Allowed values: a file. Leave it empty to omit it.
+
+video
+Request-body parameter video for operation: send-video. Used when the operation is
+send-video.
+Optional. The value is a file.
+Allowed values: a file. Leave it empty to omit it.
+
+animation
+Request-body parameter animation for operation: send-animation. Used when the operation
+is send-animation.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+sticker
+Request-body parameter sticker for operation: send-sticker. Used when the operation is
+send-sticker.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+media
+JSON array of 2, 10 InputMedia objects for send-media-group (required). Each item:
+{type: photo, video, document, audio, media: file_id or HTTPS URL, caption?}. Example:
+[{"type":"photo", "media":"https://example.com/a.jpg"}, {"type":"photo",
+"media":"https://example.com/b.jpg"}]. Required for send-media-group.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+action
+Chat action for send-chat-action (required). Example: typing. Required for
+send-chat-action.
+Optional. The value is text.
+Allowed values: typing, upload_photo, record_video, upload_video, record_voice,
+upload_voice, upload_document, choose_sticker, find_location, record_video_note,
+upload_video_note. Leave it empty to omit it.
+
+inline_message_id
+Request-body parameter inline_message_id for operation: edit-message. Alternative to
+chat_id+message_id. Used when the operation is edit-message.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+user_id
+Target user ID for get-chat-member (required). Example: 123456789. Required for
+get-chat-member.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+title
+New chat title for set-chat-title (required), 1, 128 characters. Example: Release Team.
+Required for set-chat-title.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+description
+Request-body parameter description for operation: set-chat-description. Used when the
+operation is set-chat-description.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+show_alert
+answer-callback-query show_alert. true shows a popup instead of a toast. Used when the
+operation is answer-callback-query.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+results
+JSON array of up to 50 InlineQueryResult objects for answer-inline-query (required).
+Example: [{"type":"article", "id":"1", "title":"Hi",
+"input_message_content":{"message_text":"Hello"}}]. Required for answer-inline-query.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Result object. Success: {status:'ok', http_status, data}.
+
+status
+Present on HTTP success.
+Returned with the result. The value is text.
+Allowed values: ok.
+
+http_status
+Upstream HTTP status. Example: 200.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when INPUT omits operation. Selecting listen reveals webhook_key (the
+webhook key) and provider verification fields (secret_token), blocks the input port, and
+compiles as a webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: send-message (Send Message), send-photo (Send Photo), send-document
+(Send Document), send-audio (Send Audio), send-video (Send Video), send-animation (Send
+Animation), send-sticker (Send Sticker), send-location (Send Location), send-media-group
+(Send Media Group), send-chat-action (Send Chat Action), edit-message (Edit Message),
+delete-message (Delete Message), pin-message (Pin Message), unpin-message (Unpin
+Message), get-file (Get File), get-chat (Get Chat), get-chat-administrators (Get Chat
+Administrators), get-chat-member (Get Chat Member), leave-chat (Leave Chat),
+set-chat-title (Set Chat Title), set-chat-description (Set Chat Description),
+answer-callback-query (Answer Callback Query), answer-inline-query (Answer Inline
+Query), listen (Listen (Incoming)). Default is send-message.
+
+bot_token
+Bot token from BotFather (123:ABC). Path /bot{bot_token}/. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Connect+read timeout for each official HTTPS call. Positive
+integer. Default 25. Blank or 0 uses 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+Webhook Secret Token
+Stored as secret_token. Provider webhook secret verified in constant time against
+inbound header X-Telegram-Bot-Api-Secret-Token. Never logged.
+Optional. The value is a secret.
+Allowed values: a secret. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

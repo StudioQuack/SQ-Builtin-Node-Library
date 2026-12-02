@@ -1,193 +1,156 @@
-# PandaDoc
+PANDADOC
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/files-documents.md`
-- **Folder when built:** `nodes/pandadoc/`
-- **Researched:** 2026-08-20
-- **Official API:** PandaDoc Public API, path prefix **`/public/v1`**. OpenAPI `info.version` **8.11.1** (docs page updated 2026-07-07). Server: `https://api.pandadoc.com`.
-- **Docs:** https://developers.pandadoc.com/
-- **Auth:** API-Key header via `api_key`. OAuth app credentials are not used at runtime.
+What this node is for
+This node creates a PandaDoc document from a template or from a file address, sends it, reads it, lists documents and templates, downloads it, deletes it, and creates a signing session. You are the sender. Templates are this same node. There is not a second template node.
 
-## Scope
+How it works
+Calls go to https://api.pandadoc.com/public/v1. The API key is sent as Authorization with the prefix API-Key and a space. PandaDoc also allows an OAuth token. This node sends the API key with that prefix.
 
-One node for the customer’s PandaDoc workspace. **Templates live on this node** (`template_list` plus create-from-template) — there is no second “PandaDoc Templates” node.
+Create from a template is POST /documents. The create guide requires the template UUID and the recipients, and this node also requires the name. The response status is document.uploaded. The document is not ready until the status is document.draft. If you send or download it before that, PandaDoc returns 404 document not found. Read the document and wait for document.draft.
 
-The workflow operator is the **e-sign sender**. StudioQuack is not the sender and does not accept PandaDoc terms for the operator.
+Create from a file address is also POST /documents, with the name and the url of a PDF or DOCX. Send is POST /documents/ and the id /send. Get is GET /documents/ and the id. List is GET /documents. Download is GET /documents/ and the id /download. The file can come back on the file field. Delete is DELETE on the document. Template list is GET /templates. A session is POST /documents/ and the id /session.
 
-Create-from-file streams a platform `file` ref as multipart to `POST /public/v1/documents?upload`. Template ids are strings. Document bytes on input/output are always type `file`.
+If you choose listen, the node does not call PandaDoc. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-**Do not build:** unofficial scrape, a separate template node, or vendor SDK usage.
+If the input leaves operation blank, the operation setting is used.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the API key on this port.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `document_create_from_template` | POST | `/public/v1/documents` | JSON body with `template_uuid` (string id), recipients, tokens/fields. |
-| `document_create_from_file` | POST | `/public/v1/documents?upload` | Multipart upload of PDF/DOCX/RTF. **Input `file`.** |
-| `document_send` | POST | `/public/v1/documents/{id}/send` | Send a document in `document.draft` (wait out `document.uploaded`). |
-| `document_get` | GET | `/public/v1/documents/{id}` | Details / status. |
-| `document_list` | GET | `/public/v1/documents` | List/search (query params). |
-| `document_download` | GET | `/public/v1/documents/{id}/download` | PDF bytes → **OUTPUT `file`**. Completed/signed docs: official **Download Protected Document** endpoint when the plain download forbids it. |
-| `document_delete` | DELETE | `/public/v1/documents/{id}` | Delete by id. |
-| `template_list` | GET | `/public/v1/templates` | List templates in **this** node. |
-| `session_create` | POST | `/public/v1/documents/{id}/session` | Embedded signing session URL for a recipient. |
-| `listen` | POST | `/public/v1/webhook-subscriptions` | Official webhook subscription to StudioQuack ingress. |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: document_create_from_template, document_create_from_file, document_send, document_get, document_list, document_download, document_delete, template_list, session_create, listen.
 
-## Configuration parameters
+name
+The document name, or the name used when creating from a file or from HTML-style naming on other calls. Optional on the port. Required for document_create_from_template and document_create_from_file.
+Allowed values: text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `document_create_from_template` | no | Verb in the table above. |
-| `api_key` | password | yes | | **yes** | `Authorization: API-Key {key}`. Sandbox vs production keys are different products. |
-| `webhook_shared_key` | password | if listen | | **yes** | HMAC-SHA256 shared key for ingress verification. |
-| `timeout_seconds` | number | no | `60` | no | JDK connect+read timeout. |
+template_uuid
+The template to copy. Optional on the port. Required for document_create_from_template.
+Allowed values: the template UUID. You can copy it from the template address in PandaDoc.
 
-OAuth authorize URL (operator consent, not this node): `https://app.pandadoc.com/oauth2/authorize` (scopes `read+write` / `read` per official docs).
+recipients
+Who receives the document. Optional on the port. Required for document_create_from_template. Also sent on document_create_from_file. The port type is an object. The create guide shows a list of people, and each person has email, first_name, last_name, and role. This node types the field as an object, so send the recipient data in the shape this port accepts.
+Allowed values: an object. Include the signer email and the template role.
 
-## Ports
+tokens
+Values that replace template variables. Optional. Sent on document_create_from_template.
+Allowed values: a list. Each item has name and value, such as name Client.Name and value Ada.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | `file` on create-from-file. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | `document_download` returns `file`. No secrets. |
+fields
+Field values to merge. Optional. Sent on document_create_from_template.
+Allowed values: an object. Each field name maps to an object with a value.
 
-FUNCTION ports: **none**.
+metadata
+Your own keys stored on the document. Optional. Sent on document_create_from_template.
+Allowed values: an object.
 
-## Input fields (by operation)
+folder_uuid
+The folder to put the document in. Optional. Sent on document_create_from_template.
+Allowed values: a folder UUID, or empty.
 
-### `operation = document_create_from_template`
+tags
+Tags on the new document. Optional. Sent on document_create_from_template.
+Allowed values: a list of text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `template_uuid` | string | yes | PandaDoc template id. Not a file. |
-| `name` | string | no | Document name. |
-| `recipients` | object[] | yes | `{ email, first_name, last_name, role, … }`. |
-| `tokens` | object | no | Template tokens (key/value). |
-| `fields` | object | no | Field prefill. |
-| `metadata` | object | no | Caller metadata (no secrets). |
+pricing_tables
+Pricing table sections to fill. Optional. Sent on document_create_from_template.
+Allowed values: a list. PandaDoc uses this for rows, taxes, and fees on a pricing table.
 
-### `operation = document_create_from_file`
+url
+The address of the PDF or DOCX. Optional on the port. Required for document_create_from_file.
+Allowed values: an address PandaDoc can fetch.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file` | **file** | yes | Platform ref-id of PDF/DOCX/RTF. Resolve at dispatch; stream multipart. Never store base64. |
-| `name` | string | no | Document name. |
-| `recipients` | object[] | yes | Same shape as create-from-template. |
-| `parse_form_fields` | boolean | no | Parse PDF form fields when supported. |
-| `fields` | object | no | Prefill after parse. |
+parse_form_fields
+Whether to read PDF form fields from that file. Optional. Sent on document_create_from_file. Default false.
+Allowed values: true or false.
 
-### `operation = document_send`
+message
+The email body. Optional. Sent on document_send.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `document_id` | string | yes | Must be `document.draft` (not `document.uploaded`). |
-| `subject` | string | no | Email subject. |
-| `message` | string | no | Email body. |
-| `silent` | boolean | no | If true, no recipient email/SMS. |
+sender
+Who the document is sent as. Optional. Sent on document_send.
+Allowed values: an object with the email of a workspace member.
 
-### `operation = document_get`
+id
+The document id. Optional on the port. Required for document_send, document_get, document_download, document_delete, and session_create.
+Allowed values: the document id returned by create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `document_id` | string | yes | Document id. |
+silent
+Whether to send without emailing the recipients. Optional. Sent on document_send.
+Allowed values: true or false.
 
-### `operation = document_list`
+subject
+The email subject. Optional. Sent on document_send.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `count` | number | no | Page size (honor provider max). |
-| `page` | number | no | Page index as documented. |
-| `status` | string | no | Filter. |
-| `q` | string | no | Search query. |
-| `tag` | string | no | Tag filter when documented. |
+count
+How many rows to return. Optional. Sent on document_list and template_list.
+Allowed values: a number.
 
-### `operation = document_download`
+page
+Which page to return. Optional. Sent on document_list and template_list.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `document_id` | string | yes | Document id. Prefer webhooks over polling for `document.completed`. |
-| `protected` | boolean | no | If true (or provider requires it for completed docs), call the official protected-download path instead of `/download`. |
+q
+A search string for the document list. Optional. Sent on document_list.
+Allowed values: text. Leave it empty to skip the search.
 
-### `operation = document_delete`
+recipient
+Who the signing session is for. Optional on the port. Required for session_create.
+Allowed values: the recipient email or id the session call expects. The port type is text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `document_id` | string | yes | Document to delete. |
+lifetime
+How long the session lasts. Optional. Sent on session_create. The port type is text.
+Allowed values: the lifetime value PandaDoc accepts for a session.
 
-### `operation = template_list`
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `count` | number | no | Page size. |
-| `page` | number | no | Page index. |
-| `q` | string | no | Search. |
-| `tag` | string | no | Tag filter. |
+status
+Whether the call succeeded. This field is required on the port.
+Allowed values: the exact word ok. This is the node status, not the PandaDoc document status. The document status is inside data, and it moves from document.uploaded to document.draft.
 
-### `operation = session_create`
+http_status
+The status code from PandaDoc.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `document_id` | string | yes | Document in a session-eligible state (`document.sent` typical). |
-| `recipient` | string | yes | Recipient email or id as required by the session API. |
-| `lifetime` | number | no | Session TTL seconds if the API accepts it. |
+data
+The parsed body, or the webhook event. Documents contain recipient email addresses. Do not write those values to a log.
+Allowed values: an object.
 
-### `operation = listen`
+file
+The downloaded PDF, when the call returns a file. Optional.
+Allowed values: a file reference. The bytes are not stored inline in this field.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `callback_url` | string | yes | HTTPS StudioQuack message-event ingress. |
-| `triggers` | string[] | no | e.g. document state-changed events from https://developers.pandadoc.com/docs/webhook-events |
-| `name` | string | no | Subscription name. |
+Settings
 
-## Output fields (by operation)
+Operation
+Required. The call used when input operation is blank. Default document_create_from_template.
+Allowed values: document_create_from_template, document_create_from_file, document_send, document_get, document_list, document_download, document_delete, template_list, session_create, listen.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` or provider document status (`document.draft`, `document.sent`, …). |
-| `document_id` | string | create / send / get / delete | Provider id. |
-| `document` | object | get / create | Summary JSON (no file bytes). |
-| `documents` | object[] | list | List page. |
-| `templates` | object[] | template_list | Template ids and names. |
-| `file` | **file** | document_download | Stored PDF ref-id. |
-| `filename` | string | document_download | Suggested filename. |
-| `session_id` | string | session_create | Session id. |
-| `session_url` | string | session_create | Embedded sign URL (not a secret in the DocuSign sense, but do not log if it embeds tokens). |
-| `expires_at` | string | session_create | Expiry. |
-| `subscription_id` | string | listen | Webhook subscription uuid. |
-| `error` | string | failure | Non-secret error. |
+Api Key
+Required. Sent as Authorization API-Key. Never log it.
+Allowed values: the API key from PandaDoc.
 
-## Legal
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 60.
+Allowed values: a number of seconds. Create returns before the document is draft, so a short timeout is not the wait for draft. Poll document_get.
 
-- OpenAPI `termsOfService`: https://www.pandadoc.com/master-services-agreement/
-- Product terms (confirm live URL): https://www.pandadoc.com/terms-of-service/
-- API usage / plan: production API typically Enterprise; sandbox keys on trial/Business with Dev Center. Each API-created document may consume a usage credit (https://support.pandadoc.com/en/articles/9714958-pandadoc-api).
-- **Customer is the sender.** The authenticated PandaDoc user/workspace sends the document. StudioQuack is not a party to the e-sign transaction.
-- **ESIGN / eIDAS:** operator + PandaDoc; this node is transport only.
-- **PHI / DPA:** files and recipient PII go to PandaDoc. Require the customer’s BAA (https://www.pandadoc.com/hipaa/) and DPA before PHI. StudioQuack is not PandaDoc’s BA for the customer.
-- **Demo vs prod:** sandbox API key is capped and must not be used as production. Sandbox recipient rules (same org domain on trial) apply.
-- **Rate limits** (per user, 60s sliding window, production key/OAuth) — https://developers.pandadoc.com/reference/limits.md :
+Webhook Key
+Optional. Required when operation is listen. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
 
-  | Action | RPM |
-  |---|---:|
-  | Create from PDF (document) | 300 |
-  | Create from template (document) | 500 |
-  | Send | 400 |
-  | Document details | 600 |
-  | Template details | 300 |
-  | List / status / delete | 2000 |
-  | Download | 100 |
-  | Download protected | 300 |
-  | **Any sandbox endpoint** | **10** |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
 
-  HTTP **429** when exceeded. Max JSON body **2 MB**. Upload PDF max **50 MB** (413 if larger).
-- Official-API-first: no scrape.
+INVALID_INPUT means name, template_uuid, or recipients is missing on a template create, name or url is missing on a file create, id is missing on send, get, download, delete, or session, or recipient is missing on a session.
 
-## Implementation notes
+AUTH_FAILED means the API key was rejected.
 
-- JDK `HttpClient` only. No PandaDoc SDK.
-- Auth header: `API-Key {key}` or `Bearer {access_token}`.
-- Create-from-file: `multipart/form-data`; resolve `file` ref to a stream. After create, status is often `document.uploaded` for 3–5s — `document_send` must wait for `document.draft` (webhook `listen` or bounded GET, not a tight poll loop).
-- `document_download`: store response bytes in the platform file store; emit `file` ref-id. If completed docs require protected download, follow https://developers.pandadoc.com/reference/download-protected-document.md — still type `file` out.
-- Retry: 429 with backoff per action RPM; do not retry DELETE/send without idempotency.
-- Errors: 4xx/5xx → `{ error }` on OUTPUT. Never log API keys or PDF bytes.
-- `listen`: POST subscription only. Verify HMAC-SHA256 (`X-PandaDoc-Signature` / shared key) and dedupe `X-PandaDoc-Webhook-Event-Id` on **ingress**, not via a FUNCTION port. Guides: https://developers.pandadoc.com/docs/webhook-setup.md
+RATE_LIMITED means PandaDoc asked you to slow down. Limits depend on the action.
+
+A name that starts with HTTP_ and a status number means PandaDoc returned an error status. 404 just after create usually means the document is not document.draft yet. 403 with forbidden_error on a status check can mean the account is over its usage credits and the document was not created.
+
+REQUEST_FAILED means the call did not finish, such as a timeout, or the file address could not be fetched.

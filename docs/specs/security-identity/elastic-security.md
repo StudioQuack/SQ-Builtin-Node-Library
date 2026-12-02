@@ -1,246 +1,272 @@
-# Elastic Security (Cases)
+ELASTIC SECURITY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/elastic-security/`
-- **Researched:** 2026-08-20
-- **Official API:** Kibana **Cases** REST API (current Kibana API docs, 2026). Not the Elasticsearch REST API.
-- **Docs:** https://www.elastic.co/docs/api/doc/kibana/group/endpoint-cases
-- **Auth:** `api_key` or `basic` — secret bindings: `api_key`, `password`
+What this node is for
+This node creates and manages Kibana cases for Elastic Security. It does not call Elasticsearch on port 9200. Case text can be personal data or threat intelligence. Do not log it.
 
-## Scope
+How it works
+Set the Kibana host with no scheme, such as kibana.example.com or kibana.example.com:5601. For a space other than the default, include /s/ and the space id after the host. Calls use HTTPS. The API key is sent as Authorization ApiKey and then the key.
 
-Manages **Kibana Cases** (Elastic Security / Observability / Stack Management owners) over the **Kibana HTTP API**. Cases do **not** live on the Elasticsearch REST API. Catalog `baseUrl` must be the **Kibana origin** (often `https://kibana.example:5601`), never the Elasticsearch `:9200` URL.
+Create case is POST /api/cases. Get case is GET /api/cases/ and the case id. List cases is GET /api/cases/_find. Update, add tag, and remove tag are PATCH /api/cases with a cases array. Each item needs the case id and the version. Delete is DELETE /api/cases with an ids query. Case status counts also use GET /api/cases/_find. The old /api/cases/status path is not used.
 
-Spaces: if `space_id` is set, prefix paths with `/s/{space_id}` (e.g. `GET /s/{space_id}/api/cases/_find`). Default space uses unprefixed `/api/cases…`.
+Comments are under /api/cases/ and the case id /comments. Create connector is POST /api/actions/connector/ and an id.
 
-Every mutating call requires header `kbn-xsrf` (any non-empty string; use `true`).
+If you choose listen, the node does not call Kibana. It waits for an inbound webhook. Set Webhook Key, the connector auth secret, and the header name. The default header is Authorization. The input port is not used in that mode.
 
-**DO NOT BUILD `listen`.** There is no official Cases **inbound** event-subscription API. The [Webhook - Case Management connector](https://www.elastic.co/docs/reference/kibana/connectors-kibana/cases-webhook-action-type) is **outbound** (Kibana pushes a case to a third-party REST API). Operators who need ingress should configure that connector (or a Kibana webhook action) themselves against StudioQuack message-event ingress — not this node.
+If the input leaves operation blank, the operation setting is used. The setting default is list-cases. The input default is create-case, so set the operation you mean.
 
-**DO NOT BUILD:** Elasticsearch `_search` against case indices; undocumented Kibana internals; `GET /api/cases/status` (removed in Kibana **9.0.0**).
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the API key on this port.
 
-## Operations (`operation` config values)
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: create-case, get-case, list-cases, update-case, delete-case, get-case-status, add-comment, get-comment, list-comments, update-comment, remove-comment, add-tag, remove-tag, create-connector, listen.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `create-case` | POST | `/api/cases` | Open a case (`owner` typically `securitySolution`) |
-| `get-case` | GET | `/api/cases/{caseId}` | Case metadata. Comments are **not** inlined — use `list-comments` |
-| `list-cases` | GET | `/api/cases/_find` | Search/filter/page cases |
-| `update-case` | PATCH | `/api/cases` | Body `{ "cases": [ { id, version, …fields } ] }`. Optimistic concurrency via `version` |
-| `delete-case` | DELETE | `/api/cases?ids=…` | Query `ids` JSON array of case ids (URL-encoded) |
-| `get-case-status` | GET | `/api/cases/_find` | **Changed.** Retired `GET /api/cases/status` (deprecated 8.1, **deleted 9.0**). Use `_find` `count_open_cases` / `count_in_progress_cases` / `count_closed_cases` |
-| `add-comment` | POST | `/api/cases/{caseId}/comments` | User comment or alert attachment (`type`: `user` \| `alert`) |
-| `get-comment` | GET | `/api/cases/{caseId}/comments/{commentId}` | One comment |
-| `list-comments` | GET | `/api/cases/{caseId}/comments/_find` | Paginated comments (replaces retired `GET /api/cases/{id}/comments`) |
-| `update-comment` | PATCH | `/api/cases/{caseId}/comments` | Update user comment; cannot change `type` or `owner` |
-| `remove-comment` | DELETE | `/api/cases/{caseId}/comments/{commentId}` | Delete one comment |
-| `add-tag` | PATCH | `/api/cases` | **No dedicated tag-add API.** GET case, append tag, PATCH with `version` + full `tags` array |
-| `remove-tag` | PATCH | `/api/cases` | **No dedicated tag-remove API.** GET case, drop tag, PATCH with `version` + remaining `tags` |
-| `create-connector` | POST | `/api/actions/connector/{id}` | Official **Kibana Actions** API (not under `/api/cases`). Case-push uses this connector id |
+caseId
+The case. Optional on the port. Required for get-case and for comment calls that use the path.
+Allowed values: the case id.
 
-Create case: https://www.elastic.co/docs/api/doc/kibana/operation/operation-createcasedefaultspace  
-Find cases: https://www.elastic.co/docs/api/doc/kibana/operation/operation-findcasesdefaultspace  
-Get case: https://www.elastic.co/docs/api/doc/kibana/operation/operation-getcasedefaultspace  
-Update: https://www.elastic.co/docs/api/doc/kibana/operation/operation-updatecasedefaultspace  
-Delete: https://www.elastic.co/docs/api/doc/kibana/operation/operation-deletecasedefaultspace  
-Add comment: https://www.elastic.co/docs/api/doc/kibana/operation/operation-addcasecommentdefaultspace  
-Get comment: https://www.elastic.co/docs/api/doc/kibana/operation/operation-getcasecommentdefaultspace  
-Find comments: https://www.elastic.co/docs/api/doc/kibana/operation/operation-findcasecommentsdefaultspace  
-Update comment: https://www.elastic.co/docs/api/doc/kibana/operation/operation-updatecasecommentdefaultspace  
-Delete comment: https://www.elastic.co/docs/api/doc/kibana/operation/operation-deletecasecommentdefaultspace  
-Create connector: https://www.elastic.co/docs/api/doc/kibana/operation/operation-post-actions-connector-id
+commentId
+The comment. Optional on the port. Required for get-comment and remove-comment.
+Allowed values: the comment id.
 
-Kibana 9 breaking notes: `GET /api/cases/status` deleted with **no same-path replacement**; use find-cases counts. https://www.elastic.co/guide/en/kibana/8.19/breaking-changes-summary.html
+title
+The case title. Optional on the port. Required for create-case.
+Allowed values: text, such as Phishing report.
 
-## Configuration parameters
+description
+The case description, in Markdown. Optional on the port. Required for create-case.
+Allowed values: text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `list-cases` | no | Chooses the row above |
-| `auth_type` | select | yes | `api_key` | no | `api_key` or `basic` |
-| `base_url` | string | yes | empty | no | **Kibana** origin, no trailing slash (not Elasticsearch) |
-| `space_id` | string | no | empty | no | Kibana space. Empty = default space |
-| `api_key` | password | if `api_key` | empty | yes | Kibana/Elastic API key. Header `Authorization: ApiKey {value}` or the key string Elastic documents for Kibana. Never on INPUT, never logged |
-| `username` | string | if `basic` | empty | no | Basic user |
-| `password` | password | if `basic` | empty | yes | Basic password. Never logged |
-| `default_owner` | string | no | `securitySolution` | no | Cases owner: `securitySolution` \| `observability` \| `cases` |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s |
-| `verify_tls` | boolean | no | `true` | no | TLS verify. Lab-only if false |
+connector
+Where the case is sent. Optional on the port. Required for create-case.
+Allowed values: an object with id, name, type, and fields. For no external system, use id none, name none, type .none, and fields null.
 
-## Ports
+settings
+Case settings. Optional on the port. Required for create-case.
+Allowed values: an object with syncAlerts and extractObservables.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation fields |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No credentials. Case text may be PII / threat intel — do not log |
+cases
+The patch body for update, add tag, and remove tag. Optional on the port. Required for those calls.
+Allowed values: an object with a cases list. Each item has id and version.
 
-FUNCTION ports: none.
+ids
+Which cases to delete. Optional. Sent on delete-case.
+Allowed values: the ids query Kibana documents, as a JSON array.
 
-## Input fields (by operation)
+id
+The connector id, or the comment id on an update. Optional. Required for create-connector. Also sent on update-comment.
+Allowed values: text from 1 to 36 characters for a new connector.
 
-### `operation = create-case`
+owner
+Who owns the case. Optional. Sent on create, list, status, and comments.
+Allowed values: securitySolution, observability, or cases.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | Case title |
-| `description` | string | yes | Description |
-| `owner` | string | no | Default instance `default_owner` |
-| `tags` | array | no | String tags (may be empty) |
-| `severity` | string | no | `low` \| `medium` \| `high` \| `critical` |
-| `connector` | object | yes | `{ id, name, type, fields }`. None-connector: `id=none`, `name=none`, `type=.none`, `fields=null` |
-| `settings` | object | yes | At least `syncAlerts` boolean |
-| `assignees` | array | no | `{ uid }` objects |
-| `category` | string | no | Category |
-| `custom_fields` | array | no | `{ key, type, value }` as documented |
+tags
+Tags on a case, or a list filter. Optional. Sent on create-case and list-cases.
+Allowed values: a list of text.
 
-### `operation = get-case`
+severity
+The case severity, or a list filter. Optional. Sent on create-case and list-cases.
+Allowed values: text the cases API accepts.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `case_id` | string | yes | Case id |
+assignees
+People assigned to a new case. Optional. Sent on create-case.
+Allowed values: a list.
 
-### `operation = list-cases`
+category
+The case category. Optional. Sent on create-case.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page (1-based) |
-| `per_page` | number | no | Page size. Clamp 1–100 |
-| `search` | string | no | Elasticsearch `simple_query_string` |
-| `status` | string | no | `open` \| `in-progress` \| `closed` |
-| `severity` | string | no | `low` \| `medium` \| `high` \| `critical` |
-| `tags` | string or array | no | Tag filter |
-| `owner` | string or array | no | Owner filter |
-| `sort_field` | string | no | Sort field as documented |
-| `sort_order` | string | no | `asc` \| `desc` |
+customFields
+Custom field values. Optional. Sent on create-case.
+Allowed values: an object.
 
-### `operation = update-case`
+page
+Which page. Optional. Sent on list-cases and list-comments.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `case_id` | string | yes | Case id (`id` in PATCH body) |
-| `version` | string | yes | Optimistic lock from GET |
-| `title` | string | no | New title |
-| `description` | string | no | New description |
-| `status` | string | no | `open` \| `in-progress` \| `closed` |
-| `severity` | string | no | Severity |
-| `tags` | array | no | **Full** replacement tag list |
-| `connector` | object | no | Connector + fields |
-| `settings` | object | no | Settings |
-| `assignees` | array | no | Assignees |
-| `custom_fields` | array | no | Custom fields |
+perPage
+How many rows. Optional. Sent on list-cases, get-case-status, and list-comments.
+Allowed values: a number.
 
-### `operation = delete-case`
+search
+A text search. Optional. Sent on list-cases.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `case_ids` | array | yes | One or more case ids. Encoded as `ids=[…]` query |
+status
+A case status filter. Optional. Sent on list-cases. This is not the node success field.
+Allowed values: text the list accepts.
 
-### `operation = get-case-status`
+sortField
+How to sort the case list. Optional. Sent on list-cases.
+Allowed values: a field name the list accepts.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `owner` | string or array | no | Filter counts to an owner |
+sortOrder
+The sort direction. Optional. Sent on list-cases and list-comments.
+Allowed values: text the list accepts.
 
-Handler: `GET /api/cases/_find?per_page=1` (+ `owner`). Map `count_open_cases`, `count_in_progress_cases`, `count_closed_cases`. Do not call `/api/cases/status`.
+type
+The comment type. Optional on the port. Required for add-comment. Also sent on update-comment.
+Allowed values: the comment type Kibana accepts.
 
-### `operation = add-comment`
+comment
+The comment text. Optional on the port. Required for add-comment. Also sent on update-comment.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `case_id` | string | yes | Case id |
-| `type` | string | yes | `user` or `alert` |
-| `comment` | string | if `user` | Comment text |
-| `owner` | string | yes | Same owner family as the case |
-| `alert_id` | string | if `alert` | Alert document id |
-| `index` | string | if `alert` | Alert index |
-| `rule` | object | if `alert` | `{ id, name }` as documented |
+alertId
+An alert to attach to a comment. Optional. Sent on add-comment.
+Allowed values: the alert id.
 
-### `operation = get-comment`
+index
+The alert index. Optional. Sent on add-comment.
+Allowed values: an index name.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `case_id` | string | yes | Case id |
-| `comment_id` | string | yes | Comment id |
+rule
+The detection rule for a comment. Optional. Sent on add-comment.
+Allowed values: the rule object the comment accepts.
 
-### `operation = list-comments`
+version
+The comment version. Optional. Sent on update-comment.
+Allowed values: the version string. Kibana rejects a stale version.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `case_id` | string | yes | Case id |
-| `page` | number | no | Page |
-| `per_page` | number | no | Page size. Clamp 1–100 |
-| `sort_order` | string | no | `asc` \| `desc` |
+name
+The connector name. Optional on the port. Required for create-connector.
+Allowed values: text.
 
-### `operation = update-comment`
+connector_type_id
+The kind of connector. Optional on the port. Required for create-connector.
+Allowed values: the connector type id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `case_id` | string | yes | Case id |
-| `comment_id` | string | yes | Comment id (`id` in body) |
-| `version` | string | yes | Comment version |
-| `comment` | string | yes | New text (user comments) |
-| `type` | string | yes | Must remain `user` (API forbids type change) |
-| `owner` | string | yes | Must remain unchanged |
+config
+Connector configuration. Optional. Sent on create-connector.
+Allowed values: an object.
 
-### `operation = remove-comment`
+secrets
+Connector secrets. Optional. Sent on create-connector. Never log them.
+Allowed values: an object of secrets.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `case_id` | string | yes | Case id |
-| `comment_id` | string | yes | Comment id |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. The API key is never included.
 
-### `operation = add-tag` | `remove-tag`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Kibana returns a status from 200 to 299.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `case_id` | string | yes | Case id |
-| `tag` | string | yes | Tag to add or remove |
+http_status
+The status code from Kibana.
+Allowed values: a number.
 
-Handler: GET case → mutate `tags` (add: append unique; remove: filter) → PATCH `/api/cases` with `id`, `version`, `tags`. If `version` conflict (409), return `{ error }` with `http_status=409` (no silent retry loop).
+data
+The parsed body, or the webhook event. Do not log case text.
+Allowed values: an object.
 
-### `operation = create-connector`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Connector id (path). Length 1–36 as documented |
-| `name` | string | yes | Display name |
-| `connector_type_id` | string | yes | e.g. `.cases-webhook`, `.jira`, `.servicenow`, `.none` |
-| `config` | object | yes | Type-specific config. Never log |
-| `secrets` | object | no | Type-specific secrets. **Secret-bearing.** Never log, never echo on OUTPUT |
+Operation
+Required. The call used when input operation is blank. Default list-cases.
+Allowed values: the same list as the input operation, including listen.
 
-## Output fields (by operation)
+Kibana host
+Required. The host only, with no scheme. Not an Elasticsearch host.
+Allowed values: a host, an optional port, and an optional /s/space id.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `case` | object | create/get/update/add-tag/remove-tag/add-comment/update-comment 2xx | Case payload (`id`, `version`, `title`, `status`, `tags`, `owner`, `severity`, counts, `connector`, …). Update/comment APIs often return the **full case** |
-| `cases` | array | list-cases 2xx | `cases` array from `_find` |
-| `page` | number | list-cases / list-comments | Page |
-| `per_page` | number | list-cases / list-comments | Page size |
-| `total` | number | list-cases / list-comments | Total hits |
-| `count_open_cases` | number | list-cases / get-case-status | Open count |
-| `count_in_progress_cases` | number | list-cases / get-case-status | In-progress count |
-| `count_closed_cases` | number | list-cases / get-case-status | Closed count |
-| `comment` | object | get-comment 2xx | Single comment |
-| `comments` | array | list-comments 2xx | Comment page |
-| `connector` | object | create-connector 2xx | Created connector **without** `secrets` |
-| `error` | string | failure | No credentials |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 / 30 |
+API key
+Required. Sent as Authorization ApiKey and the key. Never log it.
+Allowed values: a Kibana or Elastic API key.
 
-## Legal
+Tags
+Optional. A stored tag list for create or list.
+Allowed values: a list, or empty.
 
-- Kibana Cases API: https://www.elastic.co/docs/api/doc/kibana/group/endpoint-cases
-- Elastic license / subscription (connectors and Security solution features may require a paid license): https://www.elastic.co/pricing and the operator’s Elastic agreement / EULA
-- Case bodies often contain **threat intel, alert context, and personal data**. Minimize fields. Never log descriptions, comments, or connector secrets.
-- Kibana feature privileges: Cases `read` vs `all` (+ `delete` sub-feature for delete).
+Assignees
+Optional. Stored assignees for create-case.
+Allowed values: a list, or empty.
 
-## Implementation notes
+Category
+Optional. A stored category.
+Allowed values: text, or empty.
 
-- JDK HTTP only. No Elastic client SDK.
-- `base_url` must not look like Elasticsearch (`/_cluster`, port `9200` alone is not proof — document Kibana). If the operator points at ES, 404s are expected.
-- Headers: `Content-Type: application/json`, `kbn-xsrf: true`, `Authorization` as above. **Never log Authorization.**
-- TLS verified by default. Timeout 25 s. Body cap 2 MiB. `Redirect.NEVER`.
-- URL-encode path ids. DELETE `ids` query: JSON array percent-encoded.
-- 401/403/404/409/429/5xx → OUTPUT `{ error }` + `http_status`. No throw past dispatch. No inner retry loop.
+Settings
+Optional. Stored case settings. Required on the call when the input settings object is empty.
+Allowed values: an object with syncAlerts and extractObservables, or empty.
+
+Description
+Optional. A stored description. Required on create when the input is empty.
+Allowed values: Markdown text, or empty.
+
+Title
+Optional. A stored title. Required on create when the input is empty.
+Allowed values: text, or empty.
+
+Customfields
+Optional. Stored custom fields.
+Allowed values: an object, or empty.
+
+Connector
+Optional. A stored connector object. Required on create when the input is empty.
+Allowed values: an object, or the none connector described above.
+
+Owner
+Optional. A stored owner.
+Allowed values: securitySolution, observability, or cases, or empty.
+
+Severity
+Optional. A stored severity.
+Allowed values: text, or empty.
+
+Caseid
+Optional. A stored case id.
+Allowed values: a case id, or empty.
+
+Page
+Optional. A stored page number.
+Allowed values: a number, or empty.
+
+Sortfield
+Optional. A stored sort field.
+Allowed values: text, or empty.
+
+Status
+Optional. A stored case status filter. This is not the output status.
+Allowed values: text, or empty.
+
+Perpage
+Optional. A stored page size.
+Allowed values: a number, or empty.
+
+Search
+Optional. A stored search string.
+Allowed values: text, or empty.
+
+Sortorder
+Optional. A stored sort direction.
+Allowed values: text, or empty.
+
+Timeout (seconds)
+Optional. How long to wait. Default 25.
+Allowed values: a positive number of seconds.
+
+Webhook Key
+Optional. Required when operation is listen.
+Allowed values: a webhook key from the engine.
+
+Webhook Connector Auth Secret
+Optional. Required when operation is listen if the sender signs the call. Checked against the named header. Never log it.
+Allowed values: the shared secret.
+
+Webhook Auth Header Name
+Optional. Which header carries that secret. Default Authorization.
+Allowed values: a header name.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
+
+INVALID_INPUT means create is missing title, description, connector, or settings, a case path is missing caseId, a comment update is missing version, or a connector is missing id, name, or connector_type_id.
+
+AUTH_FAILED means the API key was rejected or the space in the host is wrong.
+
+RATE_LIMITED means Kibana asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Kibana returned an error status. An update with an old version fails. get-case-status is a find, not the retired status path.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

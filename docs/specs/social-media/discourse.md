@@ -1,131 +1,143 @@
-# Discourse
+Discourse
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/discourse/`
-- **Researched:** 2026-08-20
-- **Official API:** Discourse REST (OpenAPI “latest” on docs.discourse.org)
-- **Docs:** https://docs.discourse.org/ · conceptual guides on https://meta.discourse.org
-- **Auth:** api_key — secret bindings: `api_key` (`api_username` is an identity header, not a password, but treat it as sensitive in logs)
+What this node is for
 
-## Scope
+Discourse REST, topics, posts, users, search. Official Discourse REST at the forum origin (the operation list baseUrl defaults to https://try.discourse.org, replace with the customer forum origin). Auth header Api-Key from secret api_key; extra headers send required Api-Username: {api_username}.
 
-One node for a **customer-hosted or Discourse-hosted** forum. Base URL is operator-configured (`url`). Authenticated calls send headers `Api-Key` and `Api-Username` together (missing username → 403). Operations are **only** documented OpenAPI paths from https://docs.discourse.org/ — do not reverse-engineer admin UI routes that are absent from that spec.
+How it works
 
-`url` is customer egress (SSRF guard + allowlist). `trigger` is **inbound only**: Discourse Admin webhooks (HMAC `X-Discourse-Event-Signature`) are documented on Meta and in Discourse core, but **creating** a webhook is not in the public OpenAPI snapshot fetched 2026-08-20. Operators create the webhook in Discourse Admin pointing at StudioQuack ingress; this node verifies and normalizes.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting api_key is sent in the Api-Key header. The service address starts at https://{forum_host}. Every call also sends Api-Username set to {api_username}. Customer owns the forum and key. Docs: https://docs.discourse.org/.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `topic_create` | POST | `/posts.json` | New topic: `title` + `raw` (no `topic_id`) |
-| `topic_get` | GET | `/t/{id}.json` | One topic + post stream |
-| `post_create` | POST | `/posts.json` | Reply: `topic_id` + `raw` |
-| `user_get` | GET | `/u/{username}.json` | One user by username |
-| `search` | GET | `/search.json` | Search (`q`, optional `page`) |
-| `trigger` | — | inbound webhook | `ingest` (verify signature). No OpenAPI create. |
+topic_create
+Topic Create. Method POST. Path /posts.json. The call requires title and raw. Body fields: title, raw, category, tags, and target_recipients.
 
-Undocumented Discourse endpoints are omitted, not listed as “later”.
+topic_get
+Topic Get. Method GET. Path /t/{topic_id}.json. The call requires topic_id.
 
-## Configuration parameters
+post_create
+Post Create. Method POST. Path /posts.json. The call requires raw and topic_id. Body fields: raw, topic_id, and reply_to_post_number.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | Chooses the row above |
-| `url` | string | yes | empty | no | Forum origin e.g. `https://forum.example.com` (no trailing path). HTTPS required. SSRF-checked. |
-| `api_key` | password | yes | empty | yes | Admin/user API key from Discourse Admin → API. Header `Api-Key`. Never on INPUT. |
-| `api_username` | string | yes | empty | no | Header `Api-Username` (acts as this user, including `system`). Required with the key. |
-| `webhook_secret` | password | no | empty | yes | Discourse webhook “secret” for HMAC-SHA256. Required for `trigger` ingest. |
-| `timeout_seconds` | number | no | `25` | no | Floor 1 s |
+user_get
+User Get. Method GET. Path /u/{username}.json. The call requires username.
 
-## Ports
+search
+Search. Method GET. Path /search.json. The call requires q. Query fields: q.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
+trigger
+Trigger (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-FUNCTION ports: none.
+Input port: input
 
-## Input fields (by operation)
+This port is required. Send one object. Per-operation fields. topic_create needs title + raw (category optional numeric id). topic_get needs topic_id. post_create needs raw + topic_id. user_get needs username. search needs q. Do not put api_key here. Example: {"operation":"topic_get","topic_id":"123"}.
 
-### `operation = topic_create`
+operation
+When this is not empty, it overrides the setting. Accepted values: topic_create, topic_get, post_create, user_get, search, trigger. trigger (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port).
+Optional.
+Allowed values: topic_create (Topic Create), topic_get (Topic Get), post_create (Post Create), user_get (User Get), search, or trigger (Trigger (Incoming)). Default is topic_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | Topic title |
-| `raw` | string | yes | Markdown/plain body |
-| `category` | number | no | Category id |
-| `embed_url` | string | no | Associate an external URL (comments-on-blog) |
-| `external_id` | string | no | Remote id |
-| `auto_track` | boolean | no | Default true on Discourse |
+forum_host
+Discourse forum hostname only (no scheme). Also config. Example: meta.discourse.org.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = topic_get`
+title
+Topic_create title. Required for topic_create.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Topic id |
+raw
+Markdown body for topic_create / post_create. Official raw.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = post_create`
+category
+Numeric category id for topic_create (not a slug). Optional. Example: 4.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `topic_id` | number | yes | Existing topic |
-| `raw` | string | yes | Body |
-| `reply_to_post_number` | number | no | Reply to a post number inside the topic |
+topic_id
+Topic id for topic_get (GET /t/{topic_id}.json) and post_create. Example: '123'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = user_get`
+username
+Discourse username for user_get (GET /u/{username}.json). Example: 'alice'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `username` | string | yes | Path `{username}` |
+q
+Search query for search (GET /search.json). Same operators as on-site search. Example: 'workflow after:2026-01-01'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = search`
+tags
+Topic_create tag names.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `q` | string | yes | Search query (filters `@user`, `#category`, `tags:`, `after:`, `in:`, `order:` as documented) |
-| `page` | number | no | Page (example `page=1`) |
+target_recipients
+Topic_create PM recipients, comma-separated usernames.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = trigger`
+reply_to_post_number
+Post_create reply_to_post_number.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | string | yes | `ingest` only |
-| `payload` | object | yes | JSON body (`post` / `topic` / `user` / `ping` keys as Discourse sends) |
-| `headers` | object | yes | `X-Discourse-Event-Signature`, `X-Discourse-Event-Type`, `X-Discourse-Event`, `X-Discourse-Event-Id`, `X-Discourse-Instance` |
+Output port: output
 
-## Output fields (by operation)
+This port is required. You receive one object. Success: status=ok, http_status, data (forum JSON). Inbound webhook events () emit normalized event data on output. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `topic_id` | number | topic / post create | Topic id |
-| `post_id` | number | create | Post `id` |
-| `topic` | object | `topic_get` | `{ id, title, slug, posts_count, closed, category_id }` plus capped `post_stream` (first N posts, max body cap) |
-| `user` | object | `user_get` | Public profile fields; omit emails (`/u/{username}/emails.json` is a **different** OpenAPI op — do not call it from `user_get`) |
-| `posts` | array | `search` | Search hits (ids, usernames, excerpts) |
-| `users` | array | `search` | User hits |
-| `event` | object | `trigger` | `{ event_type, event_name, instance, data }` after HMAC OK |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After`; Discourse defaults discussed on Meta: ~60 anon / ~200 authed per 60 s per user (site-configurable). 60 on 429; 30 on 5xx/timeout |
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Legal
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-- [Discourse API docs](https://docs.discourse.org/) · operator’s own forum Terms of Service and privacy policy
-- Customer egress: the daemon calls **only** the configured `url` host. SSRF guard must reject link-local, metadata IPs, and off-allowlist hosts.
-- Posts and usernames are personal data. Do not log `raw` / `cooked`. Do not fetch email endpoints unless a future spec adds an explicit `user_emails` op with a legal basis.
-- Webhook HMAC: `X-Discourse-Event-Signature: sha256={hex}` over the **raw body** with `webhook_secret` ([Discourse emit_web_hook_event](https://github.com/discourse/discourse/blob/master/app/jobs/regular/emit_web_hook_event.rb)).
-- Rate limits are **per site** (admin settings). Honor 429.
+data
+Provider JSON (topic, post, user, or search hits).
+Optional.
+Allowed values: an object. Default is an empty object.
 
-## Implementation notes
+Settings
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Join `url` + path with a single slash. Reject `url` that is not `https:` (or operator-allowed `http:` for lab instances — default deny http).
-- Headers: `Api-Key`, `Api-Username`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`. POST JSON: `Content-Type: application/json`.
-- Empty `api_key` or `api_username` → `{ error }` no HTTP.
-- Response cap **1_000_000** bytes. Timeout 25 s.
-- `trigger` ingest: if `webhook_secret` bound, require valid HMAC; mismatch → `{ error }` no engine correlate. `ping` event body `{ "ping": "OK" }` → `{ status: "ok", event: { event_type: "ping" } }`.
-- No in-handler retry loop.
-- Logs: operation, HTTP status, topic_id/post_id — never `api_key`, never post bodies.
+operation
+Default operation when input.operation is blank. Accepted values: topic_create, topic_get, post_create, user_get, search, trigger. Selecting trigger (incoming webhook) reveals webhook_key (the webhook key), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: topic_create (Topic Create), topic_get (Topic Get), post_create (Post Create), user_get (User Get), search, or trigger (Trigger (Incoming)). Default is topic_create.
+
+API key
+Discourse API key (StudioQuack secret). Sent as header Api-Key. Never log or place on INPUT. Admin to API to New API Key. Pair with config api_username (extra headers Api-Username).
+Required.
+Allowed values: the secret value.
+
+API username
+Discourse acting username sent as Api-Username (required with Api-Key). Example: 'system'.
+Required.
+Allowed values: any text.
+
+Forum Host
+Discourse forum hostname only (no scheme). Interpolated as https://{forum_host}. Example: meta.discourse.org.
+Required.
+Allowed values: any text. Default is try.discourse.org.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 25. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional. The form shows this when the operation is trigger.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

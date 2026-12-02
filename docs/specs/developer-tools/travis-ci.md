@@ -1,114 +1,158 @@
-# Travis CI
+TRAVIS CI
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/travis-ci/`
-- **Researched:** 2026-08-20
-- **Official API:** Travis CI API **V3** (hypermedia REST)
-- **Docs:** https://docs.travis-ci.com/user/developer/ · explorer https://developer.travis-ci.com/
-- **Auth:** api_key — secret binding: `apiToken` (header `Authorization: token {apiToken}`)
-- **Liveness (2026-08-20):** `GET https://api.travis-ci.com/` with `Travis-API-Version: 3` returned **HTTP 200** and a V3 home document (`@type: home`). `GET https://api.travis-ci.org/` returned **HTTP 404**. **`.org` is dead; do not call it.**
+What this node is for
 
-## Scope
+This node is for Travis CI. Travis CI API v3.
+Docs: https://docs.travis-ci.com/user/developer/ and https://developer.travis-ci.com/.
+Operations: build_get, build_list, build_cancel, build_restart, build_trigger.
+V3 sends header Travis-API-Version: 3 via extraHeaders (https://docs.travis-ci.com/user/triggering-builds/).
+Auth secret api_token is instance config only (never on INPUT, never logged).
+Failures are output.error.
 
-One node for Travis CI **com** (and optional Enterprise base URL). Operations: get/list/cancel/restart/trigger builds via API V3.
+How it works
 
-**Dropped:** API V2 / V2.1 (`Accept: application/vnd.travis-ci.2.1+json`). Travis documented V2 deprecation years ago; V3 is the current explorer surface. **Dropped host:** `api.travis-ci.org` (org shutdown completed 2021; confirmed 404 on 2026-08-20). Catalog `orgOrCom` → implement as `host` default `com` only.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_token is sent on the Authorization header after token.
+The base address is https://api.travis-ci.com.
+Every request also sends Travis-API-Version set to 3.
 
-Do not scrape travis-ci.com HTML.
+Operations
 
-## Operations (`operation` config values)
+build_get
+GET https://api.travis-ci.com/build/{build_id}
+Required fields: build_id.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `build_get` | GET | `/build/{build.id}` | One build by numeric id |
-| `build_list` | GET | `/repo/{repository.slug}/builds` | Builds for a repo (slug URL-encoded, `/` → `%2F`) |
-| `build_cancel` | POST | `/build/{build.id}/cancel` | Cancel a running build |
-| `build_restart` | POST | `/build/{build.id}/restart` | Restart a completed/canceled build |
-| `build_trigger` | POST | `/repo/{repository.slug}/requests` | Create a request (API trigger). Body `{ "request": { "branch", "message", "config"? } }` |
+build_list
+GET https://api.travis-ci.com/repo/{slug}/builds
+Required fields: slug.
+Query fields: limit, offset, state, event_type, branch, sort_by.
 
-Also documented but **not** catalogued: `POST /build/{id}/priority` (omit). List-for-current-user `GET /builds` is optional extra; prefer repo-scoped `build_list`.
+build_cancel
+POST https://api.travis-ci.com/build/{build_id}/cancel
+Required fields: build_id.
 
-## Configuration parameters
+build_restart
+POST https://api.travis-ci.com/build/{build_id}/restart
+Required fields: build_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `build_get` | no | Chooses the row above |
-| `apiToken` | password | yes | empty | yes | Travis API token (`travis token --pro`). Header `Authorization: token …`. Never on INPUT. |
-| `host` | select | no | `com` | no | `com` → `https://api.travis-ci.com`. Do not offer `org`. |
-| `baseUrl` | string | no | empty | no | Travis CI **Enterprise** API origin (e.g. `https://travis.example.com/api`). If set, overrides `host`. HTTPS required. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1. |
+build_trigger
+POST https://api.travis-ci.com/repo/{slug}/requests
+Required fields: slug.
+Body fields: branch, sha, message, config, merge_mode.
+branch is sent as request.branch.
+sha is sent as request.sha.
+message is sent as request.message.
+config is sent as request.config.
+merge_mode is sent as request.merge_mode.
 
-## Ports
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo `apiToken` |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-## Input fields (by operation)
+operation
+Optional. Text. Which official API call to run. Prefer the instance config operation select. Example: 'build_get'.
+Allowed values: build_get, build_list, build_cancel, build_restart, or build_trigger.
 
-### `operation = build_get` | `build_cancel` | `build_restart`
+build_id
+Optional. Text. Travis build id for build_get, build_cancel, build_restart. Example: 123456789.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is build_get, build_cancel, or build_restart.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `build_id` | number | yes | Travis build id |
+slug
+Optional. Text. Repository slug owner/name, URL-encoded as owner%2Fname in the path. Required for build_list and build_trigger. Example: travis-ci%2Ftravis-core.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is build_list or build_trigger.
 
-### `operation = build_list`
+limit
+Optional. A number. build_list page size (Travis v3 limit). Positive integer. Example: 25.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on build_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repo_slug` | string | yes | `owner/name` (handler encodes `/` as `%2F`) |
-| `limit` | number | no | Page size (default 25, cap 100) |
-| `offset` | number | no | Pagination offset |
-| `state` | string | no | Filter `build.state` (e.g. `passed`, `failed`, `started`) |
-| `branch` | string | no | Query `branch.name` |
-| `event_type` | string | no | e.g. `push`, `pull_request`, `api` |
+offset
+Optional. A number. build_list offset for pagination. Non-negative integer. Example: 0.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on build_list as query.
 
-### `operation = build_trigger`
+branch
+Optional. Text. Git branch to build (build_trigger) or filter (build_list). Example: master. Nested as request.branch on trigger.
+Allowed values: text. Leave it empty to omit it.
+Also sent on build_list as query, build_trigger as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repo_slug` | string | yes | `owner/name` |
-| `branch` | string | no | Default `master` only if omitted **and** caller intends default branch — prefer requiring `branch`. If blank → `{ error }` no HTTP. |
-| `message` | string | no | Request message |
-| `sha` | string | no | Commit SHA if Travis accepts `request.sha` |
-| `config` | object | no | Overrides keys in `.travis.yml` (`request.config`) |
+sha
+Optional. Text. Commit SHA to build on build_trigger. Omit to use the branch tip. Example: bf944c952724dd2f00ff0c466a5e217d10f73bea.
+Allowed values: text. Leave it empty to omit it.
+Also sent on build_trigger as body.
 
-`request.token` (GitHub webhook token) is **DEPRECATED** on the V3 create-request body — do not send it.
+message
+Optional. Text. Commit/request message override on build_trigger. Example: API build. Nested as request.message.
+Allowed values: text. Leave it empty to omit it.
+Also sent on build_trigger as body.
 
-## Output fields (by operation)
+config
+Optional. An object. Travis job config overlay on build_trigger (env, script, and similar values). Keys override.travis.yml. Example: {"script":"echo FOO"}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on build_trigger as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `build` | object | get/cancel/restart | id, number, state, duration, event_type, started_at, finished_at, branch, commit (sha/message) |
-| `builds` | array | `build_list` | Same summary fields |
-| `@pagination` | object | `build_list` | Travis pagination object if present |
-| `request` | object | `build_trigger` | Pending request id, remaining_requests, repository slug |
-| `error` | string | failure | No token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After`; else 30–60 with jitter |
+merge_mode
+Optional. Text. How request.config merges with.travis.yml on build_trigger. Example: deep_merge.
+Allowed values: deep_merge_append, deep_merge, merge, or replace.
+Also sent on build_trigger as body.
 
-## Legal
+state
+Optional. Text. build_list filter. Accepted: created or started or passed or failed or canceled or errored. Example: passed.
+Allowed values: text. Leave it empty to omit it.
+Also sent on build_list as query.
 
-- API overview: https://docs.travis-ci.com/user/developer/
-- V3 explorer: https://developer.travis-ci.com/
-- Authentication: https://developer.travis-ci.com/authentication
-- Build resource: https://developer.travis-ci.com/resource/build
-- Requests (trigger): https://developer.travis-ci.com/resource/requests
-- `.org` shutdown: https://www.travis-ci.com/blog/2021-05-07-orgshutdown/ — do not target org.
-- Operator must hold a Travis account/token and comply with Travis CI terms for their plan. Build logs may include personal data.
-- Rate limits are not a single published number; honor 429.
+event_type
+Optional. Text. build_list filter. Accepted: push or pull_request then a vertical bar then api then a vertical bar then cron. Example: api.
+Allowed values: text. Leave it empty to omit it.
+Also sent on build_list as query.
 
-## Implementation notes
+sort_by
+Optional. Text. build_list sort. Example: id:desc. Official Travis v3 collection sort_by.
+Allowed values: text. Leave it empty to omit it.
+Also sent on build_list as query.
 
-- JDK HTTP only. TLS on. `Redirect.NEVER`.
-- Every request headers: `Travis-API-Version: 3`, `Authorization: token {apiToken}`, `User-Agent: StudioQuack/1.0`, `Accept: application/json`, `Content-Type: application/json` on POST.
-- Origin: `baseUrl` if set, else `https://api.travis-ci.com`. **Never** `https://api.travis-ci.org`.
-- Empty token → `{ error: "Missing Travis API token. Bind apiToken in node parameters." }` — no HTTP.
-- Body cap **8 MiB**. 429: retry up to 3 times with jitter then `{ error, http_status: 429 }`.
-- Logs: operation, build id / repo slug, status — never token, never `.travis.yml` secrets inside `config`.
-- Failures → `{ error }` on OUTPUT.
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Official API operation.
+Allowed values: build_get, build_list, build_cancel, build_restart, or build_trigger.
+Default: build_get.
+
+Api Token
+Required. Secret text. Travis CI API token. Authorization: token the token. Header Travis-API-Version: 3 is sent via extraHeaders. travis-ci.com (org is legacy).
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

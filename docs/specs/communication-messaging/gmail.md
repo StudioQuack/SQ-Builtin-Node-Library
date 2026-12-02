@@ -1,280 +1,515 @@
-# Gmail
+GMAIL
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/gmail/`
-- **Researched:** 2026-08-20
-- **Official API:** Gmail API v1 (`gmail.googleapis.com`)
-- **Docs:** https://developers.google.com/workspace/gmail/api/reference/rest
-- **Auth:** `oauth2` (user refresh) or `service_account` + domain-wide delegation (discouraged) — secret binding: `oauth_refresh_token` / `service_account_json`
+What this node is for
+Gmail via the official Google Gmail API v1. Base https://gmail.googleapis.com/gmail/v1.
 
-## Scope
+How it works
+Docs: https://developers.google.com/gmail/api/reference/rest. Restricted Gmail scopes
+need Google CASA/verification. Never log message bodies. Receives users.watch
+notifications via Cloud Pub/Sub HTTP push. Cross-ref none. this node (api_spec.json).
+OUTPUT is {status,http_status,data} or {error}. Attachments belong inside raw (URL-safe
+base64 RFC 2822); this node does not send a separate file. Inbound webhooks: selecting
+the :listen operation (listen) via webhook_key ($webhookKeyRef) + provider
+signing/verification config (webhook_secret, webhook_header_name) blocks the canvas
+INPUT port and compiles as a webhook-triggered Message Start (or binds to any Activity's
+MESSAGE Boundary Event). The usual host is https://gmail.googleapis.com/gmail/v1. The
+access_token setting is sent in the Authorization header as a bearer token. If
+timeout_seconds is empty, the call waits 25 seconds. Each operation does one call. The
+public Gmail send method also has an upload address. This node calls POST
+/users/{user_id}/messages/send on https://gmail.googleapis.com/gmail/v1.
 
-Calls the **official Gmail API v1** over HTTPS (`https://gmail.googleapis.com/gmail/v1/…`, upload host `https://gmail.googleapis.com/upload/gmail/v1/…`) to send, read, label, draft, and thread mail for one mailbox. Auth is a Google OAuth 2.0 access token minted from a stored refresh token (delegated user) or, only when a Workspace admin has enabled it, a service-account JWT with domain-wide delegation impersonating `user_id`. There is no Google client library — JDK HTTP + RS256 JWT (same pattern as Google Sheets).
+send-message
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages/send. This
+call needs raw.
 
-`listen` is **users.watch** plus **Google Cloud Pub/Sub**. The node does not scrape IMAP/POP, does not poll `users.messages.list` as a fake trigger, and does not use Gmail MCP.
+reply-message
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages/send. This
+call needs raw, threadId.
 
-**Do not build:** IMAP/POP scrape; `users.messages.import` / `insert` (mailbox-injection, not first-class workflow send); Gmail settings/CSE/S/MIME/delegates/filters; batch admin dumps.
+get-message
+Sends GET https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages/{id}. This call
+needs id.
 
-## Operations (`operation` config values)
+list-messages
+Sends GET https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages. This call has
+no required input fields of its own.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `send-message` | POST | `/gmail/v1/users/{userId}/messages/send` (multipart upload: `/upload/gmail/v1/users/{userId}/messages/send`) | Send a new RFC 2822 message. Body is `raw` base64url MIME. Quota 100 units. |
-| `reply-message` | POST | `/gmail/v1/users/{userId}/messages/send` | Reply to `message_id`. Handler loads the source, sets `threadId`, `In-Reply-To`, `References`, matching `Subject`. |
-| `get-message` | GET | `/gmail/v1/users/{userId}/messages/{id}` | Fetch one message. `format=metadata\|full\|raw\|minimal`. |
-| `list-messages` | GET | `/gmail/v1/users/{userId}/messages` | List ids (`q`, `labelIds`, `pageToken`, `maxResults` ≤ 500). |
-| `delete-message` | DELETE | `/gmail/v1/users/{userId}/messages/{id}` | **Permanent** delete. Needs `https://mail.google.com/` (restricted). Prefer `trash-message`. |
-| `trash-message` | POST | `/gmail/v1/users/{userId}/messages/{id}/trash` | Move to Trash (recoverable). First-class; not in catalog seed. |
-| `untrash-message` | POST | `/gmail/v1/users/{userId}/messages/{id}/untrash` | Restore from Trash. First-class; not in catalog seed. |
-| `mark-read` | POST | `/gmail/v1/users/{userId}/messages/{id}/modify` | `removeLabelIds: ["UNREAD"]`. |
-| `mark-unread` | POST | `/gmail/v1/users/{userId}/messages/{id}/modify` | `addLabelIds: ["UNREAD"]`. |
-| `add-label-message` | POST | `/gmail/v1/users/{userId}/messages/{id}/modify` | `addLabelIds`. |
-| `remove-label-message` | POST | `/gmail/v1/users/{userId}/messages/{id}/modify` | `removeLabelIds`. |
-| `get-attachment` | GET | `/gmail/v1/users/{userId}/messages/{messageId}/attachments/{id}` | Download one MIME part. OUTPUT `file` is a platform ref-id (never inline bytes). First-class; not in catalog seed. |
-| `create-draft` | POST | `/gmail/v1/users/{userId}/drafts` | Create a `DRAFT`. Same MIME rules as send. |
-| `send-draft` | POST | `/gmail/v1/users/{userId}/drafts/send` | Send an existing draft. Quota 100 units. First-class; not in catalog seed. |
-| `get-draft` | GET | `/gmail/v1/users/{userId}/drafts/{id}` | Fetch one draft. |
-| `list-drafts` | GET | `/gmail/v1/users/{userId}/drafts` | Page drafts. |
-| `update-draft` | PUT | `/gmail/v1/users/{userId}/drafts/{id}` | Replace draft MIME. First-class; not in catalog seed. |
-| `delete-draft` | DELETE | `/gmail/v1/users/{userId}/drafts/{id}` | Permanently delete a draft. |
-| `create-label` | POST | `/gmail/v1/users/{userId}/labels` | Create a user label. |
-| `get-label` | GET | `/gmail/v1/users/{userId}/labels/{id}` | Fetch one label. |
-| `list-labels` | GET | `/gmail/v1/users/{userId}/labels` | List system + user labels. |
-| `delete-label` | DELETE | `/gmail/v1/users/{userId}/labels/{id}` | Delete a user label (not `INBOX`/`SENT`/…). |
-| `get-thread` | GET | `/gmail/v1/users/{userId}/threads/{id}` | Fetch a thread (quota 40). |
-| `list-threads` | GET | `/gmail/v1/users/{userId}/threads` | List threads (`q`, `labelIds`, paging). |
-| `reply-thread` | POST | `/gmail/v1/users/{userId}/messages/send` | Reply using `thread_id` (latest message headers). |
-| `trash-thread` | POST | `/gmail/v1/users/{userId}/threads/{id}/trash` | Trash every message in the thread. |
-| `untrash-thread` | POST | `/gmail/v1/users/{userId}/threads/{id}/untrash` | Restore the thread. |
-| `delete-thread` | DELETE | `/gmail/v1/users/{userId}/threads/{id}` | Permanent thread delete (restricted scope). |
-| `add-label-thread` | POST | `/gmail/v1/users/{userId}/threads/{id}/modify` | `addLabelIds` on the thread. |
-| `remove-label-thread` | POST | `/gmail/v1/users/{userId}/threads/{id}/modify` | `removeLabelIds` on the thread. |
-| `listen` | POST + inbound | `/gmail/v1/users/{userId}/watch` then Pub/Sub push; deltas via `GET /gmail/v1/users/{userId}/history` | Mailbox change trigger. Renew watch ≤ 7 days (daily recommended). |
+delete-message
+Sends DELETE https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages/{id}. This
+call needs id.
 
-`listen` is an operation on **this** node. StudioQuack correlation (send-and-wait) is **not** a Gmail RPC and is omitted.
+mark-read
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages/{id}/modify.
+This call needs id.
 
-## Configuration parameters
+mark-unread
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages/{id}/modify.
+This call needs id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-message` | no | Chooses the row above. |
-| `auth_type` | select | yes | `oauth2` | no | `oauth2` (user refresh) \| `service_account` (Workspace DWD only). |
-| `oauth_client_id` | string | if `oauth2` | — | no | Google Cloud OAuth client id. |
-| `oauth_client_secret` | password | if `oauth2` | — | **yes** | OAuth client secret. Never logged. |
-| `oauth_refresh_token` | password | if `oauth2` | — | **yes** | Long-lived refresh token. Token POST to `https://oauth2.googleapis.com/token`. Never on INPUT. |
-| `service_account_json` | password | if `service_account` | — | **yes** | Downloaded key JSON (`client_email` + PKCS8 `private_key`). Same shape as Google Sheets. |
-| `user_id` | string | no | `me` | no | Gmail `{userId}`. Use `me` for the OAuth subject. For DWD, the impersonated mailbox (email). |
-| `gmail_scope` | string | no | `https://www.googleapis.com/auth/gmail.modify` | no | Space-separated scopes. Prefer `gmail.modify` (no permanent delete). Use `https://mail.google.com/` only for `delete-message` / `delete-thread`. Restricted scopes need CASA/verification. |
-| `pubsub_topic` | string | `listen` | — | no | `projects/{project}/topics/{topic}`. Grant publish to `gmail-api-push@system.gserviceaccount.com`. |
-| `watch_label_ids` | string | no | `INBOX` | no | Comma-separated label ids for `users.watch` (`labelIds`). |
-| `watch_label_filter_behavior` | select | no | `INCLUDE` | no | `INCLUDE` \| `EXCLUDE` (`labelFilterBehavior`). |
-| `timeout_seconds` | number | no | `30` | no | Connect+read timeout per Gmail/token call. 0/negative → 30. Send/upload may use `upload_timeout_seconds`. |
-| `upload_timeout_seconds` | number | no | `120` | no | Timeout for `/upload/gmail/v1/…` (MIME with attachments). |
-| `max_message_bytes` | number | no | `26214400` | no | Cap on assembled MIME before send (25 MiB Gmail limit). Over → `{ error }` without calling Google. |
+add-label-message
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages/{id}/modify.
+This call needs id.
 
-File payloads use type `file` (platform ref-id), never inline bytes.
+remove-label-message
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages/{id}/modify.
+This call needs id.
 
-## Ports
+create-draft
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/drafts. This call needs
+raw.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. Optional `user_id` override. Attachments are `file` ref-ids. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens, MIME `raw`, or message bodies. |
+get-draft
+Sends GET https://gmail.googleapis.com/gmail/v1/users/{user_id}/drafts/{id}. This call
+needs id.
 
-FUNCTION ports: none.
+list-drafts
+Sends GET https://gmail.googleapis.com/gmail/v1/users/{user_id}/drafts. This call has no
+required input fields of its own.
 
-## Input fields (by operation)
+delete-draft
+Sends DELETE https://gmail.googleapis.com/gmail/v1/users/{user_id}/drafts/{id}. This
+call needs id.
 
-Shared send/draft MIME fields (`send-message`, `reply-message`, `reply-thread`, `create-draft`, `update-draft`):
+create-label
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/labels. This call needs
+name.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `to` | string | yes (except `update-draft` if MIME already has To) | Comma-separated RFC 5322 addresses. Max 500 recipients across To/Cc/Bcc. |
-| `cc` | string | no | Cc addresses. |
-| `bcc` | string | no | Bcc addresses. |
-| `from` | string | no | From header. Must be an authorized send-as alias. |
-| `reply_to` | string | no | Reply-To header. |
-| `subject` | string | no | Subject. Replies default to `Re: ` + source subject. |
-| `body_text` | string | no | `text/plain` part. At least one of `body_text` / `body_html` required to send. |
-| `body_html` | string | no | `text/html` part. |
-| `attachments` | file[] | no | Platform file ref-ids. Handler reads bytes from the file store, never from INPUT JSON. Each part `Content-Disposition: attachment`. |
-| `thread_id` | string | `reply-thread`; optional on send | Gmail `threadId`. Required to keep the conversation. |
+get-label
+Sends GET https://gmail.googleapis.com/gmail/v1/users/{user_id}/labels/{id}. This call
+needs id.
 
-### `operation = send-message`
+list-labels
+Sends GET https://gmail.googleapis.com/gmail/v1/users/{user_id}/labels. This call has no
+required input fields of its own.
 
-Uses the shared MIME table. Optional `thread_id` to append to an existing thread (must also set RFC 2822 reply headers — handler does this if `in_reply_to_message_id` is set).
+delete-label
+Sends DELETE https://gmail.googleapis.com/gmail/v1/users/{user_id}/labels/{id}. This
+call needs id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `in_reply_to_message_id` | string | no | If set, load that message and set `In-Reply-To` / `References` / `threadId`. |
+get-thread
+Sends GET https://gmail.googleapis.com/gmail/v1/users/{user_id}/threads/{id}. This call
+needs id.
 
-### `operation = reply-message`
+list-threads
+Sends GET https://gmail.googleapis.com/gmail/v1/users/{user_id}/threads. This call has
+no required input fields of its own.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Source Gmail message id to reply to. |
-| `body_text` / `body_html` | string | one required | Reply body. |
-| `attachments` | file[] | no | Extra parts. |
-| `reply_all` | boolean | no | Default `false`. If true, To = original From, Cc = original To+Cc minus self. |
+reply-thread
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/messages/send. This
+call needs raw, threadId.
 
-### `operation = get-message`
+trash-thread
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/threads/{id}/trash.
+This call needs id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Gmail message id. |
-| `format` | string | no | `full` (default) \| `metadata` \| `minimal` \| `raw`. `raw` returns the MIME on OUTPUT as metadata only — do not log it. |
-| `metadata_headers` | string | no | Comma-separated headers when `format=metadata` (e.g. `From,To,Subject,Date`). |
+untrash-thread
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/threads/{id}/untrash.
+This call needs id.
 
-### `operation = list-messages`
+delete-thread
+Sends DELETE https://gmail.googleapis.com/gmail/v1/users/{user_id}/threads/{id}. This
+call needs id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `q` | string | no | Gmail search (`from:`, `newer_than:`, `label:`). Same syntax as the Gmail UI. |
-| `label_ids` | string | no | Comma-separated label ids to AND. |
-| `include_spam_trash` | boolean | no | Default `false`. |
-| `max_results` | number | no | 1–500; default 100. |
-| `page_token` | string | no | From previous `next_page_token`. |
+add-label-thread
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/threads/{id}/modify.
+This call needs id.
 
-### `operation = delete-message` / `trash-message` / `untrash-message` / `mark-read` / `mark-unread`
+remove-label-thread
+Sends POST https://gmail.googleapis.com/gmail/v1/users/{user_id}/threads/{id}/modify.
+This call needs id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Target message. |
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-### `operation = add-label-message` / `remove-label-message`
+Input port: input
+This port is required. One Gmail operation. Set operation plus the fields that operation
+needs. Do not put secrets on this port. Example: {"operation":"send-message"}.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Target message. |
-| `label_ids` | string | yes | Comma-separated label ids (not display names). |
+operation
+Which official call to run. EXACT values: send-message, reply-message, get-message,
+list-messages, delete-message, mark-read, mark-unread, add-label-message,
+remove-label-message, create-draft, get-draft, list-drafts, delete-draft, create-label,
+get-label, list-labels, delete-label, get-thread, list-threads, reply-thread,
+trash-thread, untrash-thread, delete-thread, add-label-thread, remove-label-thread,
+listen. listen (:listen role) is configured on the node via webhook_key ($webhookKeyRef)
+for inbound webhooks (blocks the canvas INPUT port). Example: first verb.
+This field is required. The default is send-message.
+Allowed values: any text.
 
-### `operation = get-attachment`
+to
+Recipients for send-message, reply-message, reply-thread and create-draft.
+Comma-separated addresses. Example: ada@example.com, Bob <bob@example.com>. Required
+unless raw is set.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Parent message. |
-| `attachment_id` | string | yes | Gmail attachment id from `payload.parts[].body.attachmentId`. |
-| `filename` | string | no | Name stored on the platform file record. Default `attachment-{id}`. |
+from
+Sender address. Must be the account or a verified send-as alias; Gmail uses the account
+address when empty. Example: Ada <ada@example.com>.
+This field is optional.
+Allowed values: any text.
 
-Handler: GET attachment → decode `data` (base64url) → write to file store → OUTPUT `file` ref-id. Never put bytes on the port.
+cc
+Cc recipients, comma-separated. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = create-draft` / `update-draft`
+bcc
+Bcc recipients, comma-separated. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-Shared MIME table. `update-draft` also requires `draft_id`.
+reply_to
+Reply-To address(es), comma-separated. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = send-draft` / `get-draft` / `delete-draft`
+subject
+Message subject. For replies keep the original subject (optionally prefixed with Re:) so
+Gmail threads it.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `draft_id` | string | yes | Draft id. |
+text
+Plain-text body. When html is also set the message is multipart/alternative.
+This field is optional.
+Allowed values: any text.
 
-### `operation = list-drafts`
+html
+HTML body. Omit for plain-text mail.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `max_results` | number | no | 1–500; default 100. |
-| `page_token` | string | no | Pagination. |
-| `q` | string | no | Optional draft search. |
+in_reply_to
+Message-ID header of the message being answered (reply-message / reply-thread), e.g.
+<CAF...@mail.gmail.com>. Use with threadId so the reply stays in the thread.
+This field is optional.
+Allowed values: any text.
 
-### `operation = create-label`
+references
+References header for replies: the Message-IDs of the thread, space-separated. Defaults
+to in_reply_to when empty.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Label name (may include `/` for nesting). |
-| `label_list_visibility` | string | no | `labelShow` \| `labelShowIfUnread` \| `labelHide`. |
-| `message_list_visibility` | string | no | `show` \| `hide`. |
+attachments
+Files to attach: list of StudioQuack file blocks {mime_type, source, data, name}. Up to
+25.
+This field is optional.
+Allowed values: a list.
 
-### `operation = get-label` / `delete-label`
+raw
+Prebuilt RFC 2822 message as Gmail raw (URL-safe base64). Optional: when empty the node
+builds it from
+to/from/cc/bcc/reply_to/subject/text/html/in_reply_to/references/attachments. Sent as-is
+when set.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `label_id` | string | yes | e.g. `Label_12` or `INBOX` (delete of system labels → HTTP 400). |
+id
+Gmail message, draft, label, or thread id for get/delete/modify. Purpose: operation
+input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = list-labels`
+threadId
+Thread id for reply-message / reply-thread / create-draft. Purpose: operation input.
+Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-No extra fields.
+q
+Gmail search query for list-messages, list-threads, and list-drafts. Example:
+from:ada@example.com is:unread. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = get-thread` / `trash-thread` / `untrash-thread` / `delete-thread`
+labelIds
+Label id filter for list-messages and list-threads. Sent as one query value. Modify
+operations use addLabelIds and removeLabelIds, not this field. Example: INBOX. Purpose:
+operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `thread_id` | string | yes | Thread id. |
-| `format` | string | `get-thread` only | Same as `get-message`. |
+name
+Label name for create-label. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = list-threads`
+format
+Gmail format: full, metadata, minimal, raw. Default full. Purpose: operation input. Omit
+when unused.
+This field is optional.
+Allowed values: any text.
 
-Same paging/search fields as `list-messages`.
+addLabelIds
+Label ids to add. JSON array of strings. mark-unread uses ["UNREAD"]. add-label-message
+and add-label-thread use this list. Example: ["UNREAD"]. Omit when unused.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-### `operation = reply-thread`
+removeLabelIds
+Label ids to remove. JSON array of strings. mark-read uses ["UNREAD"].
+remove-label-message and remove-label-thread use this list. Example: ["UNREAD"]. Omit
+when unused.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `thread_id` | string | yes | Thread to continue. |
-| `body_text` / `body_html` | string | one required | Reply body. |
-| `attachments` | file[] | no | File ref-ids. |
+maxResults
+Page size for list-messages, list-threads, and list-drafts. Positive integer. Gmail caps
+messages and threads at 500. Example: 20. Omit when unused.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-### `operation = add-label-thread` / `remove-label-thread`
+pageToken
+nextPageToken from a previous list-messages, list-threads, or list-drafts response.
+Example: 0123456789. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `thread_id` | string | yes | Thread id. |
-| `label_ids` | string | yes | Comma-separated label ids. |
+labelListVisibility
+create-label only. EXACT: labelShow, labelShowIfUnread, labelHide. Example: labelShow.
+Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = listen`
+messageListVisibility
+create-label only. EXACT: show, hide. Example: show. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `start` (default: call `users.watch`) \| `stop` (`POST …/stop`) \| `event` (inbound Pub/Sub already delivered to StudioQuack webhook ingress). |
-| `history_id` | string | `event` | Previous mailbox `historyId` persisted by the workflow. Passed as `startHistoryId` to `history.list`. Older than ~7 days → 404; fall back to `list-messages`. |
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Inbound
+webhook events (:listen) emit normalized event data on output. Secrets never appear.
+Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED,
+RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-Inbound Pub/Sub JSON is **not** a Gmail message body. `message.data` is base64url of `{"emailAddress","historyId"}` only.
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `error` | string | failure | Validation or `Gmail API Error: HTTP {code}`. Never contains refresh tokens, JWT, `raw` MIME, or message bodies. |
-| `http_status` | number | HTTP error | Vendor status (404, 429, …). |
-| `message_id` | string | send/reply/get/trash/modify | Gmail message id. |
-| `thread_id` | string | send/reply/get/thread ops | Gmail thread id. |
-| `label_ids` | string[] | get-message / modify | Labels on the message. |
-| `snippet` | string | get-message / get-thread | Short snippet (may be PII — do not log). Present on OUTPUT for the workflow; redacted in daemon logs. |
-| `headers` | object | get-message (`metadata`/`full`) | Selected headers (`From`, `To`, `Subject`, `Date`, `Message-ID`). |
-| `payload_summary` | object | get-message `full` | `{ mime_type, filename, attachment_id, size }` per part. No `data` bytes. |
-| `file` | file | `get-attachment` | Platform ref-id of the stored attachment. |
-| `messages` | array | list-messages | `{ id, thread_id }` only (Gmail list is ids, not bodies). |
-| `threads` | array | list-threads | `{ id, snippet, history_id }`. |
-| `draft_id` | string | draft ops | Draft id. |
-| `label_id` | string | label create/get | Label id. |
-| `labels` | array | list-labels | `{ id, name, type, messages_total, messages_unread }`. |
-| `next_page_token` | string | list-* | Pass back as `page_token`. |
-| `result_size_estimate` | number | list-messages / list-threads | Gmail estimate. |
-| `history_id` | string | get/watch/history | Mailbox cursor. Persist for `listen`. |
-| `watch_expiration` | string | `listen` `start` | Unix ms from `users.watch`. Renew before this. |
-| `history` | array | `listen` `event` | `history.list` records (`messagesAdded` / `labelsAdded` / …) **ids only**. Fetch bodies with `get-message` if the workflow needs them. |
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Legal
+Settings
 
-- Google APIs Terms of Service: https://developers.google.com/terms
-- Gmail API authorizing / scopes: https://developers.google.com/workspace/gmail/api/auth/scopes
-- Google Workspace user data & developer policy (restricted Gmail scopes, Limited Use, CASA): https://developers.google.com/workspace/workspace-api-user-data-developer-policy
-- Restricted-scope verification: https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification
-- Quota: https://developers.google.com/workspace/gmail/api/reference/quota — **1,200,000 units/min/project**, **6,000 units/min/user/project**. `messages.send` / `drafts.send` / `watch` = 100 units; `threads.get` = 40; `messages.get` = 20; `messages.list` = 5. Daily project threshold 80,000,000 units (billing for overage planned later in 2026 — confirm live quota page).
-- 500 recipients per message. Typical Gmail size cap **25 MB**.
-- Mailbox content is personal data (GDPR). Treat as possible PHI; do not put ePHI in Gmail unless the customer’s Google Workspace / BAA covers that mailbox. This node adds TLS only.
-- Prohibited: spam, scraping Gmail HTML, using multiple accounts to bypass limits, storing non-mail data in Gmail as a backup store (Workspace user-data policy).
-- Official-API-first: no IMAP scrape, no unofficial Gmail web wrappers.
+Operation
+Default operation when INPUT omits operation. EXACT: send-message, reply-message,
+get-message, list-messages, delete-message, mark-read, mark-unread, add-label-message,
+remove-label-message, create-draft, get-draft, list-drafts, delete-draft, create-label,
+get-label, list-labels, delete-label, get-thread, list-threads, reply-thread,
+trash-thread, untrash-thread, delete-thread, add-label-thread, remove-label-thread,
+listen. Selecting listen (:listen role) reveals webhook_key ($webhookKeyRef) and
+provider verification fields (webhook_secret, webhook_header_name), blocks the canvas
+INPUT port, and compiles as a webhook-triggered Message Start or Activity MESSAGE
+Boundary Event.
+This setting is required. The default is send-message.
+Allowed values: send-message (Send Message), reply-message (Reply Message), get-message
+(Get Message), list-messages (List Messages), delete-message (Delete Message), mark-read
+(Mark Read), mark-unread (Mark Unread), add-label-message (Add Label Message),
+remove-label-message (Remove Label Message), create-draft (Create Draft), get-draft (Get
+Draft), list-drafts (List Drafts), delete-draft (Delete Draft), create-label (Create
+Label), get-label (Get Label), list-labels (List Labels), delete-label (Delete Label),
+get-thread (Get Thread), list-threads (List Threads), reply-thread (Reply Thread),
+trash-thread (Trash Thread), untrash-thread (Untrash Thread), delete-thread (Delete
+Thread), add-label-thread (Add Label Thread), remove-label-thread (Remove Label Thread),
+or listen (Listen (Incoming)), which waits for an inbound event.
 
-## Implementation notes
+OAuth access token
+Stored name: access_token. Google OAuth 2.0 access token with Gmail scopes (gmail.send /
+gmail.modify / gmail.readonly as needed). Header Authorization: Bearer. StudioQuack
+secret. Never on INPUT. Refresh stays in the secret store. Never log. Never put on
+INPUT.
+This setting is required.
+Allowed values: a secret value.
 
-- JDK HTTP only. Token: POST `application/x-www-form-urlencoded` to `https://oauth2.googleapis.com/token`. Cache access tokens in memory until `expires_in` minus 60s; never persist access tokens. Service-account JWT: `iss=client_email`, `sub=user_id` (DWD), `scope=gmail_scope`, `aud=https://oauth2.googleapis.com/token`, RS256 PKCS8 (Sheets pattern).
-- Build MIME in the handler (`multipart/mixed` + `multipart/alternative`). `raw` is URL-safe base64 without padding. Attachments: resolve `file` ref-ids from the platform file store; cap total size with `max_message_bytes`.
-- `Authorization: Bearer {access_token}`. `userId` path-encoded; default `me`.
-- Timeouts: `timeout_seconds` (default 30) for token + JSON calls; `upload_timeout_seconds` (default 120) for media upload.
-- Retry: HTTP 429 / 503 → truncated exponential backoff (Gmail docs: 1s, 2s, 4s, … cap 32s, jitter ≤ 1s), honor `Retry-After`. Do **not** retry 400/401/403/404. Max 4 attempts on 5xx/429.
-- HTTP 4xx/5xx → `{ error, http_status }` on OUTPUT. Never throw past dispatch.
-- Logs: method, path template (no ids if they embed email), status, byte sizes, quota units. **Never log** tokens, `raw`, `body_text`, `body_html`, snippets, headers, or file bytes.
-- `listen`: call `watch` at workflow start and on a daily timer; persist `historyId` + `expiration`. Pub/Sub push is delivered through the StudioQuack engine's message-event ingress. Verify the push is from the operator’s Pub/Sub subscription (OIDC or shared token on the ingress). Decode `message.data`, then `history.list?startHistoryId=`. Acknowledge Pub/Sub with HTTP 2xx quickly; do heavy `get-message` asynchronously in the workflow. Notification rate cap: 1 event/second/user (extras dropped) — design for missed events via periodic `history.list`.
-- Egress: `oauth2.googleapis.com`, `gmail.googleapis.com`, and (listen) Pub/Sub push host only as configured.
+user_id
+Gmail userId. Default me. Accepted: me or the mailbox email.
+This setting is optional. The default is me.
+Allowed values: any text.
+
+Default sender
+Stored name: from. Sender address used when INPUT from is empty. Must be the account or
+a verified send-as alias. Example: Ada <ada@example.com>.
+This setting is optional.
+Allowed values: any text.
+
+raw
+Optional RFC 2822 message as Gmail raw (URL-safe base64), including any attachments.
+Sent only when INPUT raw is empty, on send-message, reply-message, reply-thread, and
+create-draft. INPUT raw wins when it is set. A call that omits operation uses the
+default operation and will send this value. Never log. Example: a base64url MIME blob.
+Keep it as a secret. Do not put it on the input.
+This setting is optional.
+Allowed values: any text.
+
+HTML body
+Stored name: html. HTML body. Omit for plain-text mail.
+This setting is optional.
+Allowed values: any text.
+
+Cc
+Cc recipients, comma-separated. Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Subject
+Message subject. For replies keep the original subject (optionally prefixed with Re:) so
+Gmail threads it.
+This setting is optional.
+Allowed values: any text.
+
+Attachments
+Files to attach: list of StudioQuack file blocks {mime_type, source, data, name}. Up to
+25.
+This setting is optional.
+Allowed values: a list.
+
+Threadid
+Thread id for reply-message / reply-thread / create-draft. Purpose: operation input.
+Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Text body
+Stored name: text. Plain-text body. When html is also set the message is
+multipart/alternative.
+This setting is optional.
+Allowed values: any text.
+
+Reply-To
+Stored name: reply_to. Reply-To address(es), comma-separated. Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Bcc
+Bcc recipients, comma-separated. Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+To
+Recipients for send-message, reply-message, reply-thread and create-draft.
+Comma-separated addresses. Example: ada@example.com, Bob <bob@example.com>. Required
+unless raw is set.
+This setting is optional.
+Allowed values: any text.
+
+In-Reply-To
+Stored name: in_reply_to. Message-ID header of the message being answered (reply-message
+/ reply-thread), e.g. <CAF...@mail.gmail.com>. Use with threadId so the reply stays in
+the thread.
+This setting is optional.
+Allowed values: any text.
+
+References
+References header for replies: the Message-IDs of the thread, space-separated. Defaults
+to in_reply_to when empty.
+This setting is optional.
+Allowed values: any text.
+
+ID
+Gmail message, draft, label, or thread id for get/delete/modify. Purpose: operation
+input. Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Format
+Gmail format: full, metadata, minimal, raw. Default full. Purpose: operation input. Omit
+when unused.
+This setting is optional.
+Allowed values: any text.
+
+Labelids
+Label id filter for list-messages and list-threads. Sent as one query value. Modify
+operations use addLabelIds and removeLabelIds, not this field. Example: INBOX. Purpose:
+operation input. Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Q
+Gmail search query for list-messages, list-threads, and list-drafts. Example:
+from:ada@example.com is:unread. Purpose: operation input. Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Maxresults
+Page size for list-messages, list-threads, and list-drafts. Positive integer. Gmail caps
+messages and threads at 500. Example: 20. Omit when unused.
+This setting is optional.
+Allowed values: a number.
+
+Pagetoken
+nextPageToken from a previous list-messages, list-threads, or list-drafts response.
+Example: 0123456789. Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Removelabelids
+Label ids to remove. JSON array of strings. mark-read uses ["UNREAD"].
+remove-label-message and remove-label-thread use this list. Example: ["UNREAD"]. Omit
+when unused.
+This setting is optional.
+Allowed values: a list.
+
+Addlabelids
+Label ids to add. JSON array of strings. mark-unread uses ["UNREAD"]. add-label-message
+and add-label-thread use this list. Example: ["UNREAD"]. Omit when unused.
+This setting is optional.
+Allowed values: a list.
+
+Messagelistvisibility
+create-label only. EXACT: show, hide. Example: show. Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Labellistvisibility
+create-label only. EXACT: labelShow, labelShowIfUnread, labelHide. Example: labelShow.
+Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Name
+Label name for create-label. Purpose: operation input. Omit when unused.
+This setting is optional.
+Allowed values: any text.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
+
+Webhook Key
+Stored name: webhook_key. Engine Node-scoped API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node via full URL key
+(.../runtime/message-events/<apiKey>) or X-SQ-WEBHOOK-KEY header (verified alongside the
+provider's secret header).
+This setting is optional.
+Allowed values: a webhook key from this product.
+
+Pub/Sub Push Auth Token
+Stored name: webhook_secret. Provider webhook secret verified in constant time against
+inbound header Authorization. Never logged.
+This setting is optional.
+Allowed values: a secret value.
+
+Webhook Auth Header Name
+Stored name: webhook_header_name. HTTP header name carrying the provider webhook secret
+(default: Authorization).
+This setting is optional. The default is Authorization.
+Allowed values: any text.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

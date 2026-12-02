@@ -1,100 +1,78 @@
-# Wikipedia
+WIKIPEDIA
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/wikipedia/`
-- **Researched:** 2026-08-20
-- **Official API:** MediaWiki Action API + Wikimedia REST page summary
-- **Docs:** Action API https://www.mediawiki.org/wiki/API:Main_page — REST https://www.mediawiki.org/wiki/API:REST_API — etiquette https://www.mediawiki.org/wiki/API:Etiquette — UA policy https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy — rate limits https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits
-- **Auth:** none (public read)
+What this node is for
+This node searches English Wikipedia, reads a page's current content, reads a page summary, and reads the intro extract. Content is under CC BY-SA. Attribute Wikipedia and link the article when you reuse the text. Do not scrape the HTML pages. This node talks only to en.wikipedia.org.
 
-## Scope
+How it works
+Search, page content, and the extract use the MediaWiki action API at https://en.wikipedia.org/w/api.php. Search is action query with list search. Page content is action query with prop revisions, the main slot, and the content. The extract is action query with prop extracts, the intro only, and plain text. The summary is the REST call GET /api/rest_v1/page/summary/ and the title.
 
-One IN/OUT node (also usable as an Agent tool) for **official** Wikipedia read APIs: search, page wikitext/HTML extract, REST summary, and Action API extracts. Language wiki is selected via `language` (default `en`) → `https://{lang}.wikipedia.org`.
+There is no API key. The node description says to set a contact User-Agent on the engine. This node has no field for that header.
 
-Required descriptive **User-Agent with contact**. Do not scrape wikipedia.org HTML. Do not use generic UA strings (`Java-http-client`) — Wikimedia may 403.
+There is no webhook listener.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `search` | GET | `/w/api.php?action=query&list=search` | Title/text search. |
-| `get_page` | GET | `/w/api.php?action=query&prop=revisions&rvslots=main&rvprop=content` | Full wikitext for a title. Prefer extracts/summary for display. |
-| `get_summary` | GET | `/api/rest_v1/page/summary/{title}` | Short extract + thumbnail (REST). |
-| `get_extract` | GET | `/w/api.php?action=query&prop=extracts` | Plaintext or HTML extract (`exintro`, `explaintext`). |
+Input port: input
+This port is required. Send one object.
 
-## Configuration parameters
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: search, get_page, get_summary, get_extract.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | Chooses the row above |
-| `user_agent` | string | yes | empty | no | Must include app name + contact URL or email. Sent as `User-Agent`. Blank → `{ error }` no HTTP. |
-| `language` | string | no | `en` | no | Wiki subdomain (`en`,`de`,`fr`, …). Allowlist `[a-z]{2,3}`. |
-| `timeout_seconds` | number | no | `25` | no | `<= 0` → 25. |
+srsearch
+The search words. Optional on the port. Required for search.
+Allowed values: text, such as BPMN.
 
-## Ports
+srlimit
+How many search hits to return. Optional. Sent on search. The stored default is 0. The API maximum is 500.
+Allowed values: a number from 1 to 500.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Titles, search query |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Include attribution fields |
+sroffset
+How many search hits to skip. Optional. Sent on search. The stored default is 0.
+Allowed values: a number.
 
-FUNCTION ports: none.
+titles
+The page title for the full content or the extract. Optional on the port. Required for get_page and get_extract.
+Allowed values: a page title. Spaces may be underscores, such as Business_Process_Model_and_Notation.
 
-## Input fields (by operation)
+title
+The page title for the summary. Optional on the port. Required for get_summary. This is a different field from titles.
+Allowed values: a page title, such as Earth.
 
-### `operation = search`
+Output port: output
+You receive this object when the call succeeds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Wire `srsearch`. Alias `q`. |
-| `limit` | number | no | Wire `srlimit` (1–50). Default 10. |
-| `offset` | number | no | Wire `sroffset`. |
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Wikipedia returns a status from 200 to 299. It is absent when the call fails.
 
-Always send `action=query&list=search&format=json&formatversion=2`.
+http_status
+The status code from Wikipedia.
+Allowed values: a number. The stored default before a call is 0.
 
-### `operation = get_page` / `get_extract` / `get_summary`
+data
+The parsed body. A search returns hits. A page read returns the wikitext or the extract. A summary returns the REST summary. Attribute the article under CC BY-SA when you reuse it.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | Page title. URL-encode for REST. |
-| `exintro` | boolean | no | `get_extract` only. Intro only. Default true. |
-| `explaintext` | boolean | no | `get_extract` only. Plaintext. Default true. |
+Settings
 
-`get_page`: `prop=revisions&rvslots=main&rvprop=content&titles={title}`.
-`get_extract`: `prop=extracts&exintro=&explaintext=&titles={title}` as configured.
-`get_summary`: REST path; `Accept: application/json`.
+Operation
+Required. The call used when input operation is blank. Default search.
+Allowed values: search, get_page, get_summary, get_extract.
 
-## Output fields (by operation)
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `title` | string | page ops | Canonical title. |
-| `pageid` | number | when present | MediaWiki page id. |
-| `search` | array | `search` | `title`,`pageid`,`snippet`,`wordcount`. |
-| `extract` | string | extract/summary | Plaintext/HTML extract. |
-| `wikitext` | string | `get_page` | Slot content. Cap length (e.g. 200_000 chars). |
-| `description` | string | `get_summary` | REST `description`. |
-| `thumbnail` | object | `get_summary` | REST thumbnail (`source`,`width`,`height`) if any. |
-| `content_url` | string | success | Canonical article URL for attribution (`https://{lang}.wikipedia.org/wiki/{Title}`). |
-| `license` | string | success | `CC BY-SA 4.0` (Wikipedia text). |
-| `error` | string | failure | Actionable. |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch.
 
-## Legal
+INVALID_INPUT means search is missing srsearch, get_page or get_extract is missing titles, get_summary is missing title, or srlimit is above 500.
 
-- Terms of Use: https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use
-- Reuse: https://www.mediawiki.org/wiki/Wikimedia_APIs/Reusing_free_content
-- **Wikipedia article text is CC BY-SA 4.0** (and historically GFDL). **Attribution is mandatory** (authors + article URL). Adaptations must be share-alike.
-- Wikimedia **trademarks** (Wikipedia logo, puzzle globe) are **not** licensed by CC BY-SA. Do not brand the operator’s product as Wikipedia.
-- User-Agent policy: https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy — contact in UA or risk block.
-- Rate limits (subject to change): unidentified ~10 req/min; UA-compliant unauthenticated ~200 req/min. Max ~3 concurrent. Honor `Retry-After` on 429. https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits
-- Official-API-first: Action API + REST only. No HTML scrape.
+AUTH_FAILED is uncommon because there is no key. Wikipedia can still refuse a client that does not identify itself. This node has no User-Agent field.
 
-## Implementation notes
+RATE_LIMITED means Wikipedia asked you to slow down.
 
-- JDK `HttpClient` only. `Redirect.NEVER` or bounded. TLS verified.
-- Always `format=json` on Action API. `origin=*` not required server-side.
-- Serialize requests (etiquette: wait for one to finish before the next from this node instance).
-- Body cap ~8 MiB. Timeout 25 s.
-- Failures on OUTPUT `{ error }`. Never throw past dispatch.
+A name that starts with HTTP_ and a status number means Wikipedia returned an error status. A missing page can also appear inside data with status ok, as a missing flag rather than an HTTP error.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

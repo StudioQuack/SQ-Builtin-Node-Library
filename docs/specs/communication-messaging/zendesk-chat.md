@@ -1,162 +1,290 @@
-# Zendesk Messaging (Sunshine Conversations)
+ZENDESK CHAT
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md` (row title may still say “Zendesk Chat”)
-- **Folder when built:** `nodes/zendesk-chat/` (keep catalog key; product is **Messaging**)
-- **Researched:** 2026-08-20
-- **Official API:** **Sunshine Conversations API v2** (Zendesk Messaging platform). Legacy **Zendesk Chat** / Chat Conversations API is maintenance-only; **no new Chat Conversations API integrations since 2025-04-30**. Zendesk Chat product removal announced for **2028-01-31**.
-- **Docs:** [Messaging platform](https://developer.zendesk.com/documentation/conversations/) · [API authentication](https://developer.zendesk.com/documentation/conversations/getting-started/api-authentication/) · [API versioning](https://developer.zendesk.com/documentation/conversations/references/api-versioning/) · [Sending messages](https://developer.zendesk.com/documentation/conversations/messaging-platform/programmable-conversations/sending-messages/) · [Receiving messages](https://developer.zendesk.com/documentation/conversations/messaging-platform/programmable-conversations/receiving-messages/) · [OpenAPI](https://developer.zendesk.com/documentation/conversations/references/openapi-specification/) · spec: [github.com/zendesk/sunshine-conversations-api-spec](https://github.com/zendesk/sunshine-conversations-api-spec)
-- **Auth:** HTTP Basic (`key_id`:`key_secret`) or Bearer JWT signed with the same key — secret bindings: `key_id`, `key_secret`. Webhook shared secret: `webhook_secret` (password).
+What this node is for
 
-## Scope
+Zendesk Chat uses the Zendesk Sunshine Conversations API. This is Zendesk Messaging and
+Sunshine Conversations, not the Support ticketing API (other category). The Zendesk Chat
+product sunsets 2028-01-31 (announced 2026-08-04:
+https://support.zendesk.com/hc/en-us/articles/4408843026714).
 
-Programmable **Zendesk Messaging** via Sunshine Conversations v2:
+How it works
 
-`https://{subdomain}.zendesk.com/sc/v2/apps/{app_id}/…`
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-(Legacy direct Sunshine accounts may still use `https://api.smooch.io` — **v1 of this node targets Zendesk-hosted `/sc/v2` only**.)
+The node uses HTTP basic authentication. The username is the Auth username. The password is
+API secret.
 
-This is **not** the Zendesk Support ticketing node (tickets, users-as-agents, macros). Chat REST `/visitors` and `/agents` are **legacy Chat** and are **not** called.
+Calls go to https://api.smooch.io/v2.
 
-**Product names (2026):** customer-facing product = **Zendesk Messaging**. Developer API = **Sunshine Conversations API v2**. “Zendesk Chat” (Zopim) is the old session widget.
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-Seed `update-visitor` → **`update-user`** (Users API). Seed `list-agents` is **dropped** (no Conversations-API agent roster; Support agents belong on the ticketing node).
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Operations (`operation` config values)
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `send-message` | POST | `/sc/v2/apps/{app_id}/conversations/{conversation_id}/messages` | Business message into a conversation |
-| `get-conversation` | GET | `/sc/v2/apps/{app_id}/conversations/{conversation_id}` | Fetch one conversation |
-| `list-conversations` | GET | `/sc/v2/apps/{app_id}/conversations` | List; typically `filter[userId]=` |
-| `get-user` | GET | `/sc/v2/apps/{app_id}/users/{user_id}` | Messaging user (replaces Chat “visitor” get) |
-| `update-user` | PATCH | `/sc/v2/apps/{app_id}/users/{user_id}` | Profile / givenName / surname / properties (replaces `update-visitor`) |
-| `listen` | POST (inbound) | webhook `target` on a custom integration | `conversation:message` and related triggers; verify `X-API-Key` shared secret |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-Dropped: `update-visitor`, `list-agents`. Do not call Chat Conversations API (`wss://` / Chat REST) for new work.
+Inbound calls are checked against the shared secret in settings. The secret is read from
+the x-api-key header.
 
-## Configuration parameters
+Operations
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-message` | no | Row above |
-| `subdomain` | string | yes | — | no | `{subdomain}.zendesk.com`. No scheme. SSRF: hostname must be `*.zendesk.com` |
-| `app_id` | string | yes | — | no | Sunshine Conversations app id |
-| `key_id` | password | yes (outbound) | — | **yes** | Basic auth username (API key id) |
-| `key_secret` | password | yes (outbound) | — | **yes** | Basic auth password |
-| `webhook_secret` | password | `listen` | — | **yes** | Integration webhook shared secret. Compared to inbound `X-API-Key` header (Sunshine Conversations OpenAPI: secret sent as `X-API-Key`) |
-| `listen_triggers` | string | no | `conversation:message` | no | Comma-separated triggers to accept |
-| `timeout_seconds` | number | no | `25` | no | Connect+read. `<= 0` → 25 |
+send-message
+Business message into a conversation. The node calls POST
+https://api.smooch.io/v2/apps/{app_id}/conversations/{conversation_id}/messages. Text in
+braces is filled from the setting or the input field with that name. Required:
+conversation_id. The body also includes author, text, and type when those values are
+set. Placement: text is placed at content.text and type is placed at content.type. The
+body is JSON.
 
-## Ports
+get-conversation
+Fetch one conversation. The node calls GET
+https://api.smooch.io/v2/apps/{app_id}/conversations/{conversation_id}. Text in braces
+is filled from the setting or the input field with that name. Required: conversation_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation fields. No secrets. |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No secrets |
+list-conversations
+List; typically filter[userId]=. The node calls GET
+https://api.smooch.io/v2/apps/{app_id}/conversations. Text in braces is filled from the
+setting or the input field with that name. The query string includes filter and
+page[size].
 
-FUNCTION ports: none.
+update-visitor
+Update Visitor. The node calls PATCH
+https://api.smooch.io/v2/apps/{app_id}/users/{user_id}. Text in braces is filled from
+the setting or the input field with that name. Required: user_id. The body also includes
+givenName, surname, and email when those values are set. The body is JSON.
 
-## Input fields (by operation)
+list-agents
+List Agents. The node calls GET https://api.smooch.io/v2/apps/{app_id}/integrations.
+Text in braces is filled from the setting or the input field with that name.
 
-### `operation = send-message`
+listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `conversation_id` | string | yes | Target conversation |
-| `text` | string | if `content_type=text` | Message text |
-| `content_type` | string | no | `text` (default) \| `image` \| `file` |
-| `media_url` | string | image/file without upload | Public HTTPS URL Sunshine can fetch |
-| `author_type` | string | no | `business` (default) |
-| `author_display_name` | string | no | Optional display name |
-| `destination_integration_type` | string | no | Optional channel target (`whatsapp`, etc.) |
+Input port: input
 
-JSON body (text): `{ "author": { "type": "business" }, "content": { "type": "text", "text": "…" } }`.
+This port is required. Send one object. A listen operation blocks this port.
+One Zendesk Chat operation. Set operation plus the fields that operation needs.
 
-### `operation = get-conversation`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: send-message (Send Message), get-conversation (Get Conversation),
+list-conversations (List Conversations), update-visitor (Update Visitor), list-agents
+(List Agents), and listen (Listen (Incoming)). Default is send-message.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `conversation_id` | string | yes | Conversation id |
+conversation_id
+Sunshine conversation id. Target conversation. Conversation id. Id. Required for
+send-message and get-conversation.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = list-conversations`
+user_id
+User id for update-visitor. Query filter[userId]. User id or externalId (path
+userIdOrExternalId). User id or external id. Required for update-visitor.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `user_id` | string | recommended | Query `filter[userId]` |
-| `page_after` | string | no | Cursor `page[after]` |
-| `page_size` | number | no | Page size |
+author
+Message author {type, userId?}. send-message. Example: {"type":"business"}. Used when
+the operation is send-message.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = get-user`
+filter
+Query-string parameter filter for operation: list-conversations. Used when the operation
+is list-conversations.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `user_id` | string | yes | User id or `externalId` (path `userIdOrExternalId`) |
+page[size]
+Query-string parameter page[size] for operation: list-conversations. Used when the
+operation is list-conversations.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = update-user`
+givenName
+Request-body parameter givenName for operation: update-visitor. Used when the operation
+is update-visitor.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `user_id` | string | yes | User id or external id |
-| `given_name` | string | no | givenName |
-| `surname` | string | no | surname |
-| `email` | string | no | Profile email |
-| `external_id` | string | no | Link to operator’s user id |
-| `properties` | object | no | Custom properties map |
+surname
+Request-body parameter surname for operation: update-visitor. Used when the operation is
+update-visitor.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = listen`
+email
+Request-body parameter email for operation: update-visitor. Profile email. Used when the
+operation is update-visitor.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Inbound. Operator creates a Conversations integration (Admin Center) with webhook URL = StudioQuack message-event ingress, trigger at least `conversation:message`. Optional: `POST /sc/v2/apps/{app_id}/integrations` with `type: custom` and `webhooks[]` (same node, not a sibling).
+text
+Message text for send-message. Nested as content.text. Example: Hello.
+https://developer.zendesk.com/api-reference/conversations/conversations-api/messages/.
+Used when the operation is send-message. On send-message the node places it at
+content.text.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `raw_body` | string | receive | Raw JSON |
-| `x_api_key` | string | receive | Header `X-API-Key` |
+type
+Sunshine content type for send-message. Nested as content.type. Default text. Used when
+the operation is send-message. On send-message the node places it at content.type.
+Optional. The value is text.
+Allowed values: text, image, file, location, carousel, list, form, formResponse. Leave
+it empty to omit it.
 
-HEAD on the target host must succeed or Zendesk rejects webhook creation.
+Output port: output
 
-## Output fields (by operation)
+You receive one object. Result object. Success: {status:'ok', http_status, data}.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `conversation` | object | get / send | Conversation resource |
-| `conversation_id` | string | send-message | Id |
-| `message` | object | send-message | Posted message |
-| `conversations` | array | list-conversations | Page |
-| `user` | object | get-user / update-user | User resource |
-| `trigger` | string | listen | e.g. `conversation:message` |
-| `payload` | object | listen | Event envelope (do not log message text) |
-| `error` | string | failure | HTTP or validation; no key material |
+status
+Present on HTTP success.
+Returned with the result. The value is text.
+Allowed values: ok.
 
-Conversations are capped at **30,000 messages**; POST then returns **423 Locked**.
+http_status
+Upstream HTTP status. Example: 200.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-## Legal
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-- [Zendesk Master Subscription Agreement / Terms](https://www.zendesk.com/company/agreements-and-terms/) (confirm live URL)
-- [API Terms](https://developer.zendesk.com/documentation/) via Zendesk developer programme
-- Messaging traffic is **personal data** (end-user messages, names, channel ids, phone numbers on WhatsApp/SMS). Customer’s Zendesk DPA covers the workspace; this node only forwards what the workflow sends.
-- Not Chat-only plans: Chat→Messaging migration is required before Chat removal (2028-01-31) for eligible Suite accounts ([Chat removal](https://support.zendesk.com/hc/en-us/articles/10837219795226-About-the-removal-of-Zendesk-Chat-and-migration-to-messaging)).
-- Official-API-first: `/sc/v2` only. No Chat widget scrape.
+Settings
 
-## Implementation notes
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-- JDK HTTP. Basic: `Authorization: Basic base64(key_id + ":" + key_secret)`. `Accept` / `Content-Type`: `application/json`.
-- Timeouts 25s default. 8 MiB body cap. No Sunshine SDK.
-- 4xx/5xx → `{ error }`. Never throw past dispatch.
-- `listen`: compare `X-API-Key` to `webhook_secret` with constant-time equality (Sunshine Conversations documented shared secret as `X-API-Key`). Do **not** use Support’s `X-Zendesk-Webhook-Signature` scheme unless the delivery is a **Support** webhook (wrong product).
-- `subdomain` allowlist `^[a-zA-Z0-9-]+$` then host `{subdomain}.zendesk.com` only.
+Operation
+Default operation when INPUT omits operation. Selecting listen reveals webhook_key (the
+webhook key) and provider verification fields (webhook_secret), blocks the input port,
+and compiles as a webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: send-message (Send Message), get-conversation (Get Conversation),
+list-conversations (List Conversations), update-visitor (Update Visitor), list-agents
+(List Agents), and listen (Listen (Incoming)). Default is send-message.
 
-### Examples
+API secret
+Stored as api_secret. Sunshine key id + secret (HTTP Basic). Do not put it on the input.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
 
-Send text:
+Auth username
+Stored as api_key_id. Sunshine Conversations and Zendesk Messaging key id (HTTP Basic
+username and JWT kid). Not the secret; pair with the password config. Never log the
+secret.
+Required. The value is text.
+Allowed values: text. There is no default.
 
-```json
-{ "conversation_id": "c1", "text": "Live long and prosper" }
-```
+app_id
+Sunshine Conversations app id. Path {appId}.
+Required. The value is text.
+Allowed values: text. There is no default.
 
-Update user (was “visitor”):
+Conversation ID
+Stored as conversation_id. Sunshine conversation id.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-```json
-{ "user_id": "u1", "given_name": "Ada", "email": "ada@example.com" }
-```
+Author
+Message author {type, userId?}. send-message. Example: {"type":"business"}.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Type
+Sunshine content type for send-message. Nested as content.type. Default text.
+Optional. The value is text.
+Allowed values: text, image, file, location, carousel, list, form, formResponse. Leave
+it empty to omit it.
+
+Text
+Message text for send-message. Nested as content.text. Example: Hello.
+https://developer.zendesk.com/api-reference/conversations/conversations-api/messages/.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Page[size]
+Query-string parameter page[size] for operation: list-conversations.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Filter
+Query-string parameter filter for operation: list-conversations.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+User ID
+Stored as user_id. User id for update-visitor.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Givenname
+Request-body parameter givenName for operation: update-visitor.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Email
+Request-body parameter email for operation: update-visitor.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Surname
+Request-body parameter surname for operation: update-visitor.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Connect+read timeout for each official HTTPS call. Positive
+integer. Default 25. Blank or 0 uses 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+Sunshine Webhook API Key
+Stored as webhook_secret. Provider webhook secret verified in constant time against
+inbound header X-API-Key. Never logged.
+Optional. The value is a secret.
+Allowed values: a secret. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

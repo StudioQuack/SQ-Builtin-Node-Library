@@ -1,72 +1,196 @@
-# Cal.com
+CAL.COM
 
-In-process StudioQuack builtin (`templateId` `ba1d542d-81cd-5174-9b7a-14e2e924d307`, override with `SQ_TEMPLATE_ID_CAL_COM`). Handler: `OfficialApiNode` + `api_spec.json`.
+What this node is for
 
-## Overview
+Cal.com via the official Cal.com API v2. Base https://api.cal.com/v2.
 
-Calls the **official Cal.com API v2** at `https://api.cal.com/v2`. Auth: `header` via `api_key` (`Authorization: Bearer`).
+How it works
 
-Provider docs:
+Use it for Cal.com. Cal.com API v2. Calls go to https://api.cal.com/v2. The node sends the header Authorization. The value starts with Bearer and then the api_key setting. Store it as a secret. It is never logged. Cal.com documents test keys that start with cal_ and live keys that start with cal_live_. An API key is limited to 120 requests a minute. Each operation also sends the header cal-api-version. The version on this node depends on the operation and includes 2024-06-14, 2024-08-13, 2026-02-25, and 2026-05-01. Pick an operation, then send the fields that operation needs. A successful call returns the output fields below. A failed call raises a workflow error you can catch with an error boundary event.
 
-- [API v2 introduction](https://cal.com/docs/api-reference/v2/introduction)
-- [v1 → v2 differences](https://cal.com/docs/api-reference/v2/v1-v2-differences) (still shows `cal-api-version: 2024-08-13` as the migration baseline)
-- [Create a booking](https://cal.com/docs/api-reference/v2/bookings/create-a-booking) (`2026-02-25`)
-- [Get all bookings](https://cal.com/docs/api-reference/v2/bookings/get-all-bookings) (`2026-05-01`)
-- [Get all event types](https://cal.com/docs/api-reference/v2/event-types/get-all-event-types) (`2024-06-14`)
+Operations
 
-Terms: [https://cal.com/terms](https://cal.com/terms)
+create-booking
+POST /bookings. Also sends start, attendee, eventTypeId, eventTypeSlug, username, teamSlug, and 7 more.
 
-API v1 shut down 2026-04-08. Self-host uses a different host; OfficialApiNode is pinned to `api.cal.com`.
+get-booking
+GET /bookings/{uid}. Requires uid.
 
-## `cal-api-version` header
+list-bookings
+GET /bookings. Query fields: status, take, and skip.
 
-Every HTTP call sends `cal-api-version` via `extraHeaders`. The spec-level default is `2024-08-13`. Current OpenAPI **requires a different date per endpoint**; op-level headers override:
+reschedule-booking
+POST /bookings/{uid}/reschedule. Requires uid. Also sends start.
 
-| operation | `cal-api-version` |
-|---|---|
-| `create-booking`, `get-booking`, `reschedule-booking`, `cancel-booking` | `2026-02-25` |
-| `list-bookings` | `2026-05-01` |
-| `list-event-types`, `get-event-type` | `2024-06-14` |
+cancel-booking
+POST /bookings/{uid}/cancel. Requires uid. Also sends cancellationReason.
 
-Omitting the header, or sending a value the endpoint does not list, falls back to an older schema.
+list-event-types
+GET /event-types.
 
-`jobType` is `custom-script-executor`. Needs outbound HTTPS to the provider host.
+get-event-type
+GET /event-types/{id}. Requires id.
 
-## Ports
+Input port: input
 
-| Port | Direction | Type | Required | Data flow |
-| --- | --- | --- | --- | --- |
-| `input` | INPUT | object | yes | `operation` plus per-verb fields. Secrets are not on this port. Attachments are `file`. |
-| `output` | OUTPUT | object | yes | `{status,http_status,data}` . Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted. |
+This port is required. Send one object. One Cal.com operation. Set operation plus the fields that operation needs.
 
-FUNCTION ports: none.
+operation
+Which official call to run. EXACT HTTP values: create-booking, get-booking, list-bookings, reschedule-booking, cancel-booking, list-event-types, get-event-type. Inbound booking webhooks are workflow message events only (not an operation here).
+Required.
+Allowed values: text.
 
-## Operations
+uid
+Booking uid. Purpose: operation input. Omit when unused.
+Optional on the form. Required for get-booking, reschedule-booking, and cancel-booking.
+Allowed values: text.
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `create-booking` | POST | `/bookings` | Official HTTP |
-| `get-booking` | GET | `/bookings/{uid}` | Official HTTP |
-| `list-bookings` | GET | `/bookings` | Official HTTP |
-| `reschedule-booking` | POST | `/bookings/{uid}/reschedule` | Official HTTP |
-| `cancel-booking` | POST | `/bookings/{uid}/cancel` | Official HTTP |
-| `list-event-types` | GET | `/event-types` | Official HTTP |
-| `get-event-type` | GET | `/event-types/{id}` | Official HTTP |
+id
+Event type id. Purpose: operation input. Omit when unused.
+Optional on the form. Required for get-event-type.
+Allowed values: text.
 
-### `create-booking` and custom questions
+eventTypeId
+Event type id for create-booking. Required unless eventTypeSlug + username (or + teamSlug) is used. Omit when unused.
+Optional.
+Also sent on create-booking.
+Allowed values: a number.
 
-Many event types require **custom booking fields** (`notes`, `title`, phone fields, etc.). The Cal.com API expects answers in **`bookingFieldsResponses`** (slug → value). If a required field is missing, Cal.com often returns an opaque `responses - {slug}error_required_field` message ([upstream issue](https://github.com/calcom/cal.com/issues/24851)); OfficialApiNode rewrites that to name `bookingFieldsResponses.<slug>`.
+eventTypeSlug
+Event type slug for create-booking (with username or teamSlug) when eventTypeId is omitted. Cal.com v2.
+Optional.
+Also sent on create-booking.
+Allowed values: text.
 
-**Flow for agents:** `list-event-types` or `get-event-type` → read `bookingFields` / required slugs → `create-booking` with `start`, `attendee`, `eventTypeId` (or `eventTypeSlug` + `username`/`teamSlug`), and **`bookingFieldsResponses`** for every required slug.
+username
+Host username for create-booking when using eventTypeSlug (personal event). Optional organizationSlug when applicable.
+Optional.
+Also sent on create-booking.
+Allowed values: text.
 
-Inbound Cal.com booking webhooks (created/cancelled/rescheduled) are **BPMN message events** only — this node does not define an HTTP `listen` operation; do not pass `operation: listen`.
+teamSlug
+Team slug for create-booking when using eventTypeSlug (team event). Optional organizationSlug when applicable.
+Optional.
+Also sent on create-booking.
+Allowed values: text.
 
-## Configuration parameters
+organizationSlug
+Organization slug for create-booking when hosts are inside an org (optional).
+Optional.
+Also sent on create-booking.
+Allowed values: text.
 
-`operation` (select), `api_key` (password secret unless auth is none), `timeout_seconds` (default 25), plus provider ids listed on the definition.
+usernames
+Dynamic group booking: 2 to 20 host usernames (Cal.com). Cannot combine with eventTypeId or eventTypeSlug/username.
+Optional.
+Also sent on create-booking.
+Allowed values: a list.
 
-## Security & legal
+guests
+Optional guest emails for create-booking (array of strings).
+Optional.
+Also sent on create-booking.
+Allowed values: a list.
 
-Official API only. Never log tokens, message bodies, or file bytes. PHI/PII in messages leaves the sandbox toward the provider; the operator is the data controller.
+lengthInMinutes
+Optional duration for dynamic group bookings (15, 30, 45, 60, or 90).
+Optional.
+Also sent on create-booking.
+Allowed values: a number.
 
-listen / send-and-wait: use a BPMN message start, intermediate catch, or boundary message event. Inbound events are delivered through the StudioQuack engine's message-event ingress. This node is not a Webhook node.
+start
+ISO 8601 start time (UTC) for create-booking and reschedule-booking.
+Optional.
+Also sent on create-booking and reschedule-booking.
+Allowed values: text.
+
+attendee
+Attendee object for create-booking: name, timeZone (required per API), email, phoneNumber, language. Do not pass a JSON string. use a nested object so the wire body stays an object.
+Optional.
+Also sent on create-booking.
+Allowed values: an object.
+
+bookingFieldsResponses
+Custom booking field responses (slug to value) for create-booking.
+Optional.
+Also sent on create-booking.
+Allowed values: an object.
+
+leadEnrichmentOptOut
+Lead enrichment opt-out for create-booking when the event type uses that workflow.
+Optional.
+Also sent on create-booking.
+Allowed values: true or false.
+
+metadata
+Optional metadata object for create-booking.
+Optional.
+Also sent on create-booking.
+Allowed values: an object.
+
+status
+status goes on the query string for list-bookings.
+Optional.
+Also sent on list-bookings.
+Allowed values: text.
+
+take
+take goes on the query string for list-bookings.
+Optional.
+Also sent on list-bookings.
+Allowed values: a number.
+
+skip
+skip goes on the query string for list-bookings.
+Optional.
+Also sent on list-bookings.
+Allowed values: a number.
+
+cancellationReason
+cancellationReason goes in the request body for cancel-booking.
+Optional.
+Also sent on cancel-booking.
+Allowed values: text.
+
+Output port: output
+
+You receive this object when the call succeeds. Result object. Success: {status:'ok', http_status, data}.
+
+status
+Present on HTTP success. EXACT: ok.
+Optional.
+Also sent on list-bookings.
+Allowed values: text.
+
+http_status
+Upstream HTTP status. Example: 200.
+Optional.
+Allowed values: a number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+Optional.
+Allowed values: an object.
+
+Settings
+
+Operation
+Default operation when INPUT omits operation. EXACT: create-booking, get-booking, list-bookings, reschedule-booking, cancel-booking, list-event-types, get-event-type. Booking webhooks use workflow message events, not a listen operation.
+Required.
+Default: create-booking.
+Allowed values: create-booking, get-booking, list-bookings, reschedule-booking, cancel-booking, list-event-types, get-event-type.
+
+API key
+Cal.com API key. Header Authorization: Bearer. StudioQuack secret.
+Required.
+Allowed values: a secret value. It is never logged.
+
+Timeout (seconds)
+Connect+read timeout for each official HTTPS call. Positive integer. Default 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+The workflow raises an error for an error boundary event. The code is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ plus the status code, or REQUEST_FAILED. Secrets are removed from the message. Check the credential in the settings and every field that operation requires. A 401 or 403 means the credential is missing, expired, or not allowed to call that action. A 404 means the id or path does not match a record. A 429 means the vendor is limiting the call. Retry later.

@@ -1,59 +1,95 @@
-# Files
+FILES
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/files/`
-- **Researched:** 2026-08-20
-- **Official API:** StudioQuack sandbox filesystem (platform — not a third-party API)
-- **Docs:** https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `OfficialApiNode` via `api_spec.json` (`SQ_TEMPLATE_ID_FILES`)
+What this node is for
+Read, write, list, delete files under sandbox tmp only. Never host paths. Sandbox filesystem.
 
-## Scope
+How it works
+Read, write, list, or delete a file under the sandbox root. A path that climbs out of that root
+is refused. Read and write use a file reference. You can write text instead of a file reference.
+Watch is a listing hint for a timer, not a call to another service. The default root is the
+sandbox working directory.
 
-All paths are resolved under sandbox tmp (`base_dir`). Host paths are rejected. `watch` does not open an ingress socket — use a BPMN timer that calls `list`/`read`, or a message event if an adapter signals changes.
+Operations
 
-read/write `file` fields are type `file`.
+read
+Reads a sandbox path and returns a file reference.
 
-## Operations (`operation` config values)
+write
+Writes a file reference or text to a sandbox path.
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `read` | sandbox FS | NIO | → file ref |
-| `write` | sandbox FS | NIO | file ref → |
-| `list` | sandbox FS | NIO | Names |
-| `delete` | sandbox FS | NIO | Unlink |
-| `watch` | ingress | BPMN timer/message | No socket |
+list
+Lists a sandbox directory.
 
-## Configuration parameters
+delete
+Deletes a sandbox path.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | list | no | Verb |
-| `base_dir` | string | no | . | no | Sandbox root |
-| `encoding` | string | no | UTF-8 | no | Text |
-| `watch_glob` | string | no | | no | Timer hint |
-| `timeout_seconds` | number | no | 25 | no | Budget |
+watch
+Supplies a name pattern for a timer-driven list. It does not call another service.
 
-## Ports
+Input port: input
+This port is required. Send one object.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+path
+Sandbox-relative path. .. rejected.
+Optional. Text.
 
-FUNCTION ports: none.
+file
+File ref for write (and result of read). Type file.
+Optional. A file.
 
-## Legal
+text
+Optional UTF-8 body for write when not using file. Supplying text selects write when operation
+is omitted.
+Optional. Text.
 
-- Platform sandbox only. Never daemon host paths.
-- File contents may be personal data.
+Output port: output
+This port is required. You receive one object.
 
-## Implementation notes
+file
+Result file ref when the operation produces a file. Type file (platform ref-id). Never inline
+bytes.
+Optional. A file.
 
-- Type file on read/write.
-- watch: kind ingress.
-- Reject `..` and absolute host paths.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+status
+Present on success. Accepted value: 'ok'.
+Optional. Text.
+
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional. An object.
+
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional. A number.
+
+Settings
+
+Operation
+Which capability to run. Accepted values: read, write, list, delete, watch. Required. Example:
+'read'.
+Required. A choice.
+Allowed values: read, write, list, delete, watch.
+Default: read.
+
+Base Dir
+Sandbox-relative root. Default '.'. Host paths rejected.
+Optional. Text.
+
+Encoding
+Text encoding for non-file text writes. Default UTF-8.
+Optional. Text.
+
+Watch Glob
+Advisory glob for a timer-driven list. Example: 'any.csv'.
+Optional. Text.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or
+below the sandbox request budget. Example: 25.
+Optional. A number.
+Default: 25.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required value is missing or not
+allowed. Timeout Seconds is the time budget. A blank, zero, or negative timeout falls back to
+the default. Secrets are left out of the error text.

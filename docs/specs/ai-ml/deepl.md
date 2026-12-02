@@ -1,134 +1,182 @@
-# DeepL
+DEEPL
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/deepl/`
-- **Researched:** 2026-08-20
-- **Official API:** DeepL API v2 (translate) + v3 (languages + multilingual glossaries). OpenAPI spec version observed: `3.13.0`
-- **Docs:** [Auth](https://developers.deepl.com/docs/getting-started/auth) · [Translate](https://developers.deepl.com/api-reference/translate/request-translation) · [Languages v3](https://developers.deepl.com/api-reference/languages/retrieve-languages-by-resource) · [Create glossary](https://developers.deepl.com/api-reference/multilingual-glossaries/create-a-glossary) · [Usage limits](https://developers.deepl.com/docs/resources/usage-limits)
-- **Auth:** api_key — secret binding: `auth_key` (header `Authorization: DeepL-Auth-Key {key}`)
+What this node is for
+Official DeepL API (translate v2, glossaries + languages v3) on INPUT input → OUTPUT
+output. Default host is Pro https://api.deepl.com.
 
-## Scope
+How it works
+Free plan uses https://api-free.deepl.com (this node has one baseUrl). Auth is
+StudioQuack secret auth_key sent as Authorization DeepL-Auth-Key. Docs:
+https://developers.deepl.com/docs/getting-started/auth. Terms:
+https://www.deepl.com/pro-license. Never log auth_key. The usual host is
+https://api.deepl.com. The auth_key setting is sent in the Authorization header with the
+prefix DeepL-Auth-Key. If timeout_seconds is empty, the call waits 30 seconds. Each
+operation does one call. The public DeepL docs also cover document translation,
+rephrase, and voice, and they tell Free-plan callers to use api-free.deepl.com. This
+node calls https://api.deepl.com and only the translate, glossary, and languages
+operations listed here.
 
-One node for DeepL **text translation, glossary management, and language discovery**. Host is selected by config `plan`: Free → `https://api-free.deepl.com`, Pro → `https://api.deepl.com`. Free keys are identifiable by the `:fx` suffix.
+translate
+Sends POST https://api.deepl.com/v2/translate. This call needs text, target_lang.
 
-Do not scrape deepl.com. Do not call the consumer website. Document translation (`POST /v2/document`), Voice API, Write/rephrase/correct, and translation memories are **out of scope** (not catalog operations).
+glossary_create
+Sends POST https://api.deepl.com/v3/glossaries. This call needs name.
 
-## Operations (`operation` config values)
+glossary_list
+Sends GET https://api.deepl.com/v3/glossaries. This call has no required input fields of
+its own.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `translate` | POST | `/v2/translate` | Text translation (JSON body) |
-| `glossary_create` | POST | `/v3/glossaries` | Create a multilingual glossary (201) |
-| `glossary_list` | GET | `/v3/glossaries` | List glossaries (metadata, no entries) |
-| `languages` | GET | `/v3/languages?resource={resource}` | Supported languages for a resource |
+languages
+Sends GET https://api.deepl.com/v3/languages. This call has no required input fields of
+its own.
 
-**Dropped:** `GET /v2/languages` and `GET /v2/glossary-language-pairs` (deprecated; v3 replaces them). `POST /v2/glossaries` (monolingual v2; DeepL recommends v3). Document upload/status/download, `/v2/write`, `/v2/voice`, style rules, TMX memories.
+Input port: input
+This port is required. Per-operation fields. operation overrides the instance Operation
+when set. translate requires text + target_lang. glossary_create requires name (+
+dictionaries or entries). languages accepts resource. Do not put auth_key here. Example:
+{"operation":"translate","text":"Hello","target_lang":"DE"}.
 
-## Configuration parameters
+operation
+Which official call to run. EXACT values: translate, glossary_create, glossary_list,
+languages. Overrides instance Operation when set. translate = POST /v2/translate;
+glossary_create = POST /v3/glossaries; glossary_list = GET /v3/glossaries; languages =
+GET /v3/languages. Example: languages.
+This field is optional.
+Allowed values: any text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `translate` | no | Chooses the row above |
-| `auth_key` | password | yes | empty | **yes** | DeepL authentication key. Header only. Never on INPUT |
-| `plan` | select | yes | `pro` | no | `free` \| `pro`. Sets origin. If key ends with `:fx` and `plan=pro` (or the reverse), fail with `{ error }` before HTTP |
-| `formality` | select | no | omit | no | Default for `translate`: `default` \| `more` \| `less` \| `prefer_more` \| `prefer_less` |
-| `timeout_seconds` | number | no | `30` | no | Connect+read. Floor 1 |
+text
+translate body text. String or JSON array of UTF-8 strings. Empty → error, no HTTP.
+Provider cap 128 KiB.
+This field is optional.
+Allowed values: any text.
 
-Origin: `plan=free` → `https://api-free.deepl.com`; `plan=pro` → `https://api.deepl.com`.
+target_lang
+translate target, e.g. DE, EN-US, EN-GB, PT-BR, ZH-HANS. Also first-dictionary target on
+glossary_create.
+This field is optional.
+Allowed values: any text.
 
-## Ports
+source_lang
+Optional source. Required by DeepL when glossary_id is set (no auto-detect with
+glossaries).
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `auth_key` |
+formality
+Overrides config. EXACT: default, more, less, prefer_more, prefer_less.
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none. No `file` on translate (text only). Document files are not this node.
+glossary_id
+Apply a glossary on translate.
+This field is optional.
+Allowed values: any text.
 
-## Input fields (by operation)
+name
+glossary_create name (≤ 1024 UTF-8 bytes).
+This field is optional.
+Allowed values: any text.
 
-### `operation = translate`
+entries
+TSV (Hello\tGuten Tag) or CSV per entries_format when not sending dictionaries[].
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `text` | string or array | yes | Body `text` as JSON array of UTF-8 strings. A single string is wrapped as one-element array. Empty → `{ error }` no HTTP |
-| `target_lang` | string | yes | e.g. `DE`, `EN-US`, `EN-GB`, `PT-BR`, `ZH-HANS` |
-| `source_lang` | string | no | Required if `glossary_id` is set (glossaries cannot use auto-detect) |
-| `formality` | string | no | Overrides config |
-| `glossary_id` | string | no | Apply a glossary; `source_lang` required |
-| `preserve_formatting` | boolean | no | Body flag |
-| `split_sentences` | string | no | `0` \| `1` \| `nonewlines` as documented |
-| `tag_handling` | string | no | `xml` \| `html` |
-| `context` | string | no | Unbilled context string |
-| `show_billed_characters` | boolean | no | Ask for `billed_characters` in the response |
+dictionaries
+v3 dictionaries array {source_lang, target_lang, entries, entries_format}.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-Request size cap (provider): **128 KiB** total; header **16 KiB**. Handler must refuse oversized `text` before HTTP.
+resource
+languages query. Default translate_text. Allowed: translate_text, glossary (other
+resources exist but are out of catalog scope).
+This field is optional.
+Allowed values: any text.
 
-### `operation = glossary_create`
+preserve_formatting
+Request-body parameter preserve_formatting for operation: translate.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Glossary name (≤ 1024 UTF-8 bytes) |
-| `source_lang` | string | yes* | First dictionary source (lowercase, e.g. `en`) |
-| `target_lang` | string | yes* | First dictionary target (e.g. `de`) |
-| `entries` | string | yes* | TSV (`Hello\tGuten Tag`) or CSV per `entries_format` |
-| `entries_format` | string | no | `tsv` (default) \| `csv` |
-| `dictionaries` | array | no | Full v3 `dictionaries` array. If set, overrides the single-pair fields above |
+split_sentences
+Request-body parameter split_sentences for operation: translate.
+This field is optional.
+Allowed values: any text.
 
-Provider: max glossary **10 MiB**, 1000 glossaries/account, Thai not supported for glossaries (⚠️ confirm live language table).
+tag_handling
+Request-body parameter tag_handling for operation: translate.
+This field is optional.
+Allowed values: any text.
 
-### `operation = glossary_list`
+context
+Request-body parameter context for operation: translate.
+This field is optional.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none)* | | | Lists account glossaries |
+show_billed_characters
+Request-body parameter show_billed_characters for operation: translate.
+This field is optional.
+Allowed values: any text.
 
-### `operation = languages`
+entries_format
+Request-body parameter entries_format for operation: glossary_create.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `resource` | string | no | Default `translate_text`. Allowed: `translate_text` \| `glossary` (other resources exist but are out of catalog scope) |
-| `include` | string or array | no | `beta` and/or `external` as documented |
+include
+Query-string parameter include for operation: languages.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+Output port: output
+This port is required. Success: status=ok, http_status, data (translations, glossaries,
+or languages). HTTP 456 = quota exceeded. Errors raise a BPMN error for the error
+boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED);
+secrets are redacted.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx / 201 | `ok` |
-| `translations` | array | `translate` | `{ text, detected_source_language, billed_characters? }` |
-| `glossary_id` | string | `glossary_create` | New id |
-| `name` | string | glossary ops | Glossary name |
-| `dictionaries` | array | `glossary_create` | Per-pair `source_lang`, `target_lang`, `entry_count` |
-| `glossaries` | array | `glossary_list` | Metadata list from DeepL |
-| `languages` | array | `languages` | Provider array (codes, names, `usable_as_source` / `usable_as_target`, features) |
-| `error` | string | failure | Includes HTTP 456 quota exceeded |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 529 / 5xx | 60 on 429/529; 30 on 5xx |
+status
+ok on HTTP 2xx/201. Absent on failure.
+This field is optional.
+Allowed values: any text.
 
-DeepL 456 = quota exceeded (Free 500 000 characters/month). Map to `{ error, http_status: 456 }`.
+http_status
+Upstream status code.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-## Legal
+data
+Parsed DeepL JSON.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-- API terms of service (OpenAPI `termsOfService`): https://www.deepl.com/pro-license
-- Developer docs: https://developers.deepl.com/docs
-- Privacy: https://www.deepl.com/privacy
-- Free: **500 000 characters/month**. Request **128 KiB**. Header **16 KiB**.
-- Operator is the DeepL API customer. Translated text and glossary entries may contain personal data; they leave the daemon toward DeepL (EU-based provider). DPIA if the workflow handles identifiable content.
-- Attribution: follow DeepL’s current API terms for displaying translations in a product UI (do not invent a badge DeepL does not require).
+Settings
 
-## Implementation notes
+Operation
+Official DeepL verb. EXACT: translate, glossary_create, glossary_list, languages.
+Default translate = POST /v2/translate.
+This setting is required. The default is translate.
+Allowed values: translate, glossary_create, glossary_list, or languages.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Header: `Authorization: DeepL-Auth-Key {auth_key}`, `Content-Type: application/json`, `User-Agent: StudioQuack/1.0`.
-- Empty `auth_key` → `{ error: "Missing DeepL auth_key. Bind auth_key in node parameters." }` — no HTTP.
-- Enforce `plan` vs `:fx` key suffix to avoid sending a Free key to `api.deepl.com` (typically 403).
-- Do not use `multipart/form-data` on `/v2/translate` (unsupported).
-- Response body cap **1_000_000** bytes. Timeout default 30 s.
-- 429 / 529 → `{ error, retry_after_seconds: 60 }` (honor `Retry-After`). No in-handler retry loop.
-- Logs: operation, status, character counts — never `auth_key`, never source/target text.
+Auth Key
+Stored name: auth_key. DeepL authentication key. Sent as Authorization: DeepL-Auth-Key
+{auth_key}. StudioQuack secret only. Never logged. Free keys end with :fx, use host
+https://api-free.deepl.com (this node defaults to Pro https://api.deepl.com).
+This setting is required.
+Allowed values: a secret value.
 
-## Unverified
+Formality
+Default translate formality when input omits it. EXACT: default, more, less,
+prefer_more, prefer_less.
+This setting is optional. The default is default.
+Allowed values: default, more, less, prefer_more, or prefer_less.
 
-- Whether `GET /v3/glossaries` pagination exists beyond a flat list (docs show a list; confirm if accounts with hundreds of glossaries need a cursor).
-- Live list of glossary-incompatible languages besides Thai.
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 30. Floor 1.
+This setting is optional. The default is 30.
+Allowed values: a number.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

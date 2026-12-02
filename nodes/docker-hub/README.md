@@ -1,48 +1,125 @@
-# Docker Hub
+DOCKER HUB
 
-## Overview
+What this node is for
+Docs: https://docs.docker.com/reference/api/hub/latest/. Operations: repo_get, repo_list,
+tag_list, tag_delete, webhook_set, listen. Docker Hub HTTP API.
 
-StudioQuack builtin (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_DOCKER_HUB`). Handler: `OfficialApiNode` + `api_spec.json`. Calls the official [Docker Hub API](https://docs.docker.com/reference/api/hub/latest/) at `https://hub.docker.com/v2`.
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is
+https://hub.docker.com/v2. The node sends Access Token in the Authorization header, after
+Bearer. A successful call returns status ok, the HTTP status, and the provider body in data.
+Listen or trigger operations wait for an incoming event instead of calling out.
 
-Inbound provider webhooks are **not** handled by this node. `listen` / `trigger` operations are `kind: ingress`: use a BPMN message start, intermediate catch, or boundary message event. StudioQuack webhook ingress correlates onto those events.
+Operations
 
-## Ports
+repo_get
+The node sends GET /namespaces/namespace/repositories/name. Required: namespace, name.
 
-| Port | Direction | Type | Required | Schema / flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | Per-operation fields. Never put `access_token` here. |
-| `output` | OUTPUT | object | yes | Success: `status=ok`, `http_status`, `data`. Failure: `BPMN error` only. |
+repo_list
+The node sends GET /namespaces/namespace/repositories. Required: namespace.
 
-## Operations
+tag_list
+The node sends GET /namespaces/namespace/repositories/name/tags. Required: namespace, name.
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `repo_get` | GET | `/namespaces/{namespace}/repositories/{name}` | Official HTTP |
-| `repo_list` | GET | `/namespaces/{namespace}/repositories` | Official HTTP |
-| `tag_list` | GET | `/namespaces/{namespace}/repositories/{name}/tags` | Official HTTP |
-| `tag_delete` | DELETE | `/repositories/{namespace}/{name}/tags/{tag}` | Legacy path; current OpenAPI documents GET/HEAD on `/namespaces/.../tags/{tag}` only |
-| `webhook_set` | POST | `/webhooks/{namespace}/{name}/` | Not listed in current Hub OpenAPI |
-| `listen` | ingress | — | BPMN message event (no socket) |
+tag_delete
+The node sends DELETE /repositories/namespace/name/tags/tag. Required: namespace, name, tag.
 
-## Configuration parameters
+webhook_set
+The node sends POST /webhooks/namespace/name/. Required: namespace, name, webhook_url.
 
-| Name | Type | Required | Secret | Purpose |
-|---|---|---|---|---|
-| `operation` | select | yes | no | Chooses the row above |
-| `access_token` | password | yes | yes | JWT from POST /v2/auth/token. Never logged. Not an Engine socket token. |
-| `timeout_seconds` | number | no | no | Default 25 |
+listen
+Listen (Incoming). This waits for an incoming event and does not call out.
 
-## How it works
+Input port: input
+This port is required. Send one object.
 
-1. `OfficialApiHandlers` registers this folder key because `api_spec.json` exists.
-2. Path `{placeholders}` are taken from input or config and URL-encoded.
-3. JDK HTTP via `DataSupport.exchange`. Response cap is engine-bounded.
-4. HTTP 2xx → `status=ok`. Other statuses → `error` plus `http_status`.
-5. Ingress operations return an instruction to use BPMN message events — no HTTP call.
+operation
+Which official API call to run. Accepted values: repo_get, repo_list, tag_list, tag_delete,
+webhook_set, listen. Prefer the instance config operation select. Example: 'repo_get'.
+Optional. Text.
+Allowed values: repo_get (Repo Get), repo_list (Repo List), tag_list (Tag List), tag_delete (Tag
+Delete), webhook_set (Webhook Set), listen (Listen (Incoming)).
 
-## Security & legal
+namespace
+Hub namespace / org. Required for repo_get, repo_list, tag_list, tag_delete, webhook_set. If you
+set this, it overrides the setting with the same name.
+Optional. Text.
 
-- Secrets only from `configurationParameters.access_token`. Never logged, never returned.
-- [Docker Hub API docs](https://docs.docker.com/reference/api/hub/latest/). Terms: https://www.docker.com/legal/docker-terms-of-service/.
-- Docker Hub Terms. Not Docker Engine (/var/run/docker.sock). No hub HTML scrape.
-- Official API only. No HTML scrape. File fields use type `file` (ref-id).
+name
+Repository name. Required for repo_get, tag_list, tag_delete, webhook_set.
+Optional. Text.
+
+tag
+Tag name. Required for tag_delete.
+Optional. Text.
+
+page
+Sent with the call as page. Used by repo_list, tag_list.
+Optional. A number.
+
+page_size
+Sent with the call as page size. Used by repo_list, tag_list.
+Optional. A number.
+
+webhook_url
+Sent with the call as webhook url. Required for webhook_set.
+Optional. Text.
+
+expect_final_callback
+webhook_set expect_final_callback. Used by webhook_set.
+Optional. Yes or no.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+Exact ok on HTTP 2xx. Absent on failure.
+Optional. Text.
+
+http_status
+Provider HTTP status code.
+Optional. A number.
+
+data
+Parsed JSON body from the official API, or raw text.
+Optional. An object.
+
+Settings
+
+Operation
+Official API operation. Accepted values: repo_get, repo_list, tag_list, tag_delete, webhook_set,
+listen.
+Required. A choice.
+Allowed values: repo_get (Repo Get), repo_list (Repo List), tag_list (Tag List), tag_delete (Tag
+Delete), webhook_set (Webhook Set), listen (Listen (Incoming)).
+Default: repo_get.
+
+Access Token
+Docker Hub JWT from POST https://hub.docker.com/v2/auth/token (identifier + PAT/OAT secret). Do
+not send a PAT as Bearer. /v2/users/login is deprecated. Never logged. Store this as a secret.
+Do not send it on the input.
+Required. A secret.
+
+namespace
+Default Docker Hub namespace / org when INPUT namespace is empty. The input value overrides this
+when both are set.
+Optional. Text.
+
+Timeout (seconds)
+Connect + read timeout. Default 25. Keep at or below the engine stateful budget (~300s).
+Optional. A number.
+
+Webhook Key
+Identifies the incoming address for this node so an outside service can deliver events here. Use
+it with a listen or trigger operation. Do not send this value on the input.
+Optional. A webhook binding.
+Shown when the operation is listen.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

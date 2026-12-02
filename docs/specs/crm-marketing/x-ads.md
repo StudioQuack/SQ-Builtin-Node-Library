@@ -1,210 +1,314 @@
-# X Ads
+X ADS
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/x-ads/`
-- **Researched:** 2026-08-20
-- **Official API:** X **Ads API v12** (`https://ads-api.x.com/12/`)
-- **Docs:** Canonical product docs live on the X Developer Platform (Ads API). Anonymous fetch of `https://developer.x.com/en/docs/twitter-ads-api` and `https://docs.x.com/x-ads-api/introduction` returned **HTTP 403** on 2026-08-20. Version **12** and paths below are confirmed from `https://ads-api.x.com/12/…` resource URLs in X’s Ads campaign-management reference and from [twitterdev/twitter-python-ads-sdk](https://github.com/twitterdev/twitter-python-ads-sdk) (`RESOURCE_SYNC = /{API_VERSION}/stats/accounts/{account_id}`).
-- **Auth:** **OAuth 1.0a** (required for Ads API requests) — secret bindings: `consumerSecret`, `accessSecret`. Catalog `oauth2` is **not** the Ads write path; do not confuse with X API v2 Bearer used by the **Social** Twitter/X **search** node (`nodes/twitter`).
+What this node is for
 
-## Scope
+This node is for X Ads. X Ads, Ads API v12 (not organic search).
+WARNING: Official X Ads API authentication is OAuth 1.0a request signing (https://docs.x.com/x-ads-api/fundamentals/authentication).
+Reads may work with an OAuth 2 bearer where X allows it.
+Official X Ads API v12 at https://ads-api.x.com/12.
+Separate from organic X/Twitter API v2 search.
+Ads conversion identifiers are PII.
+This node sends a bearer access token only. Its definition warns that X Ads expects OAuth 1.0a signing, which this node does not do, so writes may return HTTP 401. Reads may work where a bearer token is accepted.
 
-One node for the **X Ads API** (formerly Twitter Ads API): ad accounts, campaigns, line items, promoted posts, targeting, analytics, conversion upload. Host **`https://ads-api.x.com`**. Path version **`/12/`**. Legacy `ads-api.twitter.com` may still resolve — **new code uses `ads-api.x.com`**.
+How it works
 
-**Restricted access:** developer app at `developer.x.com` / `console.x.com`, then a separate **Ads API Access Form**. Approval-gated; not the same entitlement as X API v2 search. **This node must never call** `/2/tweets/search` or other social-search endpoints.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://ads-api.x.com/12.
 
-**Customer owns the X Ads account.** Published apps: X Developer Agreement + Ads policies / app review.
+Operations
 
-No `trigger.listen` in the catalog row.
+account.get
+GET https://ads-api.x.com/12/accounts/{account_id}
+Required fields: account_id.
 
-## Operations (`operation` config values)
+campaign.create
+POST https://ads-api.x.com/12/accounts/{account_id}/campaigns
+Required fields: account_id, name.
+Body fields: name, funding_instrument_id, daily_budget_amount_local_micro, total_budget_amount_local_micro, entity_status, start_time, end_time.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `account.get` | GET | `/12/accounts` or `/12/accounts/:account_id` | List authorized ads accounts, or one account |
-| `campaign.create` | POST | `/12/accounts/:account_id/campaigns` | Create campaign (query params) |
-| `campaign.list` | GET | `/12/accounts/:account_id/campaigns` | List campaigns (`count` 1–1000, cursor) |
-| `lineItem.create` | POST | `/12/accounts/:account_id/line_items` | Create line item under a campaign |
-| `lineItem.list` | GET | `/12/accounts/:account_id/line_items` | List line items |
-| `promotedTweet.create` | POST | `/12/accounts/:account_id/promoted_tweets` | Attach a post to a line item |
-| `targeting.criteria` | GET or POST | `/12/accounts/:account_id/targeting_criteria` | GET list by `line_item_ids`; POST create criteria |
-| `stats.get` | GET | `/12/stats/accounts/:account_id` | Synchronous analytics |
-| `conversion.upload` | POST | `/12/measurement/conversions/:pixel_id` | Web conversion events JSON |
+campaign.list
+GET https://ads-api.x.com/12/accounts/{account_id}/campaigns
+Required fields: account_id.
+Query fields: campaign_ids, count, cursor, with_deleted, sort_by.
 
-## Configuration parameters
+lineItem.create
+POST https://ads-api.x.com/12/accounts/{account_id}/line_items
+Required fields: account_id, campaign_id.
+Body fields: campaign_id, name, product_type, placements, objective, bid_amount_local_micro, entity_status.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `account.get` | no | Chooses the row above |
-| `consumerKey` | string | yes | | no | App API key (OAuth 1.0a consumer key) |
-| `consumerSecret` | password | yes | | yes | Consumer secret |
-| `accessToken` | password | yes | | yes | User access token (ads-capable user) |
-| `accessSecret` | password | yes | | yes | Access token secret |
-| `accountId` | string | no | | no | Default ads `account_id` |
-| `timeout_seconds` | number | no | `30` | no | Connect + read. Floor 1 s. |
+lineItem.list
+GET https://ads-api.x.com/12/accounts/{account_id}/line_items
+Required fields: account_id.
+Query fields: line_item_ids, campaign_ids, count, cursor, with_deleted.
 
-## Ports
+promotedTweet.create
+POST https://ads-api.x.com/12/accounts/{account_id}/promoted_tweets
+Required fields: account_id, line_item_id, tweet_id.
+Body fields: line_item_id, tweet_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No OAuth secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo tokens; conversion identifiers are PII even when hashed |
+stats.get
+GET https://ads-api.x.com/12/stats/accounts/{account_id}
+Required fields: account_id, entity, start_time.
+Query fields: entity, entity_ids, start_time, end_time, granularity, metric_groups, placement.
 
-FUNCTION ports: none.
+targeting.criteria
+POST https://ads-api.x.com/12/accounts/{account_id}/targeting_criteria
+Required fields: account_id, line_item_id, targeting_type, targeting_value.
+Body fields: line_item_id, targeting_type, targeting_value, operator_type.
 
-## Input fields (by operation)
+conversion.upload
+POST https://ads-api.x.com/12/measurement/conversions/{pixel_id}
+Required fields: pixel_id, conversions.
+Body fields: conversions.
 
-### `operation = account.get`
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | no | If set, GET one account; else GET `/12/accounts` |
-| `count` | number | no | Page size when listing (max 1000) |
-| `cursor` | string | no | Pagination cursor |
-| `with_deleted` | boolean | no | Include deleted |
+Input port: input
 
-### `operation = campaign.create`
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+account_id may come from config.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes* | Else config |
-| `name` | string | yes | Campaign name |
-| `funding_instrument_id` | string | yes | Funding instrument |
-| `daily_budget_amount_local_micro` | number | no | Micros of local currency |
-| `total_budget_amount_local_micro` | number | no | Total budget micros |
-| `entity_status` | string | no | Prefer `PAUSED` on create |
-| `budget_optimization` | string | no | e.g. `LINE_ITEM` |
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values:
+account.get
+campaign.create
+campaign.list
+lineItem.create
+lineItem.list
+promotedTweet.create
+stats.get
+targeting.criteria
+conversion.upload
 
-POST uses **query parameters** (Ads API convention), not a JSON body.
+account_id
+Optional. Text. Ads account id (path). Overrides config. Example: 18ce54d4x5t.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is account.get, campaign.create, campaign.list, lineItem.create, lineItem.list, promotedTweet.create, stats.get, or targeting.criteria.
 
-### `operation = campaign.list`
+name
+Optional. Text. Campaign or line-item name. campaign.create / lineItem.create. Example: Spring sale.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is campaign.create.
+Also sent on lineItem.create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes* | Else config |
-| `campaign_ids` | string | no | Comma-separated (max 200) |
-| `count` / `cursor` | mixed | no | Pagination |
-| `with_deleted` | boolean | no | |
+funding_instrument_id
+Optional. Text. Funding instrument id. campaign.create. Required by X Ads.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.create as body.
 
-### `operation = lineItem.create`
+daily_budget_amount_local_micro
+Optional. A number. Daily budget in local micro units (1 unit = 1e6 micros). campaign.create. Example: 10000000 = 10.00.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on campaign.create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes* | Else config |
-| `campaign_id` | string | yes | Parent campaign |
-| `name` | string | yes | Line item name |
-| `objective` | string | no | As documented |
-| `bid_amount_local_micro` | number | no | Bid micros |
-| `entity_status` | string | no | Prefer `PAUSED` |
+campaign_id
+Optional. Text. Parent campaign for lineItem.create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is lineItem.create.
 
-### `operation = lineItem.list`
+line_item_id
+Optional. Text. Line item id (promotedTweet.create / targeting.criteria).
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is promotedTweet.create or targeting.criteria.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes* | Else config |
-| `campaign_ids` / `line_item_ids` | string | no | Comma-separated filters |
-| `count` / `cursor` | mixed | no | |
+tweet_id
+Optional. Text. Tweet id for promotedTweet.create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is promotedTweet.create.
 
-### `operation = promotedTweet.create`
+entity
+Optional. Text. stats.get entity. Example: CAMPAIGN or LINE_ITEM or PROMOTED_TWEET.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is stats.get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes* | Else config |
-| `line_item_id` | string | yes | Line item |
-| `tweet_id` | string | yes | Post id to promote |
+entity_ids
+Optional. Text. stats.get comma-separated entity ids.
+Allowed values: text. Leave it empty to omit it.
+Also sent on stats.get as query.
 
-Requires Ads + tweet-composer permission on the promotable user.
+start_time
+Optional. Text. stats.get ISO-8601 (whole hours).
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is stats.get.
+Also sent on campaign.create as body.
 
-### `operation = targeting.criteria`
+end_time
+Optional. Text. stats.get ISO-8601 (whole hours).
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.create as body, stats.get as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes* | Else config |
-| `line_item_ids` | string | yes for GET | Comma-separated |
-| `criteria` | object[] | yes for POST | Targeting objects (`targeting_type`, `targeting_value`, `operator_type` `EQ`/`NE`) |
-| `count` / `cursor` | mixed | no | GET pagination |
+granularity
+Optional. Text. stats.get granularity as documented.
+Allowed values: text. Leave it empty to omit it.
+Also sent on stats.get as query.
 
-If `criteria` present → POST JSON (`Content-Type: application/json`); else GET.
+metric_groups
+Optional. Text. stats.get metric groups as documented.
+Allowed values: text. Leave it empty to omit it.
+Also sent on stats.get as query.
 
-### `operation = stats.get`
+pixel_id
+Optional. Text. conversion.upload pixel id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is conversion.upload.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account_id` | string | yes* | Else config |
-| `entity` | string | yes | `CAMPAIGN` \| `LINE_ITEM` \| `PROMOTED_TWEET` \| … |
-| `entity_ids` | string[] | yes | Ids for that entity |
-| `metric_groups` | string[] | yes | Metric groups as documented |
-| `start_time` / `end_time` | string | yes | ISO-8601 |
-| `granularity` | string | no | e.g. `HOUR`, `DAY` |
-| `placement` | string | no | e.g. `ALL_ON_TWITTER` |
+conversions
+Optional. An object. conversion.upload events array. Each item: {conversion_time, event_id, identifiers}. Required on conversion.upload.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is conversion.upload.
 
-### `operation = conversion.upload`
+count
+Optional. A number. Page size (max 1000).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on campaign.list as query, lineItem.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pixel_id` | string | yes | Conversion pixel / event source id |
-| `conversions` | object[] | yes | Events: `conversion_time`, `event_id`, `identifiers` (hashed_email SHA-256, twclid, …), `value`, `conversion_id`. **Hash PII before send** per Ads measurement docs. Cap batch size. |
+cursor
+Optional. Text. Pagination cursor.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.list as query, lineItem.list as query.
 
-## Output fields (by operation)
+total_budget_amount_local_micro
+Optional. Text. Request-body parameter total_budget_amount_local_micro for operation: campaign.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.create as body.
 
-### `account.get` | `campaign.list` | `lineItem.list`
+entity_status
+Optional. Text. Request-body parameter entity_status for operations: campaign.create, lineItem.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.create as body, lineItem.create as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | object / object[] | success | Ads entities |
-| `next_cursor` | string | when present | Pagination |
-| `error` | string | failure | Ads `errors[]` text, no tokens |
+campaign_ids
+Optional. A list. Query-string parameter campaign_ids for operations: campaign.list, lineItem.list.
+Allowed values: a list. Leave it empty when you are not setting it.
+Also sent on campaign.list as query, lineItem.list as query.
 
-### `campaign.create` | `lineItem.create` | `promotedTweet.create`
+with_deleted
+Optional. Text. Query-string parameter with_deleted for operations: campaign.list, lineItem.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.list as query, lineItem.list as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | success | Created id |
-| `data` | object | success | Entity |
-| `error` | string | failure | |
+sort_by
+Optional. Text. Query-string parameter sort_by for operation: campaign.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.list as query.
 
-### `targeting.criteria`
+product_type
+Optional. Text. Request-body parameter product_type for operation: lineItem.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lineItem.create as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | object[] | success | Criteria |
-| `error` | string | failure | |
+placements
+Optional. Text. Request-body parameter placements for operation: lineItem.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lineItem.create as body.
 
-### `stats.get`
+objective
+Optional. Text. Request-body parameter objective for operation: lineItem.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lineItem.create as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | object[] | success | Time series / metrics |
-| `error` | string | failure | |
+bid_amount_local_micro
+Optional. Text. Request-body parameter bid_amount_local_micro for operation: lineItem.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lineItem.create as body.
 
-### `conversion.upload`
+line_item_ids
+Optional. Text. Query-string parameter line_item_ids for operation: lineItem.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lineItem.list as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | object | success | Acceptance / request id |
-| `error` | string | failure | Never log `identifiers` |
+placement
+Optional. Text. Query-string parameter placement for operation: stats.get.
+Allowed values: text. Leave it empty to omit it.
+Also sent on stats.get as query.
 
-## Legal
+targeting_type
+Optional. Text. Targeting type for targeting.criteria create (e.g. LOCATION, LANGUAGE, PLATFORM).
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is targeting.criteria.
 
-- X Developer Agreement and Policy: https://developer.x.com/en/developer-terms/agreement-and-policy
-- Ads API is **approval-gated**. Do not ship calls that assume every X developer token can hit `ads-api.x.com`.
-- Conversion upload: hash emails/phones as specified; do not send raw PII. Customer owns the ads account and conversion consent.
-- Separate from Social catalog Twitter/X **search** node. Mixing tokens/hosts is a policy and product bug.
-- Never log consumer secrets, access secrets, or conversion identifiers.
-- Official-API-first: `ads-api.x.com/12` only. No scrape of ads.x.com UI.
+targeting_value
+Optional. Text. Targeting value for targeting.criteria create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is targeting.criteria.
 
-## Implementation notes
+operator_type
+Optional. Text. Operator type for targeting.criteria (e.g. EQ, NE, GTE).
+Allowed values: text. Leave it empty to omit it.
+Also sent on targeting.criteria as body.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. Sign every request **OAuth 1.0a** (HMAC-SHA1) — no vendor SDK required; do not use OAuth 2 Bearer for this node.
-- HTTPS only. JSON responses; POST campaign/line-item typically `application/x-www-form-urlencoded` query; conversion POST JSON.
-- Empty secrets → `{ error }` no HTTP. If Ads access is denied (403), message must say Ads API approval is required — not “retry as search API”.
-- Body cap **1_000_000** bytes. Timeout default 30 s.
-- 429 → `{ error, http_status: 429, retry_after_seconds }` honor `Retry-After` else 60. 5xx/timeout → 30. Do not tight-loop.
-- Logs: operation, account_id, HTTP status, sizes — never OAuth material, tweet text, or conversion identifiers.
-- **DO NOT BUILD** in this task.
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Provider JSON. May contain PII, never log values.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values:
+account.get
+campaign.create
+campaign.list
+lineItem.create
+lineItem.list
+promotedTweet.create
+stats.get
+targeting.criteria
+conversion.upload
+Default: account.get.
+
+Access token
+Required. Secret text. OAuth 2 access token from an Ads API-approved app (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Ad account id
+Optional. Text. Stored name: account_id. Default ads account id. Overridable on INPUT.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Targeting Type
+Optional. Text. Targeting type for targeting.criteria create (e.g. LOCATION, LANGUAGE, PLATFORM).
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Targeting Value
+Optional. Text. Targeting value for targeting.criteria create.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Operator Type
+Optional. Text. Operator type for targeting.criteria (e.g. EQ, NE, GTE).
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 30. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 30.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.
+A 401 on a write often means the bearer token was not accepted. This node does not sign OAuth 1.0a requests.

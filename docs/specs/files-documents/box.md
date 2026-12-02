@@ -1,185 +1,136 @@
-# Box
+BOX
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/files-documents.md`
-- **Folder when built:** `nodes/box/`
-- **Researched:** 2026-08-20
-- **Official API:** Box Platform API 2.0 (OpenAPI version **2024.0**)
-- **Docs:** https://developer.box.com/reference/
-- **Auth:** Bearer `access_token` minted outside StudioQuack (OAuth, JWT, or CCG). Engine does not exchange client_id / client_secret / JWT.
+What this node is for
+This node copies, deletes, downloads, reads, searches, and shares files, uploads a file, and creates, reads, deletes, shares, and updates folders in Box. The direct upload is for a file up to 50 MB. Box says to use the chunked upload APIs above that size. This node does not implement chunked upload.
 
-## Scope
+How it works
+Most calls go to https://api.box.com/2.0. Upload goes to https://upload.box.com/api/2.0/files/content. The access token is sent as a bearer token. Mint that token outside this node. It can come from OAuth, JWT, or a client credentials grant. The JWT public key id and passphrase can be stored on the node. The call itself still sends the access token.
 
-One node for Box files and folders over the **official Box REST API**. JSON calls use `https://api.box.com/2.0`. Uploads use `https://upload.box.com/api/2.0` (not the API host). Auth is a Bearer access token minted outside StudioQuack. JDK HTTP only — do not ship the Box Java SDK.
+Upload is multipart. Box requires the attributes part before the file part. If the file part comes first, Box returns 400 with metadata_after_file_contents. Attributes need a name and a parent folder id. Folder id 0 is the root of the user.
 
-Simple upload (`POST /files/content`) is for files **≤ 50 MB** (Box: “over 50MB we recommend Chunk Upload”). Chunked upload sessions (`POST /files/upload_sessions`) require a **minimum 20 MB** file; use them for every upload **> 50 MB**. `listen` is the official **Webhooks v2** API (`POST /webhooks`) pointing at StudioQuack webhook ingress — not event long-poll scraping.
+Search is GET /search. Copy is POST /files/ and the file id /copy. Download is GET /files/ and the file id /content. Share updates the file or folder with a shared_link object.
 
-Downloaded bytes on OUTPUT are type `file` (platform ref-id `sq-file:` / `sq-ref:gridfs:`), never inline bytes.
+If you choose listen, the node does not call Box. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-**Do not build:** Box Sign / Relay / AI as this node; scraping box.com; using developer tokens in production.
+If the input leaves operation blank, the operation setting is used. The setting default is copy_file.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token on this port.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `copy_file` | POST | `https://api.box.com/2.0/files/{file_id}/copy` | Copy; body `{ parent: { id }, name? }`. |
-| `delete_file` | DELETE | `https://api.box.com/2.0/files/{file_id}` | Move file to trash. |
-| `download` | GET | `https://api.box.com/2.0/files/{file_id}/content` | Follow redirect; store body as `file` ref-id. |
-| `get_file` | GET | `https://api.box.com/2.0/files/{file_id}` | Metadata only (no bytes). |
-| `search` | GET | `https://api.box.com/2.0/search?query=` | Full-text / name search. Extra limits apply (see Legal). |
-| `share_file` | PUT | `https://api.box.com/2.0/files/{file_id}?fields=shared_link` | Set `shared_link` on the File resource (`access`: `open` \| `company` \| `collaborators`). Optional `POST /collaborations` for user/group invites. |
-| `upload` | POST | `https://upload.box.com/api/2.0/files/content` (≤50 MB) or `POST …/files/upload_sessions` then PUT parts + POST `…/commit` | Multipart: `attributes` JSON part **before** `file` part. |
-| `create_folder` | POST | `https://api.box.com/2.0/folders` | Body `{ name, parent: { id } }`. Root parent id is `"0"`. |
-| `get_folder` | GET | `https://api.box.com/2.0/folders/{folder_id}` | Folder metadata + optional item page. |
-| `delete_folder` | DELETE | `https://api.box.com/2.0/folders/{folder_id}?recursive=true\|false` | Trash folder. `recursive=true` required if not empty. |
-| `share_folder` | PUT | `https://api.box.com/2.0/folders/{folder_id}?fields=shared_link` | Same `shared_link` object as files. |
-| `update_folder` | PUT | `https://api.box.com/2.0/folders/{folder_id}` | Rename/move (`name`, `parent`). |
-| `listen` | POST | `https://api.box.com/2.0/webhooks` | Subscribe Box → StudioQuack ingress. Triggers e.g. `FILE.UPLOADED`, `FILE.DELETED`, `FOLDER.CREATED`. |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: copy_file, delete_file, download, get_file, search, share_file, upload, create_folder, get_folder, delete_folder, share_folder, update_folder, listen.
 
-## Configuration parameters
+query
+The search text. Optional on the port. Required for search.
+Allowed values: text, such as contract.pdf.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `get_file` | no | Chooses the row above. |
-| `access_token` | password | yes | — | **yes** | Bearer token minted outside StudioQuack. |
-| `webhook_address` | string | `listen` | — | no | HTTPS URL of the StudioQuack engine's message-event ingress. |
-| `webhook_triggers` | string | `listen` | `FILE.UPLOADED,FILE.DELETED,FOLDER.CREATED` | no | Comma-separated Box trigger names. |
-| `timeout_seconds` | number | no | `60` | no | JSON calls. |
-| `upload_timeout_seconds` | number | no | `300` | no | Upload / chunked parts. |
+name
+The file or folder name. Optional on the port. Required for create_folder. Sent on copy_file, create_folder, and update_folder. For an upload, put the name inside attributes as well.
+Allowed values: text, such as Contract.pdf. The name must be unique in the parent folder.
 
-Downloaded bytes use OUTPUT type `file` (platform ref-id), never inline bytes.
+file_id
+The file id. Optional on the port. Required for get_file, copy_file, delete_file, download, and share_file.
+Allowed values: the Box file id.
 
-## Ports
+folder_id
+The folder id. Optional on the port. Required for get_folder, delete_folder, share_folder, and update_folder.
+Allowed values: the Box folder id. 0 is the root.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. `file` is a ref-id. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens or JWT assertions. |
+parent
+The destination folder. Optional. Sent on copy_file, create_folder, and update_folder.
+Allowed values: an object with an id, such as id 0.
 
-FUNCTION ports: none.
+fields
+Which fields to return. Optional. Sent on get_file, share_file, get_folder, and share_folder.
+Allowed values: a comma-separated list, such as id,name,shared_link.
 
-## Input fields (by operation)
+limit
+How many search hits to return. Optional. Sent on search. The stored default is 0.
+Allowed values: a number.
 
-### `operation = copy_file`
+offset
+How many search hits to skip. Optional. Sent on search. The stored default is 0.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file_id` | string | yes | Source file id. |
-| `parent_folder_id` | string | yes | Destination folder id (`"0"` = root). |
-| `name` | string | no | New name. |
+shared_link
+The share settings. Optional. Sent on share_file and share_folder.
+Allowed values: an object. An example is access open. Set a password only when you mean to.
 
-### `operation = delete_file` / `get_file` / `download`
+recursive
+Whether a folder delete also deletes what is inside. Optional. Sent on delete_folder.
+Allowed values: true or false. True deletes the contents.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file_id` | string | yes | Box file id. |
-| `filename` | string | no | `download` only: name on the platform file record. |
+file
+The bytes to upload. Optional on the port. Required for upload.
+Allowed values: a file the workflow already holds, up to 50 MB for this endpoint. Do not paste the bytes into the field.
 
-### `operation = search`
+attributes
+The upload metadata. Optional on the port. Sent on upload, and it must be the part before the file.
+Allowed values: an object with name and parent. Parent has an id. An example is name a.pdf and parent id 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Search query. |
-| `limit` | number | no | Page size (API default 30, max 200). |
-| `offset` | number | no | Offset pagination. |
-| `ancestor_folder_ids` | string | no | Comma-separated folder ids to scope. |
-| `content_types` | string | no | e.g. `name,description`. |
+jwt_public_key_id
+The Box JWT public key id. Optional. Stored for a JWT app. The request still uses the access token.
+Allowed values: the key id, or empty.
 
-### `operation = share_file` / `share_folder`
+jwt_passphrase
+The passphrase for the Box JWT private key. Optional. Never log it.
+Allowed values: the passphrase, or empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file_id` | string | `share_file` | File to share. |
-| `folder_id` | string | `share_folder` | Folder to share. |
-| `access` | select | no | `open` \| `company` \| `collaborators`. Omit to use enterprise default (`{ "shared_link": {} }`). |
-| `password` | password | no | Optional shared-link password (paid features). Still a secret — do not log. Prefer config if used repeatedly. |
-| `unshared_at` | string | no | RFC3339 expiry. |
-| `can_download` | boolean | no | Shared-link permission. |
-| `invite_email` | string | no | If set, also `POST /collaborations` with `accessible_by` login + `role`. |
-| `role` | string | if invite | `editor` \| `viewer` \| `previewer` \| `uploader` \| `previewer uploader` \| `viewer uploader` \| `co-owner`. |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-### `operation = upload`
+status
+Whether the call succeeded. This field is required on the port.
+Allowed values: the exact word ok.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file` | file | yes | Platform ref-id. Handler streams bytes from the file store. |
-| `parent_folder_id` | string | yes | Destination folder (`"0"` = root). |
-| `filename` | string | yes | Box file name (`attributes.name`). |
-| `mime_type` | string | no | Companion; multipart file part Content-Type. |
-| `size` | number | no | If omitted, use file-store size. Required internally for session create. |
-| `content_modified_at` | string | no | Optional RFC3339 in `attributes`. |
+http_status
+The status code from Box.
+Allowed values: a number. The stored default before a call is 0.
 
-### `operation = create_folder`
+data
+The parsed body, or the webhook event.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Folder name. |
-| `parent_folder_id` | string | yes | Parent id (`"0"` = root). |
+file
+The downloaded bytes, when the call returns a file. Optional.
+Allowed values: a file reference. The bytes are not stored inline in this field.
 
-### `operation = get_folder` / `delete_folder` / `update_folder`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `folder_id` | string | yes | Folder id. |
-| `recursive` | boolean | `delete_folder` of non-empty | Default `false`. Set `true` to trash contents. |
-| `name` | string | `update_folder` if renaming | New name. |
-| `parent_folder_id` | string | `update_folder` if moving | New parent. |
-| `marker` | string | no | `get_folder` items pagination (`usemarker=true`). |
-| `limit` | number | no | Item page size. |
+Operation
+Required. The call used when input operation is blank. Default copy_file.
+Allowed values: copy_file, delete_file, download, get_file, search, share_file, upload, create_folder, get_folder, delete_folder, share_folder, update_folder, listen.
 
-### `operation = listen`
+Access Token
+Required. The Box access token, minted outside this node. Sent as a bearer token. Never log it.
+Allowed values: a valid Box access token.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target_type` | select | yes | `file` \| `folder`. |
-| `target_id` | string | yes | File or folder id to attach the webhook. |
-| `address` | string | no | Override `webhook_address`. Must be HTTPS. |
-| `triggers` | string | no | Override config trigger list. |
+JWT Public Key ID
+Optional. The public key id for a JWT app. The call uses Access Token.
+Allowed values: the key id, or empty.
 
-Inbound Box POSTs are correlated by StudioQuack message events, not by a second node. Verify `Box-Signature-Primary` / `Box-Signature-Secondary` (HMAC-SHA256 of body + timestamp) using the webhook auth keys from the Box app. Respond 2xx within 30 seconds or Box retries (up to 12 times / ~2 hours — Box docs).
+JWT Passphrase
+Optional. The passphrase for the JWT private key. Never log it.
+Allowed values: the passphrase, or empty.
 
-## Output fields (by operation)
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 60.
+Allowed values: a number of seconds.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `error` | string | failure | `Box API Error: HTTP {code}` + `code`/`message` from JSON. No tokens. |
-| `http_status` | number | HTTP error | Vendor status. |
-| `request_id` | string | error JSON | Box `request_id` for support. Safe to log. |
-| `id` | string | file/folder success | Box object id. |
-| `type` | string | metadata | `file` \| `folder`. |
-| `name` | string | metadata | Item name. |
-| `parent_id` | string | metadata | Parent folder id. |
-| `sha1` | string | file metadata | Content hash. |
-| `size` | number | file metadata / download | Bytes. |
-| `file` | file | `download` | Platform ref-id. |
-| `filename` | string | `download` | Companion name. |
-| `mime_type` | string | `download` | From `content_type` or Content-Type. |
-| `shared_link_url` | string | share_* | `shared_link.url`. |
-| `shared_link_download_url` | string | share_* | If present. |
-| `entries` | array | `get_folder` / `search` | `{ id, type, name, size? }` — no bytes. |
-| `total_count` | number | search / folder items | Result count when returned. |
-| `webhook_id` | string | `listen` | Created webhook id. Persist to delete later. |
+Webhook Key
+Optional. Required when operation is listen. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
 
-## Legal
+When the call fails
+Success sets status to ok. A download also fills file. A failure raises an error the workflow can catch, and the token is removed from the message.
 
-- Box Platform terms (OpenAPI `termsOfService`): https://cloud.app.box.com/s/rmwxu64h1ipr41u49w3bbuvbsa29wku9
-- Box.com legal index: https://www.box.com/legal
-- API versioning: https://developer.box.com/guides/api-calls/api-versioning-strategy
-- Rate limits: https://developer.box.com/guides/api-calls/permissions-and-errors/rate-limits — general **~1000 requests/minute/user**; Search **6/s/user**, **60/min/user**, **12/s/enterprise**. HTTP 429 with `retry-after`.
-- JWT service accounts see no user files until collaborated. Enterprise GGS/admin policies apply.
-- File contents are personal data. Bytes leave the daemon to Box. PHI only with a customer BAA/DPA covering Box.
-- Official-API-first: no Box web-app scrape.
+INVALID_INPUT means a required id, name, query, or file is missing, or the upload attributes are missing name and parent. An upload larger than 50 MB is not this endpoint.
 
-## Implementation notes
+AUTH_FAILED means the access token was rejected or expired. Mint a new token. The JWT fields on this node do not replace the bearer token.
 
-- JDK HTTP only. Engine does not mint OAuth/JWT tokens; put a Bearer `access_token` minted outside StudioQuack.
-- `Authorization: Bearer {token}`. JSON `Content-Type: application/json`.
-- Upload ≤50 MB: multipart to `https://upload.box.com/api/2.0/files/content`. Part order: `attributes` then file. Over 50 MB: POST `https://upload.box.com/api/2.0/files/upload_sessions` `{ folder_id, file_size, file_name }` → PUT parts with `Digest: sha=BASE64(SHA1(part))` and `Content-Range` → POST `…/commit` with `{ parts: […] }`. Session lifetime 7 days. Do not chunk files < 20 MB (API rejects).
-- Download: GET content; follow 202/302; stream into file store; OUTPUT `file` ref-id only.
-- Timeouts: `timeout_seconds` (60) JSON; `upload_timeout_seconds` (300) bytes. Cap to daemon file-store max.
-- Retry: 429 honor `retry-after` + jitter; 5xx exponential backoff cap 32s; max 4 attempts. Do not retry 400/401/403/404.
-- HTTP 4xx/5xx → `{ error, http_status, request_id? }` on OUTPUT. Never throw past dispatch.
-- Logs: method, path template, status, sizes. Never log tokens, JWT, shared-link passwords, or bytes.
-- Egress: `api.box.com`, `upload.box.com`, plus Box download redirect hosts (follow Location; still subject to daemon SSRF allowlist — operator must permit them).
-- `listen`: register webhook; inbound path is StudioQuack ingress. Verify signatures; never log the HMAC keys.
+RATE_LIMITED means Box asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Box returned an error status. 400 metadata_after_file_contents means the file part was sent before attributes. 404 means the id does not exist. 409 means the name already exists in that folder.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

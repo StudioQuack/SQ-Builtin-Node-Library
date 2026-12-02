@@ -1,176 +1,299 @@
-# Kit
+KIT
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/kit/`
-- **Researched:** 2026-08-20
-- **Official API:** Kit API **V4** (`https://api.kit.com/v4`)
-- **Docs:** https://developers.kit.com/api-reference/overview · Auth: https://developers.kit.com/api-reference/authentication
-- **Auth:** api_key (`X-Kit-Api-Key`) or oauth2 Bearer — secret bindings: `api_key` or `client_secret` + `refresh_token`
+What this node is for
 
-## Scope
+Official Kit API V4 at https://api.kit.com/v4 (ConvertKit rebrand). Auth header
+X-Kit-Api-Key. V3 api_secret is not used.
 
-One node for Kit (formerly ConvertKit; Creator.com rebrand = Kit). New work uses **V4 only**. V3 (`api.kit.com/v3` with `api_secret`) is deprecated and will be sunset — do not build V3. Apps for other creators must use OAuth; a V4 API key is for the operator’s own account. Cursor pagination (`after` / `before`). Do not scrape app.kit.com.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `subscriber.addToForm` | POST | `/v4/forms/{form_id}/subscribers` | Add/upsert subscriber onto a form by `email_address` |
-| `subscriber.addToSequence` | POST | `/v4/sequences/{sequence_id}/subscribers` | Add subscriber to a sequence (by email or id as documented) |
-| `subscriber.tag.add` | POST | `/v4/tags/{tag_id}/subscribers` | Tag a subscriber |
-| `subscriber.tag.remove` | DELETE | `/v4/tags/{tag_id}/subscribers/{subscriber_id}` | Untag |
-| `subscriber.listByForm` | GET | `/v4/forms/{form_id}/subscribers` | Subscribers on a form |
-| `subscriber.listBySequence` | GET | `/v4/sequences/{sequence_id}/subscribers` | Subscribers on a sequence |
-| `subscriber.listByTag` | GET | `/v4/tags/{tag_id}/subscribers` | Subscribers with a tag |
-| `form.list` | GET | `/v4/forms` | List forms |
-| `sequence.list` | GET | `/v4/sequences` | List sequences |
-| `tag.create` | POST | `/v4/tags` | Create tag |
-| `tag.list` | GET | `/v4/tags` | List tags |
-| `customField.create` | POST | `/v4/custom_fields` | Create custom field |
-| `customField.list` | GET | `/v4/custom_fields` | List custom fields |
-| `customField.update` | PUT | `/v4/custom_fields/{id}` | Update custom field |
-| `customField.delete` | DELETE | `/v4/custom_fields/{id}` | Delete custom field |
-| `trigger.listen` | POST | `/v4/webhooks` | Register subscriber-event webhook |
+The node sends the API key on the X-Kit-Api-Key header.
 
-Base origin: `https://api.kit.com`. OAuth: `https://api.kit.com/v4/oauth/authorize` and `/v4/oauth/token`. Scopes: `read`, `write`.
+Calls go to https://api.kit.com.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `form.list` | no | Chooses the row above |
-| `auth_mode` | select | yes | `api_key` | no | `api_key` \| `oauth2` |
-| `api_key` | password | if api_key | empty | yes | V4 key. Header `X-Kit-Api-Key`. Never on INPUT. |
-| `oauth_access_token` | password | if oauth2 | empty | yes | Bearer token (daemon-held) |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-Bulk / purchase-create endpoints require OAuth — this node does not expose those verbs.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Ports
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include keys |
+Operations
 
-FUNCTION ports: none.
+subscriber.addToForm
+Add/upsert subscriber onto a form by email_address. The node calls POST
+https://api.kit.com/v4/forms/{form_id}/subscribers. Text in braces is filled from the
+setting or the input field with that name. Required: form_id and email_address. The body
+also includes first_name, fields, and state when those values are set.
 
-## Input fields (by operation)
+subscriber.addToSequence
+Add subscriber to a sequence (by email or id as documented). The node calls POST
+https://api.kit.com/v4/sequences/{sequence_id}/subscribers. Text in braces is filled
+from the setting or the input field with that name. Required: sequence_id. The body also
+includes email_address and subscriber_id when those values are set.
 
-### `operation = subscriber.addToForm`
+subscriber.tag.add
+Tag a subscriber. The node calls POST https://api.kit.com/v4/tags/{tag_id}/subscribers.
+Text in braces is filled from the setting or the input field with that name. Required:
+tag_id. The body also includes email_address and subscriber_id when those values are
+set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` | number | yes | Form id |
-| `email_address` | string | yes | Subscriber email |
-| `first_name` | string | no | First name |
-| `fields` | object | no | Custom field **keys** (not labels). Unknown keys → warnings / 4xx per Kit. Max 140 fields. |
-| `state` | string | no | `active` (default) \| `cancelled` \| `bounced` \| `complained` \| `inactive` |
+subscriber.tag.remove
+Untag. The node calls DELETE
+https://api.kit.com/v4/tags/{tag_id}/subscribers/{subscriber_id}. Text in braces is
+filled from the setting or the input field with that name. Required: tag_id and
+subscriber_id. The query string includes email_address.
 
-### `operation = subscriber.addToSequence`
+subscriber.listByForm
+Subscribers on a form. The node calls GET
+https://api.kit.com/v4/forms/{form_id}/subscribers. Text in braces is filled from the
+setting or the input field with that name. Required: form_id. The query string includes
+after, before, and per_page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sequence_id` | number | yes | Sequence id |
-| `email_address` | string | yes unless `subscriber_id` | Email |
-| `subscriber_id` | number | yes unless email | Existing subscriber |
+subscriber.listBySequence
+Subscribers on a sequence. The node calls GET
+https://api.kit.com/v4/sequences/{sequence_id}/subscribers. Text in braces is filled
+from the setting or the input field with that name. Required: sequence_id. The query
+string includes after, before, and per_page.
 
-### `operation = subscriber.tag.add`
+subscriber.listByTag
+Subscribers with a tag. The node calls GET
+https://api.kit.com/v4/tags/{tag_id}/subscribers. Text in braces is filled from the
+setting or the input field with that name. Required: tag_id. The query string includes
+after, before, and per_page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `tag_id` | number | yes | Tag id |
-| `email_address` | string | yes unless `subscriber_id` | Email (creates/tags per endpoint variant) |
-| `subscriber_id` | number | yes unless email | Existing subscriber |
+form.list
+List forms. The node calls GET https://api.kit.com/v4/forms. The query string includes
+after, before, and per_page.
 
-### `operation = subscriber.tag.remove`
+sequence.list
+List sequences. The node calls GET https://api.kit.com/v4/sequences. The query string
+includes after, before, and per_page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `tag_id` | number | yes | Tag id |
-| `subscriber_id` | number | yes unless `email_address` | Subscriber id |
-| `email_address` | string | yes unless `subscriber_id` | Alternate: `DELETE /v4/tags/{tag_id}/subscribers?email_address=` |
+tag.create
+Create tag. The node calls POST https://api.kit.com/v4/tags. Required: name.
 
-### `operation = subscriber.listByForm` | `subscriber.listBySequence` | `subscriber.listByTag`
+tag.list
+List tags. The node calls GET https://api.kit.com/v4/tags. The query string includes
+after, before, and per_page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` / `sequence_id` / `tag_id` | number | yes | Resource id matching the operation |
-| `after` | string | no | `pagination.end_cursor` from previous page |
-| `before` | string | no | `pagination.start_cursor` |
-| `per_page` | number | no | Default 500, max 1000 |
+customField.create
+Create custom field. The node calls POST https://api.kit.com/v4/custom_fields. Required:
+label.
 
-### `operation = form.list` | `sequence.list` | `tag.list` | `customField.list`
+customField.list
+List custom fields. The node calls GET https://api.kit.com/v4/custom_fields. The query
+string includes after, before, and per_page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `after` | string | no | Next-page cursor |
-| `before` | string | no | Previous-page cursor |
-| `per_page` | number | no | Default 500, max 1000 |
+customField.update
+Update custom field. The node calls PUT
+https://api.kit.com/v4/custom_fields/{custom_field_id}. Text in braces is filled from
+the setting or the input field with that name. Required: custom_field_id. The body also
+includes label when those values are set.
 
-### `operation = tag.create`
+customField.delete
+Delete custom field. The node calls DELETE
+https://api.kit.com/v4/custom_fields/{custom_field_id}. Text in braces is filled from
+the setting or the input field with that name. Required: custom_field_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Tag name |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = customField.create`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `label` | string | yes | Display label (Kit derives `key`) |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put api_key here. subscriber.addToForm requires form_id +
+email_address.
 
-### `operation = customField.update` | `customField.delete`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: subscriber.addToForm (Subscriber AddToForm), subscriber.addToSequence
+(Subscriber AddToSequence), subscriber.tag.add (Subscriber Tag Add),
+subscriber.tag.remove (Subscriber Tag Remove), subscriber.listByForm (Subscriber
+ListByForm), subscriber.listBySequence (Subscriber ListBySequence), subscriber.listByTag
+(Subscriber ListByTag), form.list (Form List), sequence.list (Sequence List), tag.create
+(Tag Create), tag.list (Tag List), customField.create (CustomField Create),
+customField.list (CustomField List), customField.update (CustomField Update),
+customField.delete (CustomField Delete), trigger.listen (Listen (Incoming)). Default is
+subscriber.addToForm.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `custom_field_id` | number | yes | Path id |
-| `label` | string | update only | New label |
+form_id
+Form id path for addToForm and listByForm. Form id. Required for that event. Required
+for subscriber.addToForm and subscriber.listByForm.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+sequence_id
+Sequence id path for addToSequence and listBySequence. Required for
+subscriber.addToSequence and subscriber.listBySequence.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target_url` | string | yes | StudioQuack message-event ingress (`callback_url` alias) |
-| `event_name` | string | yes | One of: `subscriber.subscriber_activate`, `subscriber.subscriber_unsubscribe`, `subscriber.subscriber_bounce`, `subscriber.subscriber_complain`, `subscriber.form_subscribe`, `subscriber.course_subscribe`, `subscriber.course_complete`, `subscriber.link_click`, `subscriber.product_purchase`, `subscriber.tag_add`, `subscriber.tag_remove`, `purchase.purchase_create`, `custom_field.field_created`, `custom_field.field_deleted`, `custom_field.field_value_updated` |
-| `form_id` | number | if form_subscribe | Required for that event |
-| `tag_id` | number | if tag_add/remove | Required for those events |
-| `sequence_id` | number | if course_* | Required |
-| `product_id` | number | if product_purchase | Required |
-| `initiator_value` | string | if link_click | Link URL |
-| `custom_field_id` | number | if field_value_updated | Required |
+tag_id
+Tag id path for tag subscriber ops. Tag id. Required for those events. Required for
+subscriber.tag.add, subscriber.tag.remove, and subscriber.listByTag.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+subscriber_id
+Subscriber id for addToSequence and tag.add and tag.remove. Required for
+subscriber.tag.remove.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `subscriber` | object | subscriber write | `{ id, email_address, state, first_name, created_at, fields }` — do not log email |
-| `items` | array | list ops | `forms` / `sequences` / `tags` / `custom_fields` / `subscribers` array from Kit |
-| `pagination` | object | list | `has_next_page`, `end_cursor`, `start_cursor`, `per_page` |
-| `warnings` | array | 201 with unknown field keys | Kit warning strings |
-| `id` | number | create tag/field/webhook | Resource id |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429 unless `Retry-After` |
+email_address
+Subscriber email. Official email_address for addToForm and addToSequence and tag.add and
+tag.remove. Example: ada@example.com. Required for subscriber.addToForm.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+first_name
+Official first_name for subscriber.addToForm. Used when the operation is
+subscriber.addToForm.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Docs: https://developers.kit.com/api-reference/overview
-- Plan eligibility: https://kit.com/pricing (API access is plan-gated)
-- Rate limits (documented): **120 requests / rolling 60 s** per API key; **600 / 60 s** for OAuth.
-- Subscribers are PII. Caller owns GDPR / CAN-SPAM / CASL consent. Customer owns the Kit account.
-- Never log `api_key`, Bearer tokens, or email addresses.
+fields
+Custom fields map for subscriber.addToForm. Custom field keys (not labels). Unknown keys
+to warnings and 4xx per Kit. Max 140 fields. Used when the operation is
+subscriber.addToForm.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-## Implementation notes
+state
+Subscriber state for addToForm. Typical: active, cancelled, bounced, complained. Used
+when the operation is subscriber.addToForm.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- `api_key` mode: header `X-Kit-Api-Key`. OAuth: `Authorization: Bearer`. Empty credential → `{ error }` no HTTP.
-- `Accept: application/json`, `Content-Type: application/json` on POST/PUT.
-- Response cap **1_000_000** bytes. Timeout default 25 s.
-- 422 (invalid email, inactive sequence) → `{ error }` with truncated `errors[]` (240 chars).
-- 429 → `{ error, http_status: 429, retry_after_seconds }`. Do not auto-retry inside the handler.
-- Logs: operation, status, item counts, cursor presence — never emails or keys.
+after
+Cursor after for list operations. pagination.end_cursor from previous page. Next-page
+cursor. Used by 7 operations, including subscriber.listByForm,
+subscriber.listBySequence, subscriber.listByTag, and form.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Body: `{ "target_url", "event": { "name", optional ids } }` (https://developers.kit.com/api-reference/webhooks/create-a-webhook). 201 `{ webhook: { id, account_id, event, target_url } }`.
+before
+Cursor before for list operations. pagination.start_cursor. Previous-page cursor. Used
+by 7 operations, including subscriber.listByForm, subscriber.listBySequence,
+subscriber.listByTag, and form.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+per_page
+Page size for list operations. Example: 50. Default 500, max 1000. Used by 7 operations,
+including subscriber.listByForm, subscriber.listBySequence, subscriber.listByTag, and
+form.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+name
+Tag name for tag.create. Required for tag.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+label
+Custom field label for customField.create and customField.update. Required for
+customField.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+custom_field_id
+Custom field id path for update/delete. Path id. Required. Required for
+customField.update and customField.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code. Provider status.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Do not log emails, phones, or secrets.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: subscriber.addToForm (Subscriber AddToForm), subscriber.addToSequence
+(Subscriber AddToSequence), subscriber.tag.add (Subscriber Tag Add),
+subscriber.tag.remove (Subscriber Tag Remove), subscriber.listByForm (Subscriber
+ListByForm), subscriber.listBySequence (Subscriber ListBySequence), subscriber.listByTag
+(Subscriber ListByTag), form.list (Form List), sequence.list (Sequence List), tag.create
+(Tag Create), tag.list (Tag List), customField.create (CustomField Create),
+customField.list (CustomField List), customField.update (CustomField Update),
+customField.delete (CustomField Delete), trigger.listen (Listen (Incoming)). Default is
+form.list.
+
+API key
+Stored as api_key. Kit V4 API key. Sent as X-Kit-Api-Key. Do not put it on the input.
+Dashboard: https://app.kit.com/. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

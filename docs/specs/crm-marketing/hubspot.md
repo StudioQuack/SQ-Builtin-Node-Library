@@ -1,240 +1,715 @@
-# HubSpot
+HUBSPOT
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/hubspot/`
-- **Researched:** 2026-08-20
-- **Official API:** HubSpot CRM Objects **v3** (`/crm/v3/objects/{contacts|companies|deals|tickets}`) + Lists **`/crm/lists/2026-03`** + Forms submit **v3** + Transactional email **`/marketing/transactional/2026-03`** + Automation **v2 enroll** / **v4 flows**. Host `https://api.hubapi.com`. Forms POST also `https://api.hsforms.com`.
-- **Docs:** https://developers.hubspot.com/docs/api-reference/crm-contacts-v3/guide · Lists https://developers.hubspot.com/docs/api-reference/latest/crm/lists/guide · Email https://developers.hubspot.com/docs/api-reference/latest/marketing/transactional-emails/guide · Webhooks https://developers.hubspot.com/docs/api-reference/latest/webhooks/guide
-- **Auth:** Bearer **private-app access token** (single portal) **or** OAuth **public app** tokens (multi-portal). Secret binding: `access_token`. OAuth: `client_id`, `client_secret`, refresh token. **Legacy `hapikey` query is dead** (retired 2022). Do not send `?hapikey=`.
+What this node is for
 
-## Scope
+Official HubSpot REST at https://api.hubapi.com. Auth: Service Key or private-app and
+static token as Authorization: Bearer. Legacy hapikey query auth is dead, never send
+hapikey.
 
-**One node** for CRM + Marketing Hub surfaces in the catalog (lists, forms, transactional email, workflow enroll). Not a second “Marketing Hub” node.
+How it works
 
-**Auth choice:** Private app / static token = one HubSpot account, scopes picked in UI. OAuth public app = Marketplace / multi-account; webhooks are **app-level**.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-**Webhooks (still true 2026-08-20):** a public app has **one** `targetUrl`. Subscriptions apply to every install. Private-app webhooks: **UI only** (not the Webhooks REST API). New developer-platform apps use project `webhooks` config or Webhooks Journal (`2026-03`) with client-credentials — out of default private-token path. `trigger.listen` = verify HubSpot signature on SQ ingress; do not expect per-workflow URLs on one public app.
+The node sends the Access token on the Authorization header, with the prefix Bearer.
 
-**Lists v1 sunset 2026-04-30.** Use Lists `2026-03` memberships (`MANUAL` / `SNAPSHOT` only for add/remove).
+Calls go to https://api.hubapi.com.
 
-**Do not build:** hapikey; v1 recently_updated lists; scraping app.hubspot.com; a separate Marketing Hub node.
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-## Operations (`operation` config values)
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `contact.upsert` | POST | `/crm/v3/objects/contacts/batch/upsert` | `idProperty` typically `email` |
-| `contact.get` | GET | `/crm/v3/objects/contacts/{id}` | Query `properties` |
-| `contact.list` | GET | `/crm/v3/objects/contacts` | `limit`, `after` |
-| `contact.search` | POST | `/crm/v3/objects/contacts/search` | Filter groups |
-| `contact.delete` | DELETE | `/crm/v3/objects/contacts/{id}` | |
-| `contact.recent` | POST | `/crm/v3/objects/contacts/search` | Sort `lastmodifieddate` DESC (replaces dead v1 recent) |
-| `list.add` | PUT | `/crm/lists/2026-03/{listId}/memberships/add` | Body: JSON array of record id strings. `MANUAL`/`SNAPSHOT` only |
-| `list.remove` | PUT | `/crm/lists/2026-03/{listId}/memberships/remove` | Body: JSON array of record ids |
-| `company.create` | POST | `/crm/v3/objects/companies` | |
-| `company.get` / `list` / `search` / `update` / `delete` / `recent` | * | `/crm/v3/objects/companies` analog of contacts | |
-| `deal.*` | * | `/crm/v3/objects/deals` | Same verb set as companies except no catalog `deal.upsert` |
-| `engagement.create` | POST | `/crm/v3/objects/{notes\|calls\|emails\|meetings\|tasks}` | Legacy Engagements v1 retired — use CRM objects |
-| `engagement.get` / `list` / `delete` | GET/GET/DELETE | `/crm/v3/objects/{type}/{id}` | |
-| `ticket.create` / `get` / `list` / `update` / `delete` | * | `/crm/v3/objects/tickets` | |
-| `form.getFields` | GET | `/forms/v2/forms/{form_guid}` | Field definitions (legacy forms v2 still listed) |
-| `form.submit` | POST | `https://api.hsforms.com/submissions/v3/integration/secure/submit/{portalId}/{formGuid}` | Authenticated submit (higher limits than public CORS URL) |
-| `email.send` | POST | `/marketing/transactional/2026-03/single-email/send` | Transactional add-on + `transactional-email` scope |
-| `email.get` | GET | `/marketing/emails/2026-03/{emailId}` | Marketing Emails v3. Single-send poll uses transactional status API with `statusId` from `email.send` |
-| `workflow.enroll` | POST | `/automation/v2/workflows/{workflowId}/enrollments/contacts/{email}` | Contact workflows; scope `automation` |
-| `workflow.unenroll` | DELETE | `/automation/v2/workflows/{workflowId}/enrollments/contacts/{email}` | |
-| `trigger.listen` | n/a | App/private-app webhook target = SQ ingress | CRM object events; HMAC v3 |
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-Company/deal/ticket verbs follow the same HTTP pattern as contacts (`create` = POST collection, `update` = PATCH `/{id}`). DYNAMIC lists reject membership add/remove.
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-## Configuration parameters
+Operations
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `contact.get` | no | |
-| `auth_type` | select | yes | `private_app` | no | `private_app` \| `oauth` |
-| `access_token` | password | yes | empty | yes | Bearer |
-| `client_id` / `client_secret` | string/password | oauth | | secret on secret | Refresh |
-| `portal_id` | string | forms | empty | no | Hub ID for `form.submit` |
-| `timeout_seconds` | number | no | `25` | no | HubSpot webhook timeout is **5 s** on ingress |
+contact.upsert
+idProperty typically email. The node calls POST
+https://api.hubapi.com/crm/objects/2026-03/contacts/batch/upsert. The body also includes
+inputs, idProperty, email, firstname, lastname, phone, company, website, and
+lifecyclestage when those values are set. The query string includes idProperty. The node
+nests 9 named fields into the vendor body shape.
 
-Scopes (operator must grant): `crm.objects.contacts.read/write`, companies, deals, tickets; `crm.lists.read/write`; `forms`; `automation`; `transactional-email` (add-on).
+contact.get
+Query properties. The node calls GET
+https://api.hubapi.com/crm/objects/2026-03/contacts/{contactId}. Text in braces is
+filled from the setting or the input field with that name. Required: contactId. The
+query string includes properties and idProperty.
 
-## Ports
+contact.list
+limit, after. The node calls GET https://api.hubapi.com/crm/objects/2026-03/contacts.
+The query string includes limit, after, and properties.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Properties maps are PII |
-| `output` | OUTPUT | object or `{ error }` | Never echo Bearer |
+contact.search
+Filter groups. The node calls POST
+https://api.hubapi.com/crm/objects/2026-03/contacts/search. The body also includes
+filterGroups, sorts, query, properties, limit, and after when those values are set.
 
-FUNCTION ports: none.
+contact.delete
+Contact Delete. The node calls DELETE
+https://api.hubapi.com/crm/objects/2026-03/contacts/{contactId}. Text in braces is
+filled from the setting or the input field with that name. Required: contactId.
 
-## Input fields (by operation)
+contact.recent
+Sort lastmodifieddate DESC (replaces dead v1 recent). The node calls GET
+https://api.hubapi.com/crm/objects/2026-03/contacts. The query string includes limit,
+after, properties, and sorts.
 
-### CRM object writes (`*.create`, `*.update`, `contact.upsert`)
+list.add
+Body: JSON array of record id strings. MANUAL/SNAPSHOT only. The node calls PUT
+https://api.hubapi.com/crm/lists/2026-03/{listId}/memberships/add-and-remove. Text in
+braces is filled from the setting or the input field with that name. Required: listId.
+The body also includes recordIdsToAdd when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | update/delete/get | HubSpot record id |
-| `id_property` | string | upsert no | Default `email` for contacts |
-| `properties` | object | create/upsert/update yes | Property name → value (e.g. `email`, `firstname`) |
-| `associations` | array | no | `{ to: { id }, types: [...] }` as CRM v3 |
-| `inputs` | array | upsert yes | Batch upsert inputs if not using single `properties` shortcut (handler may wrap one input) |
+list.remove
+Body: JSON array of record ids. The node calls PUT
+https://api.hubapi.com/crm/lists/2026-03/{listId}/memberships/add-and-remove. Text in
+braces is filled from the setting or the input field with that name. Required: listId.
+The body also includes recordIdsToRemove when those values are set.
 
-### CRM reads (`*.get`, `*.list`, `*.search`, `*.recent`)
+company.create
+Company Create. The node calls POST
+https://api.hubapi.com/crm/objects/2026-03/companies. The body also includes properties,
+associations, name, domain, city, industry, phone, state, website, and lifecyclestage
+when those values are set. The node nests 8 named fields into the vendor body shape.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | get/delete | |
-| `properties` | array | no | Property names |
-| `limit` | number | no | Max 100 |
-| `after` | string | no | Paging cursor |
-| `filter_groups` | array | search | CRM search filters |
-| `query` | string | search no | |
-| `sorts` | array | recent default | recent: `[{ "propertyName": "lastmodifieddate", "direction": "DESCENDING" }]` |
+company.get
+Company Get. The node calls GET
+https://api.hubapi.com/crm/objects/2026-03/companies/{companyId}. Text in braces is
+filled from the setting or the input field with that name. Required: companyId. The
+query string includes properties.
 
-### `list.add` / `list.remove`
+company.list
+Company List. The node calls GET https://api.hubapi.com/crm/objects/2026-03/companies.
+The query string includes limit, after, and properties.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `list_id` | string | yes | ILS list id |
-| `record_ids` | array | yes | CRM record ids of the list’s `objectTypeId` |
+company.search
+Company Search. The node calls POST
+https://api.hubapi.com/crm/objects/2026-03/companies/search. The body also includes
+filterGroups, sorts, query, properties, limit, and after when those values are set.
 
-### `engagement.create`
+company.update
+Company Update. The node calls PATCH
+https://api.hubapi.com/crm/objects/2026-03/companies/{companyId}. Text in braces is
+filled from the setting or the input field with that name. Required: companyId. The body
+also includes properties, name, domain, city, industry, phone, state, website, and
+lifecyclestage when those values are set. The query string includes idProperty. The node
+nests 8 named fields into the vendor body shape.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `engagement_type` | select | yes | `notes` \| `calls` \| `emails` \| `meetings` \| `tasks` |
-| `properties` | object | yes | Type-specific (`hs_note_body`, `hs_timestamp`, …) |
-| `associations` | array | no | Usually contact/deal ids |
+company.delete
+Company Delete. The node calls DELETE
+https://api.hubapi.com/crm/objects/2026-03/companies/{companyId}. Text in braces is
+filled from the setting or the input field with that name. Required: companyId.
 
-### `form.getFields`
+company.recent
+Company Recent. The node calls GET https://api.hubapi.com/crm/objects/2026-03/companies.
+The query string includes limit, after, properties, and sorts.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_guid` | string | yes | |
+deal.create
+Deal Create. The node calls POST https://api.hubapi.com/crm/objects/2026-03/deals. The
+body also includes properties, associations, dealname, amount, dealstage, pipeline, and
+closedate when those values are set. Placement: dealname is placed at
+properties.dealname, amount is placed at properties.amount, dealstage is placed at
+properties.dealstage, pipeline is placed at properties.pipeline, and closedate is placed
+at properties.closedate.
 
-### `form.submit`
+deal.get
+Deal Get. The node calls GET https://api.hubapi.com/crm/objects/2026-03/deals/{dealId}.
+Text in braces is filled from the setting or the input field with that name. Required:
+dealId. The query string includes properties.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_guid` | string | yes | |
-| `portal_id` | string | yes unless config | |
-| `fields` | array | yes | `{ name, value }[]` |
-| `context` | object | no | `hutk`, `ipAddress`, `pageUri` as documented |
-| `legal_consent_options` | object | when form requires | GDPR consent payload |
+deal.list
+Deal List. The node calls GET https://api.hubapi.com/crm/objects/2026-03/deals. The
+query string includes limit, after, and properties.
 
-### `email.send`
+deal.search
+Deal Search. The node calls POST
+https://api.hubapi.com/crm/objects/2026-03/deals/search. The body also includes
+filterGroups, sorts, query, properties, limit, and after when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email_id` | number | yes | Published transactional email content id |
-| `to` | string | yes | |
-| `from` | string | no | `"Name <addr>"` |
-| `send_id` | string | no | Dedup |
-| `contact_properties` | object | no | Upserts contact |
-| `custom_properties` | object | no | HubL `{{ custom.NAME }}` |
+deal.update
+Deal Update. The node calls PATCH
+https://api.hubapi.com/crm/objects/2026-03/deals/{dealId}. Text in braces is filled from
+the setting or the input field with that name. Required: dealId. The body also includes
+properties, dealname, amount, dealstage, pipeline, and closedate when those values are
+set. The query string includes idProperty. Placement: dealname is placed at
+properties.dealname, amount is placed at properties.amount, dealstage is placed at
+properties.dealstage, pipeline is placed at properties.pipeline, and closedate is placed
+at properties.closedate.
 
-### `email.get`
+deal.delete
+Deal Delete. The node calls DELETE
+https://api.hubapi.com/crm/objects/2026-03/deals/{dealId}. Text in braces is filled from
+the setting or the input field with that name. Required: dealId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email_id` | string | one of | Path `/marketing/emails/2026-03/{emailId}` |
-| `status_id` | string | one of | Poll transactional send status (guide: statusId from single-send response) |
+deal.recent
+Deal Recent. The node calls GET https://api.hubapi.com/crm/objects/2026-03/deals. The
+query string includes limit, after, properties, and sorts.
 
-### `workflow.enroll` / `workflow.unenroll`
+engagement.create
+Legacy Engagements v1 retired, use CRM objects. The node calls POST
+https://api.hubapi.com/crm/objects/2026-03/notes. The body also includes properties,
+associations, hs_note_body, and hs_timestamp when those values are set. Placement:
+hs_note_body is placed at properties.hs_note_body and hs_timestamp is placed at
+properties.hs_timestamp.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `workflow_id` | string | yes | |
-| `email` | string | yes | Contact email (v2 contact enrollments) |
+engagement.get
+Engagement Get. The node calls GET
+https://api.hubapi.com/crm/objects/2026-03/notes/{engagementId}. Text in braces is
+filled from the setting or the input field with that name. Required: engagementId. The
+query string includes properties.
 
-### `trigger.listen`
+engagement.list
+Engagement List. The node calls GET https://api.hubapi.com/crm/objects/2026-03/notes.
+The query string includes limit, after, and properties.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `payload` | array | yes | Batch of events (up to 100) |
-| `signature` | string | yes | `X-HubSpot-Signature-v3` (or v1/v2 if documented for that app) |
-| `timestamp` | string | v3 | `X-HubSpot-Request-Timestamp` |
+engagement.delete
+Engagement Delete. The node calls DELETE
+https://api.hubapi.com/crm/objects/2026-03/notes/{engagementId}. Text in braces is
+filled from the setting or the input field with that name. Required: engagementId.
 
-## Output fields (by operation)
+ticket.create
+Ticket Create. The node calls POST https://api.hubapi.com/crm/objects/2026-03/tickets.
+The body also includes properties, associations, subject, content, hs_pipeline,
+hs_pipeline_stage, and hs_ticket_priority when those values are set. Placement: subject
+is placed at properties.subject, content is placed at properties.content, hs_pipeline is
+placed at properties.hs_pipeline, hs_pipeline_stage is placed at
+properties.hs_pipeline_stage, and hs_ticket_priority is placed at
+properties.hs_ticket_priority.
 
-### CRM CRUD / search / recent / engagements / tickets
+ticket.get
+Ticket Get. The node calls GET
+https://api.hubapi.com/crm/objects/2026-03/tickets/{ticketId}. Text in braces is filled
+from the setting or the input field with that name. Required: ticketId. The query string
+includes properties.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | single | Record id |
-| `properties` | object | 2xx | Requested properties |
-| `results` | array | list/search/batch | |
-| `paging` | object | list | `next.after` |
-| `error` | string | failure | HubSpot `message` / `category` |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | `Retry-After` or 10 |
+ticket.list
+Ticket List. The node calls GET https://api.hubapi.com/crm/objects/2026-03/tickets. The
+query string includes limit, after, and properties.
 
-### `list.add` / `list.remove`
+ticket.update
+Ticket Update. The node calls PATCH
+https://api.hubapi.com/crm/objects/2026-03/tickets/{ticketId}. Text in braces is filled
+from the setting or the input field with that name. Required: ticketId. The body also
+includes properties, subject, content, hs_pipeline, hs_pipeline_stage, and
+hs_ticket_priority when those values are set. The query string includes idProperty.
+Placement: subject is placed at properties.subject, content is placed at
+properties.content, hs_pipeline is placed at properties.hs_pipeline, hs_pipeline_stage
+is placed at properties.hs_pipeline_stage, and hs_ticket_priority is placed at
+properties.hs_ticket_priority.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `record` | object | 2xx | Membership result body |
+ticket.delete
+Ticket Delete. The node calls DELETE
+https://api.hubapi.com/crm/objects/2026-03/tickets/{ticketId}. Text in braces is filled
+from the setting or the input field with that name. Required: ticketId.
 
-### `form.getFields`
+form.getFields
+Field definitions (legacy forms v2 still listed). The node calls GET
+https://api.hubapi.com/marketing/v3/forms/{formId}. Text in braces is filled from the
+setting or the input field with that name. Required: formId.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `form` | object | 2xx | Name, `formFieldGroups`, etc. |
+form.submit
+Authenticated submit (higher limits than public CORS URL). The node calls POST
+https://api.hsforms.com/submissions/v3/integration/secure/submit/{portalId}/{formId}.
+Text in braces is filled from the setting or the input field with that name. Required:
+portalId and formId. The body also includes fields, context, and legalConsentOptions
+when those values are set. This operation uses its own base address, shown above.
 
-### `form.submit`
+email.send
+Transactional add-on + transactional-email scope. The node calls POST
+https://api.hubapi.com/marketing/v3/transactional/single-email/send. Required: emailId
+and message. The body also includes contactProperties and customProperties when those
+values are set.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `inline_message` | string | when present | |
-| `errors` | array | 400 | Field errors |
+email.get
+Marketing Emails v3. Single-send poll uses transactional status API with statusId from
+email.send. The node calls GET https://api.hubapi.com/marketing/v3/emails/{emailId}.
+Text in braces is filled from the setting or the input field with that name. Required:
+emailId.
 
-### `email.send`
+workflow.enroll
+Contact workflows; scope automation. The node calls POST
+https://api.hubapi.com/automation/v2/workflows/{workflowId}/enrollments/contacts/{email}.
+Text in braces is filled from the setting or the input field with that name. Required:
+workflowId and email.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `status_id` | string | 2xx | Poll `email.get` |
-| `send_result` | string | 2xx | Provider status enum |
+workflow.unenroll
+Workflow Unenroll. The node calls DELETE
+https://api.hubapi.com/automation/v2/workflows/{workflowId}/enrollments/contacts/{email}.
+Text in braces is filled from the setting or the input field with that name. Required:
+workflowId and email.
 
-### `workflow.enroll` / `unenroll`
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx/204 | `ok` |
+Input port: input
 
-### `trigger.listen`
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation CRM/Marketing fields. Object ids, purpose-oriented company/deal/ticket
+properties, or a properties map escape hatch. trigger.listen does not call HTTP.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | signatures ok | `ok` |
-| `events` | array | | `{ eventId, subscriptionType, objectId, portalId, propertyName, propertyValue }` |
-| `error` | string | bad HMAC | |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: contact.upsert (Contact Upsert), contact.get (Contact Get), contact.list
+(Contact List), contact.search (Contact Search), contact.delete (Contact Delete),
+contact.recent (Contact Recent), list.add (List Add), list.remove (List Remove),
+company.create (Company Create), company.get (Company Get), company.list (Company List),
+company.search (Company Search), company.update (Company Update), company.delete
+(Company Delete), company.recent (Company Recent), deal.create (Deal Create), deal.get
+(Deal Get), deal.list (Deal List), deal.search (Deal Search), deal.update (Deal Update),
+deal.delete (Deal Delete), deal.recent (Deal Recent), engagement.create (Engagement
+Create), engagement.get (Engagement Get), engagement.list (Engagement List),
+engagement.delete (Engagement Delete), ticket.create (Ticket Create), ticket.get (Ticket
+Get), ticket.list (Ticket List), ticket.update (Ticket Update), ticket.delete (Ticket
+Delete), form.getFields (Form GetFields), form.submit (Form Submit), email.send (Email
+Send), email.get (Email Get), workflow.enroll (Workflow Enroll), workflow.unenroll
+(Workflow Unenroll), trigger.listen (Listen (Incoming)). Default is contact.upsert.
 
-## Legal
+contactId
+CRM contact record id (or email when idProperty=email). Required for contact.get and
+contact.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Contacts: https://developers.hubspot.com/docs/api-reference/crm-contacts-v3/guide
-- Lists 2026-03 (v1 sunset 2026-04-30): https://developers.hubspot.com/docs/api-reference/latest/crm/lists/guide
-- Transactional send: https://developers.hubspot.com/docs/api-reference/latest/marketing/transactional-emails/guide
-- Marketing emails GET: https://developers.hubspot.com/docs/api-reference/latest/marketing/marketing-emails/guide
-- Lists add: https://developers.hubspot.com/docs/api-reference/latest/crm/lists/memberships/add-to-list
-- Webhooks: https://developers.hubspot.com/docs/api-reference/latest/webhooks/guide
-- Private app webhooks: https://developers.hubspot.com/docs/apps/legacy-apps/private-apps/create-and-edit-webhook-subscriptions-in-private-apps
-- Auth overview: https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/overview
-- Developer Terms: https://legal.hubspot.com/hubspot-developer-terms
-- Forms submit creates/updates **contacts** only. Transactional email bypasses subscription types — still CAN-SPAM identity rules. GDPR: operator is controller of CRM PII. Never log tokens or property bags.
-- Typical private-app burst limits (~110/10s historically) — honor 429. Webhook POSTs do not count against REST burst.
+companyId
+Company record id. Required for company.get, company.update, and company.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+dealId
+Deal record id. Required for deal.get, deal.update, and deal.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK HTTP. `Authorization: Bearer`. JSON. `Redirect.NEVER`. Timeout 25 s. Response cap 2 MiB.
-- PATCH for CRM update (`/crm/v3/objects/{type}/{id}`). Upsert wraps a one-element `inputs` array when the workflow sends a single contact.
-- `form.submit`: host `api.hsforms.com`, still Bearer on the **secure** path.
-- Signature v3: HMAC-SHA256 over `method + uri + body + timestamp` per current webhook guide; reject timestamps > 5 minutes.
-- 4xx/5xx → `{ error }` on OUTPUT. No inner retry. Missing `transactional-email` add-on → 403 `MISSING_SCOPES` mapped to `{ error }` (not a retry).
+ticketId
+Ticket record id. Required for ticket.get, ticket.update, and ticket.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+engagementId
+Note/engagement record id (engagements map to CRM notes). Required for engagement.get
+and engagement.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+listId
+ILS list id for list.add and list.remove (MANUAL or SNAPSHOT lists). Required for
+list.add and list.remove.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+formId
+Marketing form id (form GUID) for getFields and submit. Example:
+0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b. Required for form.getFields and form.submit.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+portalId
+HubSpot account (portal and Hub) id; required by form.submit (path {portalId} of the
+authenticated submissions endpoint). Shown in the account menu. Example: 12345678.
+Required for form.submit.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+emailId
+Marketing/transactional email content id. Required for email.send and email.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+workflowId
+Workflow id for enroll/unenroll. Required for workflow.enroll and workflow.unenroll.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+email
+Contact email. contact.upsert to inputs[0].id (set idProperty=email); workflow enroll
+path. PII. Required for workflow.enroll and workflow.unenroll. On contact.upsert the
+node places it at inputs[0].id.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+idProperty
+Unique property name. contact.upsert to inputs[0].idProperty (send email when using the
+email field as id). Also a GET query. Used when the operation is contact.upsert,
+contact.get, company.update, deal.update, and ticket.update. On contact.upsert the node
+places it at inputs[0].idProperty.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+properties
+CRM properties map escape hatch. company/deal/ticket/engagement create/update merge
+purpose fields into properties operations; contact.upsert merges into
+inputs[0].properties. Custom properties stay here. On GET/search this is the
+comma-separated property-name list. Used by 23 operations, including contact.get,
+contact.list, contact.search, and contact.recent.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+associations
+Create associations array as documented. { to: { id }, types: [.] } as CRM v3. Usually
+contact/deal ids. Used when the operation is company.create, deal.create,
+engagement.create, and ticket.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+inputs
+contact.upsert one batch input object escape hatch merged into inputs[0]. Named
+email/firstname/lastname/properties win. Example: {"idProperty":"email",
+"id":"ada@example.com", "properties":{"firstname":"Ada"}}. Used when the operation is
+contact.upsert. On contact.upsert the node places it at inputs[0].
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+filterGroups
+CRM search filterGroups. Used when the operation is contact.search, company.search, and
+deal.search.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+sorts
+Search sorts or GET sorts (recent). recent: [{ "propertyName": "lastmodifieddate",
+"direction": "DESCENDING" }]. Used when the operation is contact.search, contact.recent,
+company.search, company.recent, deal.search, and deal.recent.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+query
+CRM search query string. Used when the operation is contact.search, company.search, and
+deal.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+limit
+Page size. Used by 11 operations, including contact.list, contact.search,
+contact.recent, and company.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+after
+Paging cursor. Used by 11 operations, including contact.list, contact.search,
+contact.recent, and company.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+recordIdsToAdd
+list.add: string ids for memberships/add-and-remove (object body; raw JSON arrays are
+not sent by ). Used when the operation is list.add.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+recordIdsToRemove
+list.remove: string ids. Used when the operation is list.remove.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+fields
+form.submit field values. Authenticated api.hubapi.com Forms API, public hsforms.com
+posts are a different host. Used when the operation is form.submit.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+context
+Optional form submit context. hutk, ipAddress, pageUri as documented. Used when the
+operation is form.submit.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+legalConsentOptions
+Form consent payload. Caller owns lawful basis. Used when the operation is form.submit.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+message
+email.send envelope { to, from?, cc?, bcc?, replyTo?, sendId? }. Required for
+email.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+contactProperties
+Transactional email contact property overrides. Used when the operation is email.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+customProperties
+Transactional email custom properties. Used when the operation is email.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+name
+HubSpot company property name. company.create and company.update. Example: Acme Inc.
+Also sendable inside properties. Used when the operation is company.create and
+company.update. On company.create the node places it at properties.name. On
+company.update the node places it at properties.name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+domain
+HubSpot company property domain, primary unique key. company.create and company.update.
+Example: acme.com. Used when the operation is company.create and company.update. On
+company.create the node places it at properties.domain. On company.update the node
+places it at properties.domain.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+city
+HubSpot company property city. company.create and company.update. Example: Cambridge.
+Used when the operation is company.create and company.update. On company.create the node
+places it at properties.city. On company.update the node places it at properties.city.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+industry
+HubSpot company property industry. company.create and company.update. Example: Computer
+Software. Used when the operation is company.create and company.update. On
+company.create the node places it at properties.industry. On company.update the node
+places it at properties.industry.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+phone
+Phone. company create/update to properties.phone; contact.upsert to
+inputs[0].properties.phone. Used when the operation is contact.upsert, company.create,
+and company.update. On contact.upsert the node places it at inputs[0].properties.phone.
+On company.create the node places it at properties.phone. On company.update the node
+places it at properties.phone.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+state
+HubSpot company property state. company.create and company.update. Example:
+Massachusetts. Used when the operation is company.create and company.update. On
+company.create the node places it at properties.state. On company.update the node places
+it at properties.state.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+website
+Website. company create/update to properties.website; contact.upsert to
+inputs[0].properties.website. Used when the operation is contact.upsert, company.create,
+and company.update. On contact.upsert the node places it at
+inputs[0].properties.website. On company.create the node places it at
+properties.website. On company.update the node places it at properties.website.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+lifecyclestage
+Lifecycle stage. company create/update to properties.lifecyclestage; contact.upsert to
+inputs[0].properties.lifecyclestage. Used when the operation is contact.upsert,
+company.create, and company.update. On contact.upsert the node places it at
+inputs[0].properties.lifecyclestage. On company.create the node places it at
+properties.lifecyclestage. On company.update the node places it at
+properties.lifecyclestage.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+dealname
+HubSpot deal property dealname. deal.create and deal.update. Example: Q4 renewal. Used
+when the operation is deal.create and deal.update. On deal.create the node places it at
+properties.dealname. On deal.update the node places it at properties.dealname.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+amount
+HubSpot deal property amount (string number). deal.create and deal.update. Example:
+15000. Used when the operation is deal.create and deal.update. On deal.create the node
+places it at properties.amount. On deal.update the node places it at properties.amount.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+dealstage
+HubSpot deal property dealstage, stage id. deal.create and deal.update. Example:
+appointmentscheduled. Used when the operation is deal.create and deal.update. On
+deal.create the node places it at properties.dealstage. On deal.update the node places
+it at properties.dealstage.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+pipeline
+HubSpot deal property pipeline, pipeline id. deal.create and deal.update. Example:
+default. Used when the operation is deal.create and deal.update. On deal.create the node
+places it at properties.pipeline. On deal.update the node places it at
+properties.pipeline.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+closedate
+HubSpot deal property closedate as midnight UTC ms or YYYY-MM-DD. deal.create and
+deal.update. Example: 2026-12-01. Used when the operation is deal.create and
+deal.update. On deal.create the node places it at properties.closedate. On deal.update
+the node places it at properties.closedate.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+subject
+HubSpot ticket property subject. ticket.create and ticket.update. Example: Cannot log
+in. Used when the operation is ticket.create and ticket.update. On ticket.create the
+node places it at properties.subject. On ticket.update the node places it at
+properties.subject.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+content
+HubSpot ticket property content (HTML/text). ticket.create and ticket.update. Used when
+the operation is ticket.create and ticket.update. On ticket.create the node places it at
+properties.content. On ticket.update the node places it at properties.content.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+hs_pipeline
+HubSpot ticket property hs_pipeline, pipeline id. ticket.create and ticket.update. Used
+when the operation is ticket.create and ticket.update. On ticket.create the node places
+it at properties.hs_pipeline. On ticket.update the node places it at
+properties.hs_pipeline.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+hs_pipeline_stage
+HubSpot ticket property hs_pipeline_stage, stage id. ticket.create and ticket.update.
+Used when the operation is ticket.create and ticket.update. On ticket.create the node
+places it at properties.hs_pipeline_stage. On ticket.update the node places it at
+properties.hs_pipeline_stage.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+hs_ticket_priority
+HubSpot ticket property hs_ticket_priority. ticket.create and ticket.update. Used when
+the operation is ticket.create and ticket.update. On ticket.create the node places it at
+properties.hs_ticket_priority. On ticket.update the node places it at
+properties.hs_ticket_priority.
+Optional. The value is text.
+Allowed values: LOW, MEDIUM, HIGH. Leave it empty to omit it.
+
+hs_note_body
+HubSpot note property hs_note_body. engagement.create. Example: Called the buyer. Used
+when the operation is engagement.create. On engagement.create the node places it at
+properties.hs_note_body.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+hs_timestamp
+HubSpot note property hs_timestamp (ms since epoch). engagement.create. Example:
+1735689600000. Used when the operation is engagement.create. On engagement.create the
+node places it at properties.hs_timestamp.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+firstname
+contact.upsert firstname. Wired to inputs[0].properties.firstname. Used when the
+operation is contact.upsert. On contact.upsert the node places it at
+inputs[0].properties.firstname.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+lastname
+contact.upsert lastname. Wired to inputs[0].properties.lastname. Used when the operation
+is contact.upsert. On contact.upsert the node places it at
+inputs[0].properties.lastname.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+company
+contact.upsert company property (inputs[0].properties.company). Not the companies object
+id. Used when the operation is contact.upsert. On contact.upsert the node places it at
+inputs[0].properties.company.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data. Inbound project-app
+webhook events ( listen) emit normalized event data on output.
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Secrets never included.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Marketing Hub verbs live here (not a
+second node). Selecting trigger.listen reveals webhook_key (the webhook key), blocks the
+input port, and compiles as a webhook-triggered Message Start or Activity MESSAGE
+Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: contact.upsert (Contact Upsert), contact.get (Contact Get), contact.list
+(Contact List), contact.search (Contact Search), contact.delete (Contact Delete),
+contact.recent (Contact Recent), list.add (List Add), list.remove (List Remove),
+company.create (Company Create), company.get (Company Get), company.list (Company List),
+company.search (Company Search), company.update (Company Update), company.delete
+(Company Delete), company.recent (Company Recent), deal.create (Deal Create), deal.get
+(Deal Get), deal.list (Deal List), deal.search (Deal Search), deal.update (Deal Update),
+deal.delete (Deal Delete), deal.recent (Deal Recent), engagement.create (Engagement
+Create), engagement.get (Engagement Get), engagement.list (Engagement List),
+engagement.delete (Engagement Delete), ticket.create (Ticket Create), ticket.get (Ticket
+Get), ticket.list (Ticket List), ticket.update (Ticket Update), ticket.delete (Ticket
+Delete), form.getFields (Form GetFields), form.submit (Form Submit), email.send (Email
+Send), email.get (Email Get), workflow.enroll (Workflow Enroll), workflow.unenroll
+(Workflow Unenroll), trigger.listen (Listen (Incoming)). Default is contact.get.
+
+Access token
+Stored as access_token. HubSpot Service Key (Settings to Integrations to Service Keys,
+public beta 2026-02) or private-app and static token. Sent as Authorization: Bearer. Do
+not use hapikey. Service Keys cannot register webhooks, use a project app for
+trigger.listen. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

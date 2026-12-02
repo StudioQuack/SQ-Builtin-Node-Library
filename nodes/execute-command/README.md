@@ -1,56 +1,106 @@
-# Execute Command
+EXECUTE COMMAND
 
-- **Status:** done
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/execute-command/`
-- **Researched:** 2026-08-22
-- **Official API:** POSIX.1-2024 (Issue 8) exec in the StudioQuack node-library container (platform — not a third-party API)
-- **Docs:** https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html
-- **Auth:** none (instance `enabled` switch; default off) — secret binding: `(none)`
-- **Handler:** `com.studioquack.nodelibrary.nodes.protocol.ExecuteCommandNode` (`SQ_TEMPLATE_ID_EXECUTE_COMMAND`)
+What this node is for
+Runs an allowlisted argv list inside the node-library container (Podman sandbox). Never the
+engine host. Sandbox argv (default off).
 
-## Scope
+How it works
+This runs an allowlisted program inside the node sandbox. It does not run on the host, and it
+does not start a shell. It stays off until Enabled is true. argv is the argument list, and the
+first item must be on the allowlist. An empty allowlist is refused. The working directory must
+stay inside the sandbox workspace. A non-zero exit code is a normal result. Check exit_code,
+stdout, stderr, and timed_out.
 
-**Sandbox-only.** The node-library process already runs inside the Podman sandbox; this node never executes on the daemon host. Default off: set configuration `enabled=true`. Executes `argv` via `ProcessBuilder` (no shell) if `argv[0]`'s basename is on `allowlist`. `working_dir` must stay under the workspace (`SQ_EXEC_WORKSPACE`, default `/sandbox/exec`). Empty allowlist is refused.
+Operations
 
-## Operations (`operation` config values)
+exec
+Runs the argv list. This is the only operation.
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `exec` | sandbox | ProcessBuilder argv | Allowlisted command |
+Input port: input
+This port is required. Send one object.
 
-## Configuration parameters
+argv
+argv[0] is the executable basename (or path whose basename is allowlisted). Never interpolated
+into a shell. Example: ["echo","hello"]. If you set this, it overrides the setting with the same
+name.
+Required. A list.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | exec | no | Which capability to run. EXACT accepted values: exec. Required. Example: 'exec'. |
-| `enabled` | select | yes | false | no | Master switch. Default false. The node refuses every invoke until this is true. Input cannot enable it. |
-| `allowlist` | string | yes |  | no | JSON array (or comma list) of allowed executable basenames. Required. Empty list refuses. Example: '["echo","true"]'. |
-| `argv` | list | no |  | no | Argument vector. argv[0] must be on the allowlist. Example: ["echo","hello"]. INPUT wins. |
-| `stdin` | string | no |  | no | UTF-8 bytes written to the child stdin. INPUT wins. |
-| `timeout_ms` | number | no | 15000 | no | Wall-clock command budget in ms. Default 15000. Capped at 60000. Wins over timeout_seconds. |
-| `working_dir` | string | no |  | no | Default workspace-relative cwd when input.working_dir is blank. Host paths rejected. |
-| `timeout_seconds` | number | no | 25 | no | Fallback run budget in seconds when timeout_ms is blank/0. Positive integer. Blank/0/negative → 15s via timeout_ms default. |
+stdin
+Purpose: optional UTF-8 bytes written to the child's stdin, then closed. Secrets must not be
+placed here from config. If you set this, it overrides the setting with the same name.
+Optional. Text.
 
-## Ports
+working_dir
+Purpose: workspace-relative cwd. Absolute paths and .. that leave the workspace are refused.
+Example: 'out'. If you set this, it overrides the setting with the same name.
+Optional. Text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | `argv` (list, required), `stdin`, `working_dir` | argv is a list — never a shell string |
-| `output` | OUTPUT | `{ status, exit_code, stdout, stderr, timed_out }` | Non-zero `exit_code` is `status=ok`. Refusals are INVALID_INPUT; launch failures are REQUEST_FAILED. |
+Output port: output
+This port is required. You receive one object.
 
-FUNCTION ports: none.
+status
+Present on success. Accepted value: 'ok'. Set even when exit_code is non-zero.
+Optional. Text.
 
-## Legal
+exit_code
+Child exit status. -1 if the process was still alive after a timeout kill. Non-zero is a normal
+result.
+Optional. A number.
 
-- Customer liability for commands they allowlist.
-- Never a host escape. Operator must not allowlist privileged binaries or a shell unless they accept that risk.
-- Default-off is the consent switch: enabling it is an explicit instance decision.
+stdout
+UTF-8 stdout, capped at 65536 bytes.
+Optional. Text.
 
-## Implementation notes
+stderr
+UTF-8 stderr, capped at 65536 bytes.
+Optional. Text.
 
-- Resolve `argv[0]` to an absolute path on `PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin`. Basename must stay on the allowlist.
-- Child environment is cleared; only `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR` are set.
-- stdout/stderr capped at 65536 bytes each.
-- `sleep` past `timeout_ms` sets `timed_out=true` and kills the child.
-- Errors raise a BPMN error; they are not placed on the output port.
+timed_out
+True when the wall-clock budget expired and the child was killed.
+Optional. Yes or no.
+
+Settings
+
+Operation
+Which capability to run. Accepted values: exec. Required. Example: 'exec'.
+Required. A choice.
+Allowed values: exec.
+Default: exec.
+
+Enabled
+Master switch. Default false. The node refuses every invoke until this is true. Input cannot
+enable it.
+Required. A choice.
+Allowed values: false, true.
+
+Allowlist
+JSON array (or comma list) of allowed executable basenames. Required. Empty list refuses.
+Example: '["echo","true"]'.
+Required. Text.
+
+Argv
+Argument vector. argv[0] must be on the allowlist. Example: ["echo","hello"]. The input value
+wins. The input value overrides this when both are set.
+Optional. A list.
+
+Stdin
+UTF-8 bytes written to the child stdin. The input value wins. The input value overrides this
+when both are set.
+Optional. Text.
+
+Working Dir
+Default workspace-relative cwd when input.working_dir is blank. Host paths rejected. The input
+value overrides this when both are set.
+Optional. Text.
+
+Timeout Seconds
+Fallback run budget in seconds when timeout_ms is blank/0. Positive integer. Blank/0/negative
+becomes 15s via timeout_ms default.
+Optional. A number.
+
+When the call fails
+A non-zero exit code is still a normal result, and status stays ok. Read exit_code, stdout,
+stderr, and timed_out. stdout and stderr are each capped at 65536 bytes. timed_out is true when
+the time budget killed the program, and exit_code is then -1. The run fails with INVALID_INPUT
+when the node is disabled, the allowlist is empty, argv is missing, or the program is not
+allowlisted. A path that leaves the sandbox is refused. Secrets are left out of the error text.

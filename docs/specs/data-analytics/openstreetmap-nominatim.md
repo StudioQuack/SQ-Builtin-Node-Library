@@ -1,114 +1,142 @@
-# OpenStreetMap / Nominatim
+OPENSTREETMAP / NOMINATIM
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md`
-- **Folder when built:** `nodes/openstreetmap-nominatim/`
-- **Researched:** 2026-08-20
-- **Official API:** Nominatim search/reverse/lookup + Overpass QL
-- **Docs:** https://nominatim.org/release-docs/latest/api/Overview/ · https://operations.osmfoundation.org/policies/nominatim/ · https://wiki.openstreetmap.org/wiki/Overpass_API
-- **Auth:** none — identifying `user_agent` with contact required
+What this node is for
 
-## Scope
+This node is for OpenStreetMap / Nominatim. OpenStreetMap / Nominatim.
+Operations: nominatim_search, nominatim_reverse, nominatim_lookup.
+Docs: https://nominatim.org/release-docs/latest/api/Overview/.
+OSMF Nominatim usage policy: max ~1 req/s, identifying UA, ODbL attribution.
+Do not automate public nominatim.openstreetmap.org as a generic platform geocoder.
+Set nominatim_host to a host you are allowed to use (self-hosted or commercial).
 
-Geocoding via **Nominatim** and optional OSM query via **Overpass**. Official-API-first: no tile/HTML scrape of openstreetmap.org.
+How it works
 
-**Do not default to `nominatim.openstreetmap.org`.** OSMF Nominatim usage policy (2026) forbids building the public API into no-code / workflow platforms as a generic geocoder. `nominatim_url` is **required** and must be an instance the operator is allowed to automate (self-hosted Nominatim or a commercial Nominatim they contract). If the operator points at the public OSMF host, document the 1 req/s cap, no autocomplete, no bulk, ODbL share-alike — but **do not bake that host in as the default**.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+This call does not send an API key.
+The host comes from the settings. The spec does not fix a full host.
 
-Overpass: default empty; operator sets `overpass_url` (e.g. their instance). Public `overpass-api.de` has its own fair-use policy — do not hardcode it.
+Operations
 
-## Operations (`operation` config values)
+nominatim_search
+GET https:{nominatim_host}/search?format=jsonv2
+Required fields: nominatim_host, q.
+Query fields: q, limit, countrycodes, addressdetails, email.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `nominatim_search` | GET | `{nominatim_url}/search` | Forward geocode |
-| `nominatim_reverse` | GET | `{nominatim_url}/reverse` | Reverse geocode |
-| `nominatim_lookup` | GET | `{nominatim_url}/lookup` | OSM type+id → details |
-| `overpass_query` | POST | `{overpass_url}/api/interpreter` | Overpass QL |
+nominatim_reverse
+GET https:{nominatim_host}/reverse?format=jsonv2
+Required fields: nominatim_host, lat, lon.
+Query fields: lat, lon, zoom, addressdetails, email.
 
-Nominatim JSON: `format=jsonv2`.
+nominatim_lookup
+GET https:{nominatim_host}/lookup?format=jsonv2
+Required fields: nominatim_host, osm_ids.
+Query fields: osm_ids, email.
 
-## Configuration parameters
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `nominatim_search` | no | |
-| `nominatim_url` | string | yes (Nominatim ops) | **empty** | no | Origin of **operator’s** Nominatim. No default public host. |
-| `overpass_url` | string | yes (`overpass_query`) | **empty** | no | Overpass origin. No default public host. |
-| `user_agent` | string | yes | empty | no | Must identify app + contact. Empty → no HTTP. |
-| `email` | string | no | empty | no | Nominatim `email` courtesy param |
-| `timeout_seconds` | number | no | `25` | no | Overpass may need 60 |
+Input port: input
 
-## Ports
+This port is required. Send one object. Do not put secrets on this port.
+One OpenStreetMap / Nominatim request.
+Set operation plus the fields that operation requires.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | |
+operation
+Optional. Text. Which official HTTP operation to run. Default: first listed or instance operation. Example: 'nominatim_search'.
+Allowed values: nominatim_search, nominatim_reverse, or nominatim_lookup.
+Leave this blank to use the Operation setting.
 
-FUNCTION ports: none.
+addressdetails
+Optional. Text. Set to 1 to include the address breakdown. Set to 0 to leave it out. Nominatim's own default is 0.
+Allowed values: 0 or 1.
+Also sent on nominatim_search as query, nominatim_reverse as query.
 
-## Input fields (by operation)
+countrycodes
+Optional. Text. Comma separated country codes that limit the search, such as gb,us.
+Allowed values: Comma separated country codes.
+Also sent on nominatim_search as query.
 
-### `operation = nominatim_search`
+email
+Optional. Text. A contact email sent with the request so a public server can identify the caller.
+Allowed values: An email address, or empty.
+Also sent on nominatim_search as query, nominatim_reverse as query, nominatim_lookup as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | `q` |
-| `limit` | number | no | Max 10 on public policy; still cap 10 |
-| `countrycodes` | string | no | ISO list |
-| `viewbox` | string | no | Bounding box |
-| `addressdetails` | boolean | no | `1`/`0` |
+lat
+Optional. Text. Latitude. Required for reverse.
+Allowed values: A decimal latitude.
+Required when the operation is nominatim_reverse.
 
-**Do not implement autocomplete** (OSMF forbids client-side autocomplete against public Nominatim).
+limit
+Optional. Text. The most results to return. Nominatim's own default is 10 and the maximum is 40. It may return fewer.
+Allowed values: A whole number up to 40.
+Also sent on nominatim_search as query.
 
-### `operation = nominatim_reverse`
+lon
+Optional. Text. Longitude. Required for reverse.
+Allowed values: A decimal longitude.
+Required when the operation is nominatim_reverse.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `lat` | number | yes | |
-| `lon` | number | yes | |
-| `zoom` | number | no | Detail level |
-| `addressdetails` | boolean | no | |
+nominatim_host
+Optional. Text. The Nominatim server address, including the scheme, with no path. The public server is https://nominatim.openstreetmap.org. Required for every operation.
+Allowed values: A server origin.
+Required when the operation is nominatim_search, nominatim_reverse, or nominatim_lookup.
 
-### `operation = nominatim_lookup`
+osm_ids
+Optional. Text. The OpenStreetMap ids for lookup. Required for lookup.
+Allowed values: Comma separated ids.
+Required when the operation is nominatim_lookup.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `osm_ids` | string | yes | e.g. `R146656,W104393803,N240109189` |
+q
+Optional. Text. The free form place or address. Required for search. Do not send this together with a structured address. This node only has the free form field.
+Allowed values: Place or address text.
+Required when the operation is nominatim_search.
 
-### `operation = overpass_query`
+zoom
+Optional. Text. How detailed the reverse result should be.
+Allowed values: The zoom value that server expects.
+Also sent on nominatim_reverse as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Overpass QL. Size-cap 100 KB. Reject `[out:xml]` huge dumps; prefer `out json` + `out:json`. |
+Output port: output
 
-## Output fields (by operation)
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', http_status, data}.
+Secrets never echoed.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `results` | array | search/lookup | `{ display_name, lat, lon, osm_type, osm_id, address? }` |
-| `result` | object | reverse | Same shape |
-| `elements` | array | overpass | Overpass JSON `elements` (cap 500) |
-| `error` | string | failure | Missing URL / 429 / 403 |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx | Public OSMF: wait ≥ 1 s; bulk scripts 4/min |
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok on HTTP 2xx.
 
-## Legal
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-- Nominatim policy: https://operations.osmfoundation.org/policies/nominatim/
-- OSMF Terms: https://osmfoundation.org/wiki/Terms_of_Use
-- ODbL: https://opendatacommons.org/licenses/odbl/
-- Attribution required when displaying OSM data.
-- Public API: max **1 req/s**, no heavy/bulk, no autocomplete, no systematic grid reverse, no reselling geocoding as a product.
-- **Workflow-platform constraint:** do not advertise OSMF public Nominatim as the built-in geocoder. Operator must choose a host they may automate.
-- Do not scrape openstreetmap.org tiles or HTML.
+data
+Returned when the call succeeds. An object. Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Allowed values: an object.
 
-## Implementation notes
+Settings
 
-- Empty `nominatim_url` / `user_agent` → error, no HTTP.
-- Validate origins `http`/`https` only (SSRF). Daemon egress still applies.
-- Headers: `User-Agent: {user_agent}`, optional `Referer` not required if UA is identifying.
-- Client-side min interval: 1 s between Nominatim calls **in this handler** (no burst loop). Workflow-level loops are the operator’s duty.
-- Body cap 1 MiB. TLS verified.
-- XML external entities off if parsing XML Overpass (prefer JSON).
+Operation
+Required. A choice. Default operation when input.operation is omitted.
+Allowed values: nominatim_search, nominatim_reverse, or nominatim_lookup.
+Default: nominatim_search.
+
+Nominatim Host
+Required. Text. Nominatim host you are allowed to query (no scheme). Example: nominatim.example.com. Do not use nominatim.openstreetmap.org as a generic platform geocoder.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Email
+Optional. Text. Courtesy Nominatim email= query.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Connect+read timeout seconds. Default 25. Keep under the daemon sandbox request budget.
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

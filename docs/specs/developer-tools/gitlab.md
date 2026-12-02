@@ -1,314 +1,392 @@
-# GitLab
-
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/gitlab/`
-- **Researched:** 2026-08-20
-- **Official API:** GitLab REST API v4 (major version `4`; GraphQL exists but is **not** this node’s surface — every catalog verb has a REST equivalent)
-- **Docs:** https://docs.gitlab.com/api/rest/
-- **Auth:** `oauth2` | `pat` — secret binding: `accessToken`
-
-## Scope
-
-One node for GitLab.com or a self-managed GitLab host. Calls REST under `{baseUrl}/api/v4` with JDK HTTP. Covers projects, repository files, issues, merge requests, CI pipelines/jobs, releases, branches, tags, and webhook `listen`. Do not call GraphQL unless a future verb has no REST equivalent. Do not scrape the GitLab UI. Distinct from the shipped GitHub node.
-
-## Operations (`operation` config values)
-
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `project_get` | GET | `/api/v4/projects/{id}` | Load one project (`id` numeric or URL-encoded `namespace/path`) |
-| `project_list` | GET | `/api/v4/projects` | List projects visible to the token (`membership`, `search`, pagination) |
-| `file_get` | GET | `/api/v4/projects/{id}/repository/files/{file_path}` | Read a file at `ref`; store content as type `file` |
-| `file_create` | POST | `/api/v4/projects/{id}/repository/files/{file_path}` | Commit a new file |
-| `file_update` | PUT | `/api/v4/projects/{id}/repository/files/{file_path}` | Commit an update to an existing file |
-| `file_delete` | DELETE | `/api/v4/projects/{id}/repository/files/{file_path}` | Commit a file deletion |
-| `issue_create` | POST | `/api/v4/projects/{id}/issues` | Create an issue |
-| `issue_get` | GET | `/api/v4/projects/{id}/issues/{iid}` | Get issue by **project `iid`** (not global `id`) |
-| `issue_update` | PUT | `/api/v4/projects/{id}/issues/{iid}` | Update title/description/labels/state |
-| `issue_note` | POST | `/api/v4/projects/{id}/issues/{iid}/notes` | Add a comment on an issue |
-| `mr_create` | POST | `/api/v4/projects/{id}/merge_requests` | Open a merge request |
-| `mr_get` | GET | `/api/v4/projects/{id}/merge_requests/{iid}` | Get MR by project `iid` |
-| `mr_update` | PUT | `/api/v4/projects/{id}/merge_requests/{iid}` | Update MR fields |
-| `mr_accept` | PUT | `/api/v4/projects/{id}/merge_requests/{iid}/merge` | Merge (accept) an MR |
-| `pipeline_create` | POST | `/api/v4/projects/{id}/pipeline` | Create a pipeline on `ref` |
-| `pipeline_get` | GET | `/api/v4/projects/{id}/pipelines/{pipeline_id}` | Get one pipeline |
-| `job_cancel` | POST | `/api/v4/projects/{id}/jobs/{job_id}/cancel` | Cancel a job |
-| `job_retry` | POST | `/api/v4/projects/{id}/jobs/{job_id}/retry` | Retry a job |
-| `release_create` | POST | `/api/v4/projects/{id}/releases` | Create a release for a tag |
-| `branch_create` | POST | `/api/v4/projects/{id}/repository/branches` | Create a branch |
-| `tag_create` | POST | `/api/v4/projects/{id}/repository/tags` | Create a tag |
-| `listen` | POST | `/api/v4/projects/{id}/hooks` | Register a project webhook; inbound maps onto `output` |
-
-Path `{file_path}` is URL-encoded (including `/` → `%2F`). `{id}` is numeric project id or URL-encoded path.
-
-Retired / unofficial verbs are omitted. Do not use query-string `private_token` (token in URL).
-
-## Configuration parameters
-
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `project_get` | no | Chooses the row above |
-| `baseUrl` | string | no | `https://gitlab.com` | no | Origin only (no path). Self-host allowed. Trailing slash stripped |
-| `authType` | select | yes | `pat` | no | `pat` → `PRIVATE-TOKEN`; `oauth2` → `Authorization: Bearer` |
-| `accessToken` | password | yes | | yes | PAT / project / group token, or OAuth access token. Never logged |
-| `timeoutSeconds` | number | no | `30` | no | Connect + request timeout |
-| `insecureTls` | boolean | no | `false` | no | Lab-only; skip TLS verify on self-host. Production must stay `false` |
-| `webhookSecret` | password | no | | yes | Signing token (`whsec_…`) and/or secret token for `listen` verification |
-| `defaultProjectId` | string | no | | no | Default `{id}` when input omits `projectId` |
-
-File payloads use type `file` (platform ref-id), never inline bytes.
-
-## Ports
-
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Do not put tokens here |
-| `output` | OUTPUT | object — `{ status: "ok", … }` or `{ error }` | Failures never include secrets |
-
-FUNCTION ports: none.
-
-## Input fields (by operation)
-
-Shared: `projectId` (string, required unless `defaultProjectId`) — numeric id or `group/project`.
-
-### `operation = project_get`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Path `{id}` |
-
-### `operation = project_list`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `search` | string | no | Filter by name/path |
-| `membership` | boolean | no | Only projects the user is a member of |
-| `owned` | boolean | no | Only owned projects |
-| `simple` | boolean | no | Compact representation |
-| `page` | number | no | 1-based page |
-| `perPage` | number | no | Cap 100 |
-
-### `operation = file_get`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `filePath` | string | yes | Repository path (encoded on the wire) |
-| `ref` | string | yes | Branch, tag, or SHA |
-
-### `operation = file_create` / `file_update`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `filePath` | string | yes | Path in repo |
-| `branch` | string | yes | Target branch |
-| `contentFile` | file | yes | Platform file ref to commit (UTF-8 or binary) |
-| `commitMessage` | string | yes | Commit message |
-| `startBranch` | string | no | Create branch from this ref (`file_create`) |
-| `encoding` | string | no | `text` (default) or `base64` if the file is binary |
-
-### `operation = file_delete`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `filePath` | string | yes | Path to delete |
-| `branch` | string | yes | Branch |
-| `commitMessage` | string | yes | Commit message |
-
-### `operation = issue_create`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `title` | string | yes | Issue title |
-| `description` | string | no | Markdown body |
-| `labels` | string | no | Comma-separated labels |
-| `assigneeIds` | array | no | User ids |
-| `milestoneId` | number | no | Milestone |
-
-### `operation = issue_get` / `issue_update` / `issue_note`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `issueIid` | number | yes | Project-scoped iid |
-| `title` | string | no | `issue_update` |
-| `description` | string | no | `issue_update` |
-| `stateEvent` | string | no | `close` / `reopen` (`issue_update`) |
-| `labels` | string | no | `issue_update` |
-| `body` | string | yes | `issue_note` comment text |
-
-### `operation = mr_create`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `sourceBranch` | string | yes | Source |
-| `targetBranch` | string | yes | Target |
-| `title` | string | yes | Title |
-| `description` | string | no | Description |
-| `removeSourceBranch` | boolean | no | Delete source after merge |
-
-### `operation = mr_get` / `mr_update` / `mr_accept`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `mergeRequestIid` | number | yes | Project-scoped iid |
-| `title` | string | no | `mr_update` |
-| `description` | string | no | `mr_update` |
-| `stateEvent` | string | no | `close` / `reopen` (`mr_update`) |
-| `mergeCommitMessage` | string | no | `mr_accept` |
-| `squash` | boolean | no | `mr_accept` |
-| `shouldRemoveSourceBranch` | boolean | no | `mr_accept` |
-| `sha` | string | no | `mr_accept` — HEAD SHA to prevent races |
-
-### `operation = pipeline_create` / `pipeline_get`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `ref` | string | yes | `pipeline_create` — branch or tag |
-| `variables` | array | no | `{ key, value }` CI variables |
-| `pipelineId` | number | yes | `pipeline_get` |
-
-### `operation = job_cancel` / `job_retry`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `jobId` | number | yes | Job id |
-
-### `operation = release_create`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `tagName` | string | yes | Existing or new tag |
-| `name` | string | no | Release title |
-| `description` | string | no | Release notes |
-| `ref` | string | no | Create tag from this commit if tag is new |
-
-### `operation = branch_create`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `branch` | string | yes | New branch name |
-| `ref` | string | yes | Source SHA/branch/tag |
-
-### `operation = tag_create`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `projectId` | string | yes* | Project |
-| `tagName` | string | yes | Tag name |
-| `ref` | string | yes | Target commit |
-| `message` | string | no | Annotated tag message |
-
-### `operation = listen`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `register` (default) or `map` (inbound already at ingress) |
-| `projectId` | string | yes* | Project for hook registration |
-| `ingressUrl` | string | yes when `register` | StudioQuack message-event ingress HTTPS URL |
-| `events` | array | no | GitLab hook flags; default `push_events`, `merge_requests_events`, `pipeline_events`, `issues_events`, `job_events` |
-| `enableSslVerification` | boolean | no | Default `true` (GitLab → ingress TLS) |
-| `hookId` | number | no | Update existing hook instead of create |
-
-`listen` maps inbound verified payloads onto `output` (see Implementation notes). Signature verification is mandatory before mapping.
-
-## Output fields (by operation)
-
-### Shared success / failure
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok` |
-| `error` | string | failure | Human message; never tokens |
-| `httpStatus` | number | HTTP error | Provider status |
-| `rateLimitRemaining` | string | when header present | `RateLimit-Remaining` or `RateLimit-Observed` |
-
-### `project_get` / `project_list`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `project` | object | `project_get` | `id`, `path_with_namespace`, `web_url`, `default_branch`, `visibility`, `description` |
-| `projects` | array | `project_list` | Same shape, page |
-| `page` | number | `project_list` | Echo page |
-
-### `file_get` / `file_create` / `file_update` / `file_delete`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `file` | file | `file_get` | Decoded blob stored as platform file ref (never raw base64 on the port) |
-| `filePath` | string | success | Path |
-| `branch` | string | mutate | Branch |
-| `commitId` | string | mutate | New commit SHA (`file_create`/`update`/`delete`) |
-| `contentSha256` | string | `file_get` | GitLab `content_sha256` |
-
-### `issue_*`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `issue` | object | get/create/update | `id`, `iid`, `title`, `state`, `web_url`, `labels` |
-| `note` | object | `issue_note` | `id`, `body` (truncated 4 KiB in logs only; full on port), `author.id` |
-
-### `mr_*`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `mergeRequest` | object | success | `id`, `iid`, `title`, `state`, `web_url`, `source_branch`, `target_branch`, `merge_status` |
-| `merged` | boolean | `mr_accept` | Whether merge succeeded |
-
-### `pipeline_*` / `job_*`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `pipeline` | object | pipeline ops | `id`, `status`, `ref`, `sha`, `web_url` |
-| `job` | object | job ops | `id`, `status`, `name`, `stage`, `web_url` |
-
-### `release_create` / `branch_create` / `tag_create`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `release` | object | release | `tag_name`, `name`, `_links.self` |
-| `branch` | object | branch | `name`, `commit.id` |
-| `tag` | object | tag | `name`, `commit.id`, `message` |
-
-### `listen`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `hook` | object | `register` | `id`, `url` (no secret), `push_events`, … |
-| `event` | string | inbound | `X-Gitlab-Event` (e.g. `Push Hook`) |
-| `eventUuid` | string | inbound | `X-Gitlab-Event-UUID` / `Idempotency-Key` |
-| `objectKind` | string | inbound | Payload `object_kind` |
-| `projectId` | number | inbound | Payload project id |
-| `payload` | object | inbound | Sanitized JSON (no tokens). Size-capped |
-
-## Legal
-
-- GitLab [Terms of Service](https://about.gitlab.com/terms/) and [Privacy Statement](https://about.gitlab.com/privacy/)
-- API docs: https://docs.gitlab.com/api/rest/ — authentication: https://docs.gitlab.com/api/rest/authentication/
-- Webhooks: https://docs.gitlab.com/user/project/integrations/webhooks/ and https://docs.gitlab.com/api/project_webhooks/
-- Rate limits (GitLab.com, published; self-host may differ): authenticated REST typically **2,000 requests per minute** per user; unauthenticated **500/min**. Headers `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. HTTP **429** → retry with jitter. Project webhook test/resend endpoints: **5 req/min** per user/project.
-- PII: issues/MRs/files may contain personal data. Operator is the GitLab account holder. Minimize what workflows persist.
-- Official-API-first: no HTML scrape, no undocumented private endpoints.
-
-## Implementation notes
-
-- JDK `java.net.http.HttpClient` only. No GitLab Java/JS SDK.
-- Headers: `Accept: application/json`, `User-Agent: StudioQuack/1.0`. Auth: `PRIVATE-TOKEN: <token>` when `authType=pat`; `Authorization: Bearer <token>` when `oauth2`. Never put the token in the query string.
-- Timeouts: `timeoutSeconds` (default 30) for connect and request. Stay under daemon stateful invoke budget (~300s).
-- Size cap: **8 MiB** response body. `file_get` writes decoded content to the file store; if GitLab JSON (base64 `content`) would exceed cap, fail `{ error }` — do not stream unbounded into heap.
-- Retry: HTTP 429 and 5xx with exponential backoff + jitter; honor `Retry-After` / `RateLimit-Reset`. **No retry** on other 4xx.
-- TLS verify on. `insecureTls=true` is lab-only for self-signed GitLab.
-- Success `{ status: "ok", … }`. HTTP 4xx/5xx (after retries) → `{ error }` on OUTPUT. Never throw past dispatch. Never echo `accessToken` / `webhookSecret`.
-- Issues and MRs: always use **`iid`** in paths, not global `id`.
-- `listen` register: `POST /api/v4/projects/{id}/hooks` with `url=ingressUrl`, event booleans, `enable_ssl_verification=true`, `signing_token` (`whsec_` + 32-byte key) **preferred** and/or `token`. Point `ingressUrl` at StudioQuack message-event ingress (self-hosted: backend `POST /be/v1/environments/{envId}/runtime/message-events`; Pro: daemon `/sqs/v1/ingress/message-events`). This is **not** a second catalog node.
-- Inbound verification (required): prefer HMAC over raw body using the signing token; headers `webhook-signature` / `webhook-id` (format `v1={signature}`). Fallback only if the hook still uses secret token: compare `X-Gitlab-Token` with constant-time equality. Reject unsigned or mismatched requests (do not correlate). Then map `X-Gitlab-Event` + JSON body onto `output` as above and correlate the same payload as a BPMN message event.
-- Logs: `gitlab {operation} http={status}` plus ids. Never log tokens, file bytes, or webhook secrets.
+GITLAB
+
+What this node is for
+
+This node is for GitLab. GitLab REST API v4.
+Docs: https://docs.gitlab.com/api/rest/.
+Operations: project_get, project_list, file_get, file_create, file_update, file_delete, issue_create, issue_get, issue_update, issue_note, mr_create, mr_get, mr_update, mr_accept, pipeline_create, pipeline_get, job_cancel, job_retry, release_create, branch_create, tag_create, listen.
+Auth secret access_token is instance config only (never on INPUT, never logged).
+
+How it works
+
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the PRIVATE-TOKEN header.
+The base address is https://gitlab.com/api/v4.
+Choosing listen waits for an incoming webhook and does not use the input port. The incoming request must carry the secret in the x-gitlab-token header.
+
+Operations
+
+project_get
+GET https://gitlab.com/api/v4/projects/{id}
+Required fields: id.
+
+project_list
+GET https://gitlab.com/api/v4/projects
+Required fields: none.
+Query fields: membership, search, page, per_page.
+
+file_get
+GET https://gitlab.com/api/v4/projects/{id}/repository/files/{file_path}
+Required fields: id, file_path.
+Query fields: ref.
+
+file_create
+POST https://gitlab.com/api/v4/projects/{id}/repository/files/{file_path}
+Required fields: id, file_path, branch, content, commit_message.
+Body fields: branch, content, commit_message, encoding, author_email, author_name.
+
+file_update
+PUT https://gitlab.com/api/v4/projects/{id}/repository/files/{file_path}
+Required fields: id, file_path, branch, content, commit_message.
+Body fields: branch, content, commit_message, encoding, author_email, author_name.
+
+file_delete
+DELETE https://gitlab.com/api/v4/projects/{id}/repository/files/{file_path}
+Required fields: id, file_path, branch, commit_message.
+Query fields: branch, commit_message.
+
+issue_create
+POST https://gitlab.com/api/v4/projects/{id}/issues
+Required fields: id, title.
+Body fields: title, description, labels, assignee_id, milestone_id, confidential.
+
+issue_get
+GET https://gitlab.com/api/v4/projects/{id}/issues/{iid}
+Required fields: id, iid.
+
+issue_update
+PUT https://gitlab.com/api/v4/projects/{id}/issues/{iid}
+Required fields: id, iid.
+Body fields: title, description, state_event, labels.
+
+issue_note
+POST https://gitlab.com/api/v4/projects/{id}/issues/{iid}/notes
+Required fields: id, iid, body.
+Body fields: body, internal, created_at.
+
+mr_create
+POST https://gitlab.com/api/v4/projects/{id}/merge_requests
+Required fields: id, source_branch, target_branch, title.
+Body fields: source_branch, target_branch, title, description.
+
+mr_get
+GET https://gitlab.com/api/v4/projects/{id}/merge_requests/{iid}
+Required fields: id, iid.
+
+mr_update
+PUT https://gitlab.com/api/v4/projects/{id}/merge_requests/{iid}
+Required fields: id, iid.
+Body fields: title, description, state_event.
+
+mr_accept
+PUT https://gitlab.com/api/v4/projects/{id}/merge_requests/{iid}/merge
+Required fields: id, iid.
+
+pipeline_create
+POST https://gitlab.com/api/v4/projects/{id}/pipeline
+Required fields: id, ref.
+Query fields: ref.
+
+pipeline_get
+GET https://gitlab.com/api/v4/projects/{id}/pipelines/{pipeline_id}
+Required fields: id, pipeline_id.
+
+job_cancel
+POST https://gitlab.com/api/v4/projects/{id}/jobs/{job_id}/cancel
+Required fields: id, job_id.
+
+job_retry
+POST https://gitlab.com/api/v4/projects/{id}/jobs/{job_id}/retry
+Required fields: id, job_id.
+
+release_create
+POST https://gitlab.com/api/v4/projects/{id}/releases
+Required fields: id, tag_name.
+Body fields: tag_name, name, description.
+
+branch_create
+POST https://gitlab.com/api/v4/projects/{id}/repository/branches
+Required fields: id, branch, ref.
+Query fields: branch, ref.
+
+tag_create
+POST https://gitlab.com/api/v4/projects/{id}/repository/tags
+Required fields: id, tag_name, ref.
+Query fields: tag_name, ref, message.
+
+listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
+
+
+Input port: input
+
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+
+operation
+Optional. Text. Which official API call to run. Prefer the instance config operation select. Example: 'project_get'.
+Allowed values:
+project_get (Project Get)
+project_list (Project List)
+file_get (File Get)
+file_create (File Create)
+file_update (File Update)
+file_delete (File Delete)
+issue_create (Issue Create)
+issue_get (Issue Get)
+issue_update (Issue Update)
+issue_note (Issue Note)
+mr_create (MR Create)
+mr_get (MR Get)
+mr_update (MR Update)
+mr_accept (MR Accept)
+pipeline_create (Pipeline Create)
+pipeline_get (Pipeline Get)
+job_cancel (Job Cancel)
+job_retry (Job Retry)
+release_create (Release Create)
+branch_create (Branch Create)
+tag_create (Tag Create)
+listen (Listen (Incoming))
+
+id
+Optional. Text. Project id or URL-encoded namespace/path. Required for project-scoped operations.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is project_get, file_get, file_create, file_update, file_delete, issue_create, issue_get, issue_update, issue_note, mr_create, mr_get, mr_update, mr_accept, pipeline_create, pipeline_get, job_cancel, job_retry, release_create, branch_create, or tag_create.
+
+iid
+Optional. Text. Project-level issue or MR iid (not global id).
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is issue_get, issue_update, issue_note, mr_get, mr_update, or mr_accept.
+
+file_path
+Optional. Text. Repository file path. Encoded including slashes.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is file_get, file_create, file_update, or file_delete.
+
+ref
+Optional. Text. Branch, tag, or SHA.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pipeline_create, branch_create, or tag_create.
+Also sent on file_get as query.
+
+content
+Optional. Text. Repository file payload for file_create / file_update (encoding=text or base64). For issue_create/issue_update use description; for issue_note use body (this field is copied when those are omitted). For branch_create / tag_create agents may place the new branch or tag name here.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is file_create or file_update.
+
+membership
+Optional. Yes or no. Query-string parameter membership for operation: project_list.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on project_list as query.
+
+search
+Optional. Text. Query-string parameter search for operation: project_list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on project_list as query.
+
+page
+Optional. A number. Query-string parameter page for operation: project_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on project_list as query.
+
+per_page
+Optional. A number. Query-string parameter per_page for operation: project_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on project_list as query.
+
+branch
+Optional. Text. Query-string/request-body parameter branch for operations: file_create, file_update, file_delete, branch_create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is file_create, file_update, file_delete, or branch_create.
+
+commit_message
+Optional. Text. Query-string/request-body parameter commit_message for operations: file_create, file_update, file_delete.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is file_create, file_update, or file_delete.
+
+title
+Optional. Text. Request-body parameter title for operations: issue_create, issue_update, mr_create, mr_update.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is issue_create or mr_create.
+Also sent on issue_update as body, mr_update as body.
+
+description
+Optional. Text. Request-body parameter description for operations: issue_create, issue_update, mr_create, mr_update, release_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on issue_create as body, issue_update as body, mr_create as body, mr_update as body, release_create as body.
+
+labels
+Optional. Text. Request-body parameter labels for operations: issue_create, issue_update.
+Allowed values: text. Leave it empty to omit it.
+Also sent on issue_create as body, issue_update as body.
+
+state_event
+Optional. Text. Request-body parameter state_event for operations: issue_update, mr_update.
+Allowed values: text. Leave it empty to omit it.
+Also sent on issue_update as body, mr_update as body.
+
+body
+Optional. Text. Issue note markdown for issue_note. Official GitLab body (the note text, not a generic blob). Max 1,000,000 characters.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is issue_note.
+
+source_branch
+Optional. Text. Request-body parameter source_branch for operation: mr_create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is mr_create.
+
+target_branch
+Optional. Text. Request-body parameter target_branch for operation: mr_create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is mr_create.
+
+pipeline_id
+Optional. Text. URL path parameter pipeline_id for operation: pipeline_get. Required by: pipeline_get.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pipeline_get.
+
+job_id
+Optional. Text. URL path parameter job_id for operations: job_cancel, job_retry. Required by: job_cancel, job_retry.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is job_cancel or job_retry.
+
+tag_name
+Optional. Text. Query-string/request-body parameter tag_name for operations: release_create, tag_create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is release_create or tag_create.
+
+name
+Optional. Text. Request-body parameter name for operation: release_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on release_create as body.
+
+message
+Optional. Text. Query-string parameter message for operation: tag_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on tag_create as query.
+
+internal
+Optional. Yes or no. When true, issue_note is an internal (confidential) note. Official internal. Overrides deprecated confidential.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on issue_note as body.
+
+created_at
+Optional. Text. ISO-8601 created time for issue_note (owner/admin only). Example: 2016-03-11T03:45:40Z.
+Allowed values: text. Leave it empty to omit it.
+Also sent on issue_note as body.
+
+encoding
+Optional. Text. file_create / file_update content encoding. Default text.
+Allowed values: text or base64.
+Also sent on file_create as body, file_update as body.
+
+author_email
+Optional. Text. Optional commit author email for file_create / file_update.
+Allowed values: text. Leave it empty to omit it.
+Also sent on file_create as body, file_update as body.
+
+author_name
+Optional. Text. Optional commit author name for file_create / file_update.
+Allowed values: text. Leave it empty to omit it.
+Also sent on file_create as body, file_update as body.
+
+assignee_id
+Optional. A number. User id to assign on issue_create. Official assignee_id.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on issue_create as body.
+
+milestone_id
+Optional. A number. Milestone id on issue_create. Official milestone_id.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on issue_create as body.
+
+confidential
+Optional. Yes or no. When true, issue_create makes a confidential issue.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on issue_create as body.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
+Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+project_get (Project Get)
+project_list (Project List)
+file_get (File Get)
+file_create (File Create)
+file_update (File Update)
+file_delete (File Delete)
+issue_create (Issue Create)
+issue_get (Issue Get)
+issue_update (Issue Update)
+issue_note (Issue Note)
+mr_create (MR Create)
+mr_get (MR Get)
+mr_update (MR Update)
+mr_accept (MR Accept)
+pipeline_create (Pipeline Create)
+pipeline_get (Pipeline Get)
+job_cancel (Job Cancel)
+job_retry (Job Retry)
+release_create (Release Create)
+branch_create (Branch Create)
+tag_create (Tag Create)
+listen (Listen (Incoming))
+Default: project_get.
+Choosing listen waits for an incoming webhook and does not use the input port.
+
+Access Token
+Required. Secret text. GitLab personal, project, or group access token. Sent as PRIVATE-TOKEN. Never logged.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+id
+Optional. Text. Default GitLab project id or URL-encoded path when INPUT id is empty. Example: group%2Fproject.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+GitLab Secret Token
+Optional. Secret text. Stored name: webhook_token. Provider webhook secret verified in constant time against inbound header X-Gitlab-Token. Never logged.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

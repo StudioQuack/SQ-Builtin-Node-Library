@@ -1,138 +1,123 @@
-# LinkedIn
+LinkedIn
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/linkedin/`
-- **Researched:** 2026-08-20
-- **Official API:** LinkedIn Marketing / Community Management Posts API, header `Linkedin-Version: 202608` (August 2026; latest LMS moniker `li-lms-2026-08`)
-- **Docs:** https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api?view=li-lms-2026-08
-- **Auth:** oauth2 — secret binding: `access_token` (webhook HMAC: `client_secret`)
+What this node is for
 
-## Scope
+LinkedIn, Community Management Posts API. Official LinkedIn REST on https://api.linkedin.com. Do not scrape linkedin.com.
 
-One node for organic LinkedIn posts on a **person** (`urn:li:person:{id}`) or **organization** (`urn:li:organization:{id}`). Calls the versioned REST surface `https://api.linkedin.com/rest/` with `Linkedin-Version: 202608` and `X-Restli-Protocol-Version: 2.0.0`. Posts API **replaced** `ugcPosts`; do not call `/v2/ugcPosts`. Image assets use the Images API; video assets use the Videos API then Posts API. Partner/product access (Community Management API) is required for organization posting and social-action webhooks. Member identity uses current OpenID Connect `GET /v2/userinfo`, not the restricted Profile API for third-party profiles.
+How it works
 
-Do not scrape linkedin.com HTML. Do not ship sponsored/ad campaign ops on this node.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://api.linkedin.com. Every call also sends Linkedin-Version set to 202608 and X-Restli-Protocol-Version set to 2.0.0. Customer owns the LinkedIn developer app.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `post_create` | POST | `/rest/posts` | Publish organic text / article / image / video / document post |
-| `post_get` | GET | `/rest/posts/{encodedUrn}` | Fetch one post by share or ugcPost URN |
-| `image_upload` | POST then PUT | `/rest/images?action=initializeUpload` then `uploadUrl` | Register + upload image bytes; returns `urn:li:image:{id}` |
-| `organization_get` | GET | `/rest/organizations/{id}` | Look up a company page by numeric org id |
-| `member_get` | GET | `/v2/userinfo` | Authenticated member lite profile (OpenID `openid`+`profile`) |
-| `trigger` | PUT + inbound | `/rest/eventSubscriptions/(…)` + webhook | Organization social-action notifications (`LIKE`/`COMMENT`/`SHARE` on PUBLIC posts) |
+post_create
+Post Create. Method POST. Path /rest/posts. The call requires commentary and author. Body fields: author, commentary, visibility, lifecycleState, and distribution.
 
-Base origin: `https://api.linkedin.com`. Rest.li 2.0 encodes resource keys (`:` → `%3A`). Video files on `post_create.media` run Videos API (`/rest/videos?action=initializeUpload`, PUT parts, `/rest/videos?action=finalizeUpload`) then Posts API — not a second catalog verb. Finder `GET /rest/posts?q=author` is allowed inside `post_get` when `author_urn` is set and `post_urn` is omitted.
+post_get
+Post Get. Method GET. Path /rest/posts/{post_urn}. The call requires post_urn.
 
-Retired: `ugcPosts`, unversioned `/v2/posts`, protocol 1.0 without `X-Restli-Protocol-Version`.
+image_upload
+Image Upload. Method POST. Path /rest/images?action=initializeUpload. The call requires media. Body fields: author and media.
 
-## Configuration parameters
+organization_get
+Organization Get. Method GET. Path /rest/organizations/{organization_id}. The call requires organization_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `post_create` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | OAuth 2 member token. Header `Authorization: Bearer`. Never on INPUT. |
-| `linkedin_version` | string | no | `202608` | no | `Linkedin-Version` YYYYMM. Missing header → LinkedIn error. |
-| `person_urn` | string | no | empty | no | Default `urn:li:person:…` (catalog). Used when posting as the member |
-| `org_urn` | string | no | empty | no | Default `urn:li:organization:…` (catalog). Used when posting as a page |
-| `author_urn` | string | no | empty | no | Alias: if set, overrides `person_urn` / `org_urn` for Posts `author` |
-| `client_secret` | password | no | empty | yes | App secret for LinkedIn webhook challenge HMAC-SHA256 |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1 s. Uploads may use 120 s. |
+member_get
+Member Get. Method GET. Path /v2/userinfo.
 
-## Ports
+trigger
+Trigger (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Per-operation fields. Do not put access_token here. Example: {"operation":"post_create","commentary":"Hello","visibility":"PUBLIC","lifecycle_state":"PUBLISHED","author":"urn:li:organization:123"}.
 
-## Input fields (by operation)
+operation
+When this is not empty, it overrides the setting. Accepted values: post_create, post_get, image_upload, organization_get, member_get, trigger. trigger (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port).
+Optional.
+Allowed values: post_create (Post Create), post_get (Post Get), image_upload (Image Upload), organization_get (Organization Get), member_get (Member Get), or trigger (Trigger (Incoming)). Default is post_create.
 
-### `operation = post_create`
+commentary
+Post text. Official commentary for post_create. Example: Shipping v1.2 today.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `commentary` | string | yes (unless media-only as API allows) | Post body (`commentary`) |
-| `author_urn` | string | no | Overrides config author |
-| `visibility` | string | no | `PUBLIC` (default) or documented enum |
-| `lifecycle_state` | string | no | `PUBLISHED` (default) |
-| `article_url` | string | no | Article content |
-| `media` | file | no | Image or video (type `file`). Image → Images API if `media_urn` absent. Video → Videos API (max **5 GB**) then post |
-| `media_urn` | string | no | Existing `urn:li:image:` / `urn:li:video:` / `urn:li:document:` |
+visibility
+Full visibility object escape hatch for post_create. Typical: {"COMING_SOON"} is wrong, use {"feedDistribution":"MAIN_FEED"} inside distribution, or visibility_code.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-### `operation = post_get`
+author
+Author URN. Official author. Example: urn:li:person:AbCdEf or urn:li:organization:123. post_create / image_upload. Also config-worthy.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `post_urn` | string | yes if not listing | Share or ugcPost URN (URL-encode for Rest.li 2.0) |
-| `author_urn` | string | yes if listing | Finder `q=author`; `count` default 10 |
+post_urn
+Post URN path for post_get. Example: urn:li:share:123.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = image_upload`
+media
+InitializeUpload request body extras for image_upload.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `media` | file | yes | Image bytes. Owner = `author_urn` |
-| `owner_urn` | string | no | Else config `author_urn` |
+organization_id
+Organization id for organization_get.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = organization_get`
+lifecycleState
+Official lifecycleState (same as lifecycle_state). post_create.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `organization_id` | string | yes | Numeric org id (not vanity unless using documented `q=vanityName`) |
+distribution
+Official distribution {feedDistribution, targetEntities, thirdPartyDistributionChannels} for post_create.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-### `operation = member_get`
+Output port: output
 
-No input fields. Uses the access token.
+This port is required. You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound webhook events () emit normalized event data on output. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-### `operation = trigger`
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | yes | `subscribe` \| `challenge` \| `event` |
-| `organization_urn` | string | `subscribe` | Entity in the subscription key |
-| `developer_application_urn` | string | `subscribe` | `urn:li:developerApplication:{id}` |
-| `webhook_url` | string | `subscribe` | Must already be registered/validated in the developer portal |
-| `challenge_code` | string | `challenge` | Query from LinkedIn GET validation |
-| `payload` | object | `event` | Inbound JSON; verify per webhook docs |
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-## Output fields (by operation)
+data
+Provider JSON (post, image init, organization, or userinfo). Capped. Never contains the token.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `post_urn` | string | create/get | From `x-restli-id` or body `id` |
-| `image_urn` | string | `image_upload` | `urn:li:image:…` |
-| `organization` | object | `organization_get` | Provider JSON (capped) |
-| `member` | object | `member_get` | `sub`, `name`, `given_name`, `family_name`, `picture`, optional `email` |
-| `event` | object | `trigger` | Notification envelope; no secrets |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx | Honor `Retry-After` if present |
+Settings
 
-## Legal
+operation
+Default operation when input.operation is blank. Accepted values: post_create, post_get, image_upload, organization_get, member_get, trigger. Selecting trigger (incoming webhook) reveals webhook_key (the webhook key), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: post_create (Post Create), post_get (Post Get), image_upload (Image Upload), organization_get (Organization Get), member_get (Member Get), or trigger (Trigger (Incoming)). Default is post_create.
 
-- Marketing API Terms: https://www.linkedin.com/legal/l/marketing-api-terms
-- Posts API: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api?view=li-lms-2026-08
-- Images API: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api?view=li-lms-2026-08
-- Videos API: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/videos-api?view=li-lms-2026-08
-- Organization Lookup: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-lookup-api?view=li-lms-2026-08
-- OpenID userinfo: https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2
-- Social-action webhooks: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-social-action-notifications?view=li-lms-2026-08
-- Webhook validation: https://learn.microsoft.com/en-us/linkedin/shared/api-guide/webhook-validation
-- Versioning (latest header **202608**): https://learn.microsoft.com/en-us/linkedin/marketing/versioning?view=li-lms-2026-08
-- Community Management is **organization-only commercial** access, vetted. Development tier: **500** calls/app/24h, **100** calls/member/24h; **BATCH_GET disabled**; **webhooks for social actions disabled**. Standard tier required for `trigger` push. `r_member_social` is restricted. Store only authenticated-member data per LinkedIn storing-member-data rules. No feed HTML scrape.
+Access token
+LinkedIn OAuth 2 member token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT. Empty to no HTTP.
+Required.
+Allowed values: the secret value.
 
-## Implementation notes
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 30. Keep below the daemon invoke budget. Example: 30.
+Optional.
+Allowed values: a number. Default is 30.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Every `/rest/` call: `Authorization: Bearer`, `Linkedin-Version: {linkedin_version}`, `X-Restli-Protocol-Version: 2.0.0`, `Content-Type: application/json` (except binary PUT). `GET /v2/userinfo` is OpenID (no `Linkedin-Version`). Resolve author as `author_urn` else `org_urn` else `person_urn`.
-- Empty `access_token` → `{ error }` no HTTP. 201 create: read `x-restli-id`.
-- JSON body cap **1_000_000** bytes. Image PUT size: follow Images API; video initialize requires `fileSizeBytes`, max **5 GB**.
-- Timeouts: 30 s JSON; 120 s media PUT. 429/5xx → `{ error, http_status, retry_after_seconds }`; honor `Retry-After`; **no unbounded retry** inside the handler.
-- HTTP 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch. Logs: operation, status, URN ids, sizes — never tokens or commentary/PII bodies.
-- `trigger` challenge: `challengeResponse = hex(HMAC-SHA256(challengeCode, client_secret))`. Development-tier apps must not claim webhook delivery.
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional. The form shows this when the operation is trigger.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

@@ -1,174 +1,284 @@
-# Emelia
+EMELIA
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/emelia/`
-- **Researched:** 2026-08-20
-- **Official API:** Emelia REST API **1.0.0** (`https://api.emelia.io`)
-- **Docs:** https://docs.emelia.io/docs/api-reference · intro/auth: https://docs.emelia.io/docs/emelia/emelia · lists: https://docs.emelia.io/docs/emelia/lists
-- **Auth:** API key in header `Authorization: {apiKey}` (scheme name `ApiKey`) — secret binding: `apiKey`. GraphQL at `graphql.emelia.io` is **legacy** — do not call it.
+What this node is for
 
-## Scope
+Official Emelia REST API at https://api.emelia.io. API key in the Authorization header.
+Outreach and cold-email: sender reputation and CAN-SPAM/CASL/GDPR consent are the
+customer's duty.
 
-One node for Emelia B2B outreach: **advanced campaigns**, **legacy email campaign** start/pause (documented paths), contact lists, and webhooks. Catalog intent is cold-email campaign control, not LinkedIn scraping.
+How it works
 
-**Do not implement** `LinkedIn Scrapper` / Sales Navigator endpoints even if they appear in the REST index. Those conflict with LinkedIn’s terms; this node must not scrape LinkedIn. If a contact payload includes `linkedinUrlProfile`, pass it through only when the operator supplied it — do not fetch or enrich from LinkedIn.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-`trigger.listen` = `POST /webhook` with the StudioQuack ingress URL.
+The node sends the Api Key on the Authorization header.
 
-## Operations (`operation` config values)
+Calls go to https://api.emelia.io.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `campaign.create` | POST | `/advanced/campaigns` | Create an advanced campaign |
-| `campaign.get` | GET | `/advanced/campaigns/{campaignId}` | Full config including `recipients.lists` |
-| `campaign.list` | GET | `/advanced/campaigns` | List advanced campaigns |
-| `campaign.start` | POST | `/emails/campaigns/{campaignId}/start` | Start a **legacy email** campaign (verified path) |
-| `campaign.pause` | POST | `/emails/campaigns/{campaignId}/pause` | Pause a **legacy email** campaign |
-| `campaign.addContact` | POST | `/advanced/campaign/contacts` **or** `/emails/campaign/contacts` | Add one contact to advanced vs legacy email campaign |
-| `contactList.add` | POST | `/lists/list/{listId}/contacts` | Add one contact to a list (auto-propagates to campaigns using the list) |
-| `contactList.list` | GET | `/lists/list` | List lists (`page`/`limit` optional envelope). Live probe 2026-08-20: `GET /lists` is Express 404; `GET /lists/list` returns JSON 401 without a key. |
-| `trigger.listen` | POST | `/webhook` | Watch campaign activity |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-If `campaign.start` / `campaign.pause` return 400 for an **advanced** campaign id, surface `{ error }` stating start/pause are documented on `/emails/campaigns/{id}/…` (legacy email). Do **not** guess an `/advanced/campaigns/{id}/start` path.
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-Create-empty-list (`POST` under `/lists`) is not a catalog verb; operators create lists in Emelia or via list docs, then `contactList.add`.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Configuration parameters
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `campaign.list` | no | Chooses the row above |
-| `apiKey` | password | yes | | yes | Raw key in `Authorization` (no `Bearer` prefix unless Emelia’s current docs show one — 2026-08-20 docs: pass the key as the header value) |
-| `campaignKind` | select | no | `advanced` | no | `advanced` vs `email` for addContact |
-| `timeoutMs` | number | no | `30000` | no | Read timeout |
-| `maxResponseBytes` | number | no | `1048576` | no | Response cap |
+Operations
 
-## Ports
+campaign.create
+Create an advanced campaign. The node calls POST
+https://api.emelia.io/advanced/campaigns. Required: name. The body also includes
+recipients, sequence, sender, and settings when those values are set.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo API key |
+campaign.get
+Full config including recipients.lists. The node calls GET
+https://api.emelia.io/advanced/campaigns/{campaignId}. Text in braces is filled from the
+setting or the input field with that name. Required: campaignId.
 
-FUNCTION ports: none. CSV export exists (`file`) but is **not** in the catalog row — omit.
+campaign.list
+List advanced campaigns. The node calls GET https://api.emelia.io/advanced/campaigns.
 
-## Input fields (by operation)
+campaign.start
+Start a legacy email campaign (verified path). The node calls POST
+https://api.emelia.io/advanced/campaigns/{campaignId}/start. Text in braces is filled
+from the setting or the input field with that name. Required: campaignId. The body also
+includes _empty when those values are set.
 
-### `operation = campaign.create`
+campaign.pause
+Pause a legacy email campaign. The node calls POST
+https://api.emelia.io/advanced/campaigns/{campaignId}/pause. Text in braces is filled
+from the setting or the input field with that name. Required: campaignId. The body also
+includes _empty when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Campaign name (confirm required keys against live OpenAPI if the page is sparse) |
-| `body` | object | yes | Remaining official create body — **do not invent** sequence/LinkedIn steps. If the published schema is incomplete, send only documented properties and fail on 400. |
+campaign.delete
+Campaign Delete. The node calls DELETE
+https://api.emelia.io/advanced/campaigns/{campaignId}. Text in braces is filled from the
+setting or the input field with that name. Required: campaignId.
 
-### `operation = campaign.get` / `campaign.start` / `campaign.pause`
+campaign.addContact
+Add one contact to advanced vs legacy email campaign. The node calls POST
+https://api.emelia.io/advanced/campaign/contacts. Required: campaignId and email. The
+body also includes firstName, lastName, phone, and customVariables when those values are
+set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaignId` | string | yes | Campaign id |
+contactList.add
+Add one contact to a list (auto-propagates to campaigns using the list). The node calls
+POST https://api.emelia.io/lists/list/{listId}/contacts. Text in braces is filled from
+the setting or the input field with that name. Required: listId and email. The body also
+includes firstName, lastName, phone, linkedinUrlProfile, and companyName when those
+values are set. The query string includes updateIfExists.
 
-### `operation = campaign.list`
+contactList.list
+List lists (page/limit optional envelope). Live probe 2026-08-20: GET /lists is Express
+404; GET /lists/list returns JSON 401 without a key. The node calls GET
+https://api.emelia.io/lists/list. The query string includes page and limit.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Pagination if supported |
-| `limit` | number | no | Page size |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = campaign.addContact`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaignId` | string | yes | Target campaign (field name as in current POST body) |
-| `email` | string | yes | Contact email |
-| `firstName` | string | no | Name |
-| `custom` | object | no | Extra keys per Emelia field detection — minimize |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put secrets here.
 
-### `operation = contactList.add`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: campaign.create (Campaign Create), campaign.get (Campaign Get),
+campaign.list (Campaign List), campaign.start (Campaign Start), campaign.pause (Campaign
+Pause), campaign.delete (Campaign Delete), campaign.addContact (Campaign AddContact),
+contactList.add (ContactList Add), contactList.list (ContactList List), trigger.listen
+(Listen (Incoming)). Default is campaign.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `listId` | string | yes | List id |
-| `email` | string | usual | Email (duplicate detection) |
-| `firstName` | string | no | Also accepts human labels like `First Name` |
-| `updateIfExists` | boolean | no | Upsert vs skip duplicate |
-| `phone` | string | no | Phone (PII) |
+campaignId
+Campaign id for get/start/pause/addContact. Campaign id. Target campaign (field name as
+in current POST body). Scope if the create body supports it. Id. Required for
+campaign.get, campaign.delete, campaign.start, campaign.pause, and campaign.addContact.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Do not require `linkedinUrlProfile`. If the operator sends it, store it as they provided.
+listId
+Contact list id for contactList operations. Contacts added to a list used by campaigns
+are attached to those campaigns. Required for contactList.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Bulk add (`POST` up to 100) is not a catalog verb; loop in BPMN or omit.
+name
+Required for campaign.create (unique per account). Wire field name. Aliases campaignName
+and title are accepted.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = contactList.list`
+email
+Contact email. Outreach: only addresses the customer has permission to contact. Required
+for campaign.addContact and contactList.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | If set with `limit`, paginated envelope |
-| `limit` | number | no | Page size |
+firstName
+Contact given name. Name. Also accepts human labels like First Name. Used when the
+operation is campaign.addContact and contactList.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+lastName
+Contact family name. Used when the operation is campaign.addContact and contactList.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `url` | string | yes | HTTPS ingress |
-| `campaignId` | string | no | Scope if the create body supports it |
+phone
+Phone (PII). Minimize. Used when the operation is campaign.addContact and
+contactList.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+linkedinUrlProfile
+Optional profile URL on contactList.add (provider field linkedinUrlProfile). Customer's
+duty to comply with that destination network's terms. This node does not scrape. Used
+when the operation is contactList.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = campaign.create` / `campaign.get`
+updateIfExists
+contactList.add: update a duplicate instead of ignoring it. Used when the operation is
+contactList.add.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `campaignId` | string | 200 | Id |
-| `campaign` | object | get | Config; log id only |
+page
+contactList.list page. Pagination if supported. If set with limit, paginated envelope.
+Used when the operation is contactList.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-### `operation = campaign.list`
+limit
+contactList.list page size. Used when the operation is contactList.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `campaigns` | object[] | 200 | Summaries |
+recipients
+campaign.create recipients.lists and excludedLists per current schema. Used when the
+operation is campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `operation = campaign.start` / `campaign.pause`
+sequence
+campaign.create sequence steps. Do not put purchased lists here. Used when the operation
+is campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | 200 | Started/paused |
+sender
+Request-body parameter sender for operation: campaign.create. Used when the operation is
+campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = campaign.addContact` / `contactList.add`
+settings
+Request-body parameter settings for operation: campaign.create. Used when the operation
+is campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `leadId` | string | 200 | Contact id |
-| `duplicate` | boolean | if dup | Existing |
-| `updated` | boolean | if upsert | Updated |
+_empty
+Request-body parameter _empty for operations: campaign.start, campaign.pause. Used when
+the operation is campaign.start and campaign.pause.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = contactList.list`
+customVariables
+campaign.addContact customVariables map. Official customVariables. Used when the
+operation is campaign.addContact.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `lists` | object[] | 200 | Lists |
+companyName
+Request-body parameter companyName for operation: contactList.add. Used when the
+operation is contactList.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `webhook` | object | 200 | Created webhook |
+You receive one object. Success: status=ok, http_status, data. Inbound webhook events (
+listen) emit normalized event data on output.
 
-Failures: `{ error }`.
+status
+Started/paused.
+Returned with the result. The value is text.
+Allowed values: text.
 
-## Legal
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-- REST docs: https://docs.emelia.io/docs/emelia/emelia
-- Product: https://emelia.io/ (cold email / LinkedIn outreach marketing).
-- **Cold email:** CAN-SPAM, CASL, GDPR consent, and sender reputation are the **customer’s** duty. StudioQuack does not accept Emelia ToS and does not operate as the sender.
-- Do not build LinkedIn Sales Navigator scrape tools. LinkedIn URLs in contact records remain the customer’s compliance problem.
-- Contacts are PII. Never log API keys, emails, or phones.
-- Marketing site claims “Unlimited API Calls”; still apply local timeout/size caps and back off on 429 if returned.
+data
+Provider JSON. Log ids only, bodies may contain PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-## Implementation notes
+Settings
 
-- JDK HTTP only. Base `https://api.emelia.io`. Header `Authorization` = API key (no GraphQL).
-- Timeouts 10s/`timeoutMs`; request ≤ 256 KiB; response ≤ `maxResponseBytes`.
-- Retry `429`/`5xx` max 3. Other 4xx → `{ error }`.
-- Create-campaign request bodies on the public pages are thin; implement against the live OpenAPI/Docusaurus schema at build time and keep this spec’s field list as the **minimum** contract.
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-**UNVERIFIED:** JSON property names on `POST /advanced/campaigns` and `POST /advanced/campaign/contacts` (Docusaurus pages omit the body schema). `campaign.start` / `pause` are verified only for `/emails/campaigns/{id}/…`.
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: campaign.create (Campaign Create), campaign.get (Campaign Get),
+campaign.list (Campaign List), campaign.start (Campaign Start), campaign.pause (Campaign
+Pause), campaign.delete (Campaign Delete), campaign.addContact (Campaign AddContact),
+contactList.add (ContactList Add), contactList.list (ContactList List), trigger.listen
+(Listen (Incoming)). Default is campaign.list.
+
+Api Key
+Stored as api_key. Emelia API key from account settings. Sent as Authorization header
+value. Do not put it on the input. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

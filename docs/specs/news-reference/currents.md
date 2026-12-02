@@ -1,116 +1,98 @@
-# Currents News API
+CURRENTS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/currents/`
-- **Researched:** 2026-08-20
-- **Official API:** Currents API v1 (`https://api.currentsapi.services/v1`) — **currentsapi.services (news), not currents.dev**
-- **Docs:** https://currentsapi.services/en/docs/ — OpenAPI: https://currentsapi.services/json/swagger.json — search: https://currentsapi.services/en/docs/search — latest: https://currentsapi.services/en/docs/latest-news
-- **Auth:** api_key — secret binding: `api_key` (header `Authorization: Bearer <api_key>`)
+What this node is for
+This node searches news, reads the latest news, and lists the language, region, or category catalogues from the Currents News API. Keep the publisher addresses that come back. This node does not bypass a paywall.
 
-## Scope
+How it works
+Calls go to https://api.currentsapi.services/v1. The key is sent as a bearer token. Search is GET /search. Latest is GET /latest-news. Available is GET /available/ and a catalogue name.
 
-One node for the official Currents News API. Catalog verbs `search`, `latest`, and `available` map to swagger paths `/search`, `/latest-news`, and `/available/{languages|regions|categories}`. Swagger **does not** define `/available/sources` — do not invent one.
+The search documentation page names the search feature and points at an OpenAPI file. The parameters this node sends are the ones on the input.
 
-Self-service plans are for processing, previews, attribution, and links back to publishers — not a paywall bypass and not a licence to republish full articles.
+There is no webhook listener.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `search` | GET | `/search` | Keyword / topic / date-range discovery (`keywords`, `start_date`, `end_date`, …). |
-| `latest` | GET | `/latest-news` | Fresh feed. Swagger lists `language`; product pages also describe country/category filters. |
-| `available` | GET | `/available/{kind}` | Catalogue helpers. `kind`: `languages` \| `regions` \| `categories`. |
+Input port: input
+This port is required. Send one object. Do not put the key on this port.
 
-Base origin: `https://api.currentsapi.services/v1`. Host in swagger: `api.currentsapi.services`, `basePath` `/v1`, scheme `https`.
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: search, latest, available.
 
-Retired / missing: no `/available/sources`. Do not add it.
+keywords
+The search words. Optional. Sent on search.
+Allowed values: text, such as semiconductor supply.
 
-## Configuration parameters
+language
+A language code. Optional. Sent on search and latest.
+Allowed values: a language code, such as en.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Currents API key. Header `Authorization: Bearer {api_key}` only. Never INPUT, never logged. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. `<= 0` → 25. Floor 1 s. |
-| `default_language` | string | no | `en` | no | Default `language` when input is blank. |
-| `base_url` | string | no | `https://api.currentsapi.services/v1` | no | Documented proxy. No key in this URL. |
+country
+A region code. Optional. Sent on search and latest.
+Allowed values: a region code, such as US.
 
-## Ports
+category
+A news category. Optional. Sent on search and latest.
+Allowed values: text, such as technology.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
+start_date
+The start of the search window. Optional. Sent on search.
+Allowed values: a date and time such as 2026-08-01T00:00:00+00:00.
 
-FUNCTION ports: none.
+end_date
+The end of the search window. Optional. Sent on search.
+Allowed values: the same date and time form as start_date.
 
-## Input fields (by operation)
+catalog
+Which catalogue to list. Optional on the port. Required for available. It is the path segment.
+Allowed values: languages, regions, or categories.
 
-### `operation = search`
+kind
+Another name for catalog on available. Optional.
+Allowed values: languages, regions, or categories. The call itself requires catalog. Set catalog, or use kind only if your workflow maps it onto catalog.
 
-Swagger query params:
+query
+Another name for keywords on search. Optional.
+Allowed values: text. The search call sends keywords, not query. Prefer keywords.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `keywords` | string | no | Search keywords. Alias `query`. Prefer non-blank `keywords` for production. |
-| `language` | string | no | Language filter. Else config `default_language`. |
-| `country` | string | no | Country / region filter (codes from `available` `regions`). |
-| `category` | string | no | Category (codes from `available` `categories`: `regional`, `technology`, `lifestyle`, `business`, `general`, `programming`, `science`, `entertainment`, `world`, `sports`, `finance`, `academia`, `politics`, `health`, `opinion`, `food`, `game`, …). |
-| `start_date` | string | no | `YYYY-MM-DDTHH:MM:SS+00:00` |
-| `end_date` | string | no | `YYYY-MM-DDTHH:MM:SS+00:00` |
+Output port: output
+You receive this object when the call succeeds. The key is never included.
 
-Product curl also shows `page_size` on latest-news. **Not in swagger 2026-08-20** for `/search`. Do not send undocumented search params.
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Currents returns a status from 200 to 299. It is absent when the call fails.
 
-### `operation = latest`
+http_status
+The status code from Currents.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `language` | string | no | Swagger-documented filter. Else `default_language`. |
-| `country` | string | no | Product pages describe country filter on Latest News. Send when non-blank. |
-| `category` | string | no | Product pages describe category filter. Send when non-blank. |
-| `page_size` | number | no | Shown on official product curl (`page_size=5`). Not in swagger 2026-08-20. Send when a positive int; if HTTP 400, surface `{ error }` (do not retry with other names). |
+data
+The parsed body. Articles include publisher addresses. Keep those addresses with the story.
+Allowed values: an object.
 
-### `operation = available`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `kind` | string | yes | `languages` → `/available/languages`; `regions` → `/available/regions`; `categories` → `/available/categories`. Other values → `{ error }` no HTTP. |
+Operation
+Required. The call used when input operation is blank. Default search.
+Allowed values: search, latest, available.
 
-## Output fields (by operation)
+Api Key
+Required. Sent as a bearer token. Never log it.
+Allowed values: the key from Currents.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | Provider `status` (`ok`) or `ok` if missing. |
-| `news` | array | `search` / `latest` | Provider `news[]`. Map each item: `id`, `title`, `description`, `url` (example field; swagger News also lists `urls`), `author`, `image`, `language`, `category` (array), `published`. Missing → `""` / `[]`. |
-| `languages` | object | `available` + `kind=languages` | Provider `languages` map (name → code), e.g. `"English": "en"`. |
-| `regions` | object | `available` + `kind=regions` | Provider `regions` map. |
-| `categories` | array | `available` + `kind=categories` | Provider `categories` string list. |
-| `description` | string | `available` | Provider `description` when present. |
-| `error` | string | failure | Actionable; never the bearer token. |
-| `http_status` | number | HTTP error | Provider status. |
-| `retry_after_seconds` | number | 429 only | From `Retry-After` or `X-RateLimit-*` wait, else 60. Honor **once**. |
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
 
-Swagger errors: 401 Unauthorized; 429 Token limit reached.
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
 
-## Legal
+INVALID_INPUT means available is missing catalog, or a date is not in the form above.
 
-- Terms: https://currentsapi.services/terms (Last updated: December 27, 2025). Swagger `termsOfService` same URL.
-- Licence: download for as long as the use case requires — **not a transfer of title**. Do not reverse-engineer, strip proprietary notices, mirror data as-is with no value-add, register more than one API key at a time, or circumvent plan limits.
-- **Publisher copyright:** IP in retrieved data belongs to the originating website. Unless law or the owner permits: no permanent copies / scrape / databases of the data; no sell/lease/distribute/sublicense/translate/modify as a substitute news product; no misleading ownership; no stripping copyright/author labels.
-- Product usage (https://currentsapi.services/en/free-news-api, pricing): self-service is for **API processing, previews, attribution, and links back to publishers**. Customer-facing AI summaries that replace articles, long-term archives, resale, OEM, or republication need separate terms. **No paywall bypass.**
-- Attribution: unless authorized otherwise, display attribution such as a hyperlink to https://currentsapi.services/ with text **Powered by Currents News API**. Keep publisher URLs on each item.
-- Quota (live product pages 2026-08-20): **free ~250 requests/day**; partial access, max ~20 results/request, recent history up to ~30 days. Paid Builder/Professional raise volume. HTTP 429 when token/quota exhausted. Track `X-RateLimit-Remaining` / `X-RateLimit-Limit` if present.
-- Prohibit uses include collecting personal data of others and spider/crawl/scrape. PII: do not put personal data in `keywords`. Logs: operation, status, sizes — never the bearer token.
-- Official-API-first: JDK HTTP to `api.currentsapi.services` only. No HTML scrape.
+AUTH_FAILED means the key was rejected.
 
-## Implementation notes
+RATE_LIMITED means Currents asked you to slow down.
 
-- JDK `HttpClient` only. No vendor SDK. TLS verified. `Redirect.NEVER`.
-- Header: `Authorization: Bearer {api_key}`, `Accept: application/json`, `User-Agent: StudioQuack/1.0 (currents; support@studioquack.com)`.
-- Body cap **~8 MiB**. Timeout default 25 s.
-- Retry: none on 4xx except a **single** 429 honoring `Retry-After` once. No unbounded retry.
-- Empty `api_key` → `{ error: "Missing Currents API key. Bind api_key in node parameters." }` — no HTTP.
-- HTTP 401 → `Invalid Currents API key.` + `http_status: 401`.
-- HTTP 429 → `Currents quota exceeded.` + `retry_after_seconds`.
-- Failures go on OUTPUT `{ error }`. Never throw past dispatch. Redact bearer material to `***`.
+A name that starts with HTTP_ and a status number means Currents returned an error status. Read http_status.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

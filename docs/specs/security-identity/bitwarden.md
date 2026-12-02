@@ -1,225 +1,126 @@
-# Bitwarden
+BITWARDEN
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/bitwarden/`
-- **Researched:** 2026-08-20
-- **Official API:** Bitwarden Public API (`/public/…`, OAS3) + Secrets Manager REST (`/secrets/…`)
-- **Docs:** https://bitwarden.com/help/public-api/ · SM: https://bitwarden.com/help/secrets-manager-sdk/ and https://bitwarden.com/help/access-tokens/ (catalog URL `https://bitwarden.com/help/secrets-manager-api/` is **404** as of 2026-08-20)
-- **Auth:** clientId+clientSecret (org public API) — secret bindings: `clientSecret`; SM `accessToken` for `get-secret` / `list-secrets`
+What this node is for
+This node manages collections, groups, members, and events on the Bitwarden Public API, and it reads one secret or lists secrets in Secrets Manager. Member email addresses are personal data. Secret values must not be logged.
 
-## Scope
+How it works
+Set the API host with no scheme. The cloud US default is api.bitwarden.com. The EU host is api.bitwarden.eu. A self-hosted host can include a path such as your.domain.com/api. Calls use HTTPS. The token is sent as a bearer token. A public API token is an organization token from the client credentials flow. A Secrets Manager call uses a machine-account token. This node does not mint either token.
 
-One node for **organization administration** (Public API: collections, groups, members, events) plus **Secrets Manager** get/list for application secrets. This is **not** a personal vault dump. Public API docs: “This API does not allow for management of individual vault items.” Do not call the Vault Management API (`/ciphers`).
+Public collections, groups, members, and events live under /public. Secrets Manager get is GET /secrets/ and the id. List secrets is GET /organizations/ and the organization id /secrets. Lists return pages. Use continuationToken for the next page. Public lists are sized in pages of 50 or more.
 
-Public API is Teams/Enterprise org-admin. SM uses a machine-account access token.
+Listen does not call Bitwarden. It is an inbound event. There is no webhook key on this node.
 
-**Secret-value rule:** SM `get-secret` / `list-secrets` never emit secret `value` (or encrypted blobs) on OUTPUT — metadata + `secretRef`. Public API responses are org metadata (emails are PII). Never log tokens or SM values.
+If the input leaves operation blank, the operation setting is used. A blank organization id uses the Organization ID setting.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token on this port.
 
-Base (cloud US): `https://api.bitwarden.com`. EU: `https://api.bitwarden.eu`. Self-host: `{serverUrl}/api`. Identity: `https://identity.bitwarden.com/connect/token` (EU: `identity.bitwarden.eu`; self-host `{serverUrl}/identity/connect/token`).
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: list-collections, get-collection, update-collection, delete-collection, list-events, create-group, get-group, list-groups, update-group, delete-group, get-group-members, update-group-members, create-member, get-member, list-members, update-member, delete-member, get-member-groups, update-member-groups, get-secret, list-secrets, listen.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `list-collections` | GET | `/public/collections` | Paginated (`continuationToken`) |
-| `get-collection` | GET | `/public/collections/{id}` | One collection |
-| `update-collection` | PUT | `/public/collections/{id}` | `externalId`, `groups` |
-| `delete-collection` | DELETE | `/public/collections/{id}` | Delete collection |
-| `list-events` | GET | `/public/events` | Org event logs |
-| `create-group` | POST | `/public/groups` | Create group |
-| `get-group` | GET | `/public/groups/{id}` | |
-| `list-groups` | GET | `/public/groups` | |
-| `update-group` | PUT | `/public/groups/{id}` | Full replacement of collections array |
-| `delete-group` | DELETE | `/public/groups/{id}` | |
-| `get-group-members` | GET | `/public/groups/{id}/member-ids` | UUID array |
-| `update-group-members` | PUT | `/public/groups/{id}/member-ids` | Replace membership |
-| `create-member` | POST | `/public/members` | Invite |
-| `get-member` | GET | `/public/members/{id}` | Org membership UUID, not global user id |
-| `list-members` | GET | `/public/members` | |
-| `update-member` | PUT | `/public/members/{id}` | Full replacement — GET first |
-| `delete-member` | DELETE | `/public/members/{id}` | Remove from org |
-| `get-member-groups` | GET | `/public/members/{id}/group-ids` | |
-| `update-member-groups` | PUT | `/public/members/{id}/group-ids` | |
-| `get-secret` | GET | `/secrets/{id}` | SM; value → `secretRef` |
-| `list-secrets` | GET | `/organizations/{organizationId}/secrets` | SM identifiers; values → `secretRef` or omit |
+id
+The collection, group, member, or secret. Optional on the port. Required for get, update, and delete of those records, and for member and group membership calls, and for get-secret.
+Allowed values: the UUID for that record.
 
-Dropped: `/public/policies`, personal Vault Management API, SCIM, create-collection (not on Public API). Retired catalog help path `secrets-manager-api` (404).
+organizationId
+The organization for list-secrets. Optional on the port. Required for that call. A blank input uses the setting.
+Allowed values: the organization UUID.
 
-## Configuration parameters
+email
+The email address to invite. Optional. Sent on create-member. This is personal data. Do not log it.
+Allowed values: an email address.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `list-collections` | no | Chooses the row above |
-| `serverUrl` | string | no | `https://api.bitwarden.com` | no | API origin. Cloud EU `https://api.bitwarden.eu`. Self-host `https://your.domain.com/api` |
-| `identityUrl` | string | no | derived | no | Token URL. Default: US `https://identity.bitwarden.com/connect/token`, EU matching, self-host `{origin}/identity/connect/token` |
-| `clientId` | string | public-api ops | empty | no | Org API key id (`organization.…`). **Not** personal `user.` keys |
-| `clientSecret` | password | public-api ops | empty | yes | Org API key secret |
-| `accessToken` | password | SM ops | empty | yes | Machine-account SM access token |
-| `organizationId` | string | `list-secrets` | empty | no | Org UUID for SM list |
-| `timeout_seconds` | number | no | `25` | no | Timeout |
+name
+The group name. Optional. Sent on create-group and update-group.
+Allowed values: text.
 
-Public API token: POST identity with `Content-Type: application/x-www-form-urlencoded`, `grant_type=client_credentials`, `scope=api.organization`, `client_id`, `client_secret`. Response `access_token`, `expires_in` (3600). Header `Authorization: Bearer {access_token}`.
+continuationToken
+The next page. Optional. Sent on list-collections, list-events, list-groups, and list-members.
+Allowed values: the token from the previous page. Leave it empty for the first page.
 
-SM: **UNVERIFIED** exact identity form for raw REST (SDK wraps the access token). Implementer must follow the current Secrets Manager SDK: exchange access token for an API bearer, then GET the paths above. Do not invent a second protocol. If exchange cannot be confirmed against SDK source at build time, fail the SM ops with `{ error }` rather than sending the raw access token to the wrong host.
+externalId
+Your id for the record. Optional. Sent on update-collection, create and update group, and create and update member.
+Allowed values: text, or empty.
 
-Reject `clientId` that starts with `user.` (personal key).
+groups
+Groups to attach. Optional. Sent on update-collection and create-member.
+Allowed values: the group list the public API accepts.
 
-## Ports
+start
+The start of an event window. Optional. Sent on list-events.
+Allowed values: a time the events call accepts.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No SM `value`, no client secrets |
+end
+The end of an event window. Optional. Sent on list-events.
+Allowed values: a time the events call accepts.
 
-FUNCTION ports: none.
+collections
+Collections to attach. Optional. Sent on create and update group, and create and update member.
+Allowed values: the collection list the public API accepts.
 
-## Input fields (by operation)
+memberIds
+The members of a group. Optional. Sent on update-group-members.
+Allowed values: a list of member ids.
 
-### `list-collections` | `list-groups` | `list-members` | `list-events`
+type
+The member type. Optional. Sent on create-member and update-member.
+Allowed values: the member type the public API accepts.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `continuationToken` | string | no | Query `continuationToken` (lists of 50+) |
+accessAll
+Whether the member can access every collection. Optional. Sent on create-member and update-member.
+Allowed values: true or false.
 
-`list-events` may also take documented date filters if present on OAS — **UNVERIFIED** extra query names; start with `continuationToken` only.
+groupIds
+The groups for a member. Optional. Sent on update-member-groups.
+Allowed values: a list of group ids.
 
-### `get-collection` | `delete-collection`
+Output port: output
+You receive this object when the call succeeds. The token is never included. A secret read can put the secret in data. Do not log it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Collection UUID |
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Bitwarden returns a status from 200 to 299. It is absent when the call fails.
 
-### `update-collection`
+http_status
+The status code from Bitwarden.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | |
-| `externalId` | string | no | Max 300 |
-| `groups` | array | no | `{ id, readOnly, hidePasswords, manage }` |
+data
+The parsed body. Bind secret values. Do not print them.
+Allowed values: an object.
 
-### `create-group`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | |
-| `externalId` | string | no | |
-| `collections` | array | no | `{ id, readOnly, hidePasswords, manage }` |
+Operation
+Required. The call used when input operation is blank. Default list-collections.
+Allowed values: the same list as the input operation, including listen.
 
-### `get-group` | `delete-group` | `get-group-members`
+Access token
+Required. A public API organization token or a Secrets Manager machine-account token. Sent as a bearer token. Never log it. This node does not perform the client credentials exchange.
+Allowed values: the bearer token for the API you are calling.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Group UUID |
+API host
+Required. The host only, with no scheme. Default api.bitwarden.com.
+Allowed values: api.bitwarden.com, api.bitwarden.eu, or your self-hosted host. A self-hosted value can include the /api path.
 
-### `update-group`
+Organization ID
+Optional. Used for list-secrets when the input organizationId is empty.
+Allowed values: the organization UUID, or empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | |
-| `name` | string | yes | |
-| `collections` | array | yes | **Complete** list; omitted collections are removed |
-| `externalId` | string | no | |
+Timeout (seconds)
+Optional. How long to wait for connect and read. Default 25.
+Allowed values: a number of seconds.
 
-### `update-group-members`
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message. Do not log a secret body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Group UUID |
-| `memberIds` | string[] | yes | Complete org-user UUID list |
+INVALID_INPUT means an id is missing, list-secrets is missing the organization id, or create-member is missing email.
 
-### `create-member`
+AUTH_FAILED means the token was rejected, it is a public API token used on Secrets Manager, or the host is the wrong region.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Invite email (PII) |
-| `type` | number | yes | Org role enum (OAS `OrganizationUserType`) |
-| `accessAll` | boolean | no | |
-| `collections` | array | no | `{ id, readOnly, hidePasswords, manage }` |
-| `groups` | string[] | no | Group UUIDs |
-| `externalId` | string | no | |
+RATE_LIMITED means Bitwarden asked you to slow down.
 
-### `get-member` | `delete-member` | `get-member-groups`
+A name that starts with HTTP_ and a status number means Bitwarden returned an error status. Read http_status. Use continuationToken when a list is longer than one page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Organization membership UUID |
-
-### `update-member`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | |
-| `type` | number | yes | Full replacement |
-| `accessAll` | boolean | no | |
-| `collections` | array | no | |
-| `externalId` | string | no | |
-
-Handler should GET then PUT so omitted fields are not wiped.
-
-### `update-member-groups`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Member UUID |
-| `groupIds` | string[] | yes | Complete list — **UNVERIFIED** body key (`groupIds` vs raw array); match OAS at build |
-
-### `get-secret`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Secret UUID |
-
-### `list-secrets`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `organizationId` | string | no | Else config `organizationId` |
-
-## Output fields (by operation)
-
-Public list envelope: `{ "object": "list", "data": [ … ], "continuationToken": "…" }`. Pass through `data` and `continuationToken`. HTTP 429 documented.
-
-Member objects include `email` (PII). Event objects include `ipAddress` (PII).
-
-### SM `get-secret` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | 2xx | |
-| `organizationId` | string | if present | |
-| `key` | string | if present | Secret name (not the value) |
-| `creationDate` | string | if present | Field names **UNVERIFIED** vs SDK (`creationDate` / `createdAt`) — map real JSON keys |
-| `revisionDate` | string | if present | |
-| `projectIds` | array | if present | |
-| `secretRef` | string | 2xx | Handle for `value`. **Do not** emit `value` / encrypted payload |
-
-### SM `list-secrets` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `secrets` | array | 2xx | `{ id, key, organizationId, projectIds, … }` plus optional `secretRef` per row if the API returns values. **Never** `value` |
-
-If list returns identifiers only, omit `secretRef`.
-
-## Legal
-
-- Public API: https://bitwarden.com/help/public-api/
-- OAS explorer (cloud): https://bitwarden.com/help/api/
-- SM CLI: https://bitwarden.com/help/secrets-manager-cli/
-- SM SDK: https://bitwarden.com/help/secrets-manager-sdk/
-- Access tokens: https://bitwarden.com/help/access-tokens/
-- Terms: https://bitwarden.com/terms/
-- Rate limits: HTTP **429**; no published numeric quota on the Public API page.
-- PII: member emails, event IP addresses, device ids. Org API key is org-admin equivalent — rotate if leaked.
-- Official-API-first: no web vault scrape. No personal cipher export.
-
-## Implementation notes
-
-- JDK HTTP. TLS on `serverUrl` / identity. `Redirect.NEVER`.
-- Timeouts: connect 10 s, request `timeout_seconds`. Body cap **256 KiB**. Response cap **1 MiB**.
-- Retry: no inner loop. 429/5xx/timeout → `{ error, http_status, retry_after_seconds }` (`Retry-After` or 60).
-- Never log `clientSecret`, `access_token`, SM `value`.
-- `update-member` / `update-group`: full replace; document operator must send complete collections.
+REQUEST_FAILED means the call did not finish, such as a timeout.

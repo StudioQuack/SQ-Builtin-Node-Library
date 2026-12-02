@@ -1,213 +1,328 @@
-# Folk
+FOLK
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/folk/`
-- **Researched:** 2026-08-20
-- **Official API:** Folk External API **REST v1**, OpenAPI version **`2025-06-09`** (not GraphQL)
-- **Docs:** https://developer.folk.app/api-reference/overview — versioning https://developer.folk.app/api-reference/versioning — OpenAPI https://developer.folk.app/schemas/2025-06-09.json
-- **Auth:** `api_key` — secret binding: `apiKey`
+What this node is for
 
-## Scope
+Official Folk External API REST v1 at https://api.folk.app (OpenAPI 2025-06-09). NOT
+GraphQL. Bearer workspace apiKey.
 
-One node for Folk CRM. Calls Folk’s **public REST API** at `https://api.folk.app` (`/v1/people`, `/v1/companies`, `/v1/groups`, `/v1/notes`, `/v1/webhooks`). Catalog row “Folk GraphQL” is **wrong**: official docs (help.folk.app 2025-09-01 and developer.folk.app) describe a JSON REST API with Bearer keys. Pin `X-API-Version: 2025-06-09`. API access is a paid-plan feature. People/companies/notes are PII; the **customer owns the Folk workspace**. Do not scrape `app.folk.app`.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `person.create` | POST | `/v1/people` | Create a person (duplicate merge may run server-side) |
-| `person.get` | GET | `/v1/people/{personId}` | Fetch one person by `per_…` id |
-| `person.update` | PATCH | `/v1/people/{personId}` | Partial update |
-| `person.search` | GET | `/v1/people` | List/filter people (`filter[…]`) |
-| `company.create` | POST | `/v1/companies` | Create a company |
-| `company.get` | GET | `/v1/companies/{companyId}` | Fetch one company by `com_…` id |
-| `company.update` | PATCH | `/v1/companies/{companyId}` | Partial update |
-| `group.list` | GET | `/v1/groups` | List workspace groups |
-| `note.create` | POST | `/v1/notes` | Create a note on a person/company/object |
-| `customField.set` | PATCH | `/v1/people/{id}` or `/v1/companies/{id}` | Set `customFieldValues` on an entity (not a separate RPC) |
-| `trigger.listen` | POST | `/v1/webhooks` | Register webhook → SQ message-event ingress |
+The node sends the API key on the Authorization header, with the prefix Bearer.
 
-## Configuration parameters
+Calls go to https://api.folk.app.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `person.get` | no | Chooses the row above |
-| `apiKey` | password | yes | | yes | Workspace API key (`Authorization: Bearer`) |
-| `apiVersion` | string | no | `2025-06-09` | no | Sent as `X-API-Version` |
+Every call also sends X-API-Version from the API version setting.
 
-## Ports
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo `apiKey` |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-FUNCTION ports: none.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Input fields (by operation)
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-### `operation = person.create`
+Operations
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `firstName` | string | no | Given name (max 500) |
-| `lastName` | string | no | Family name (max 500) |
-| `fullName` | string | no | Combined name (max 1000) |
-| `emails` | string[] | no | Emails; first is primary |
-| `phones` | string[] | no | Phone numbers |
-| `jobTitle` | string | no | Title |
-| `groups` | object[] | no | `[{ "id": "grp_…" }]`; max 100 |
-| `companies` | object[] | no | `{ id }` or `{ name }` (creates company); max 20 |
-| `customFieldValues` | object | no | Per-group custom values |
-| `description` | string | no | Bio (max 5000) |
+person.create
+Create a person (duplicate merge may run server-side). The node calls POST
+https://api.folk.app/v1/people. The body also includes firstName, lastName, fullName,
+emails, phones, jobTitle, groups, companies, customFieldValues, and description when
+those values are set.
 
-### `operation = person.get`
+person.get
+Fetch one person by per_. id. The node calls GET
+https://api.folk.app/v1/people/{personId}. Text in braces is filled from the setting or
+the input field with that name. Required: personId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `personId` | string | yes | `per_…` id |
+person.update
+Partial update. The node calls PATCH https://api.folk.app/v1/people/{personId}. Text in
+braces is filled from the setting or the input field with that name. Required: personId.
+The body also includes firstName, lastName, fullName, emails, phones, jobTitle, groups,
+companies, customFieldValues, and description when those values are set.
 
-### `operation = person.update`
+person.search
+List/filter people (filter[.]). The node calls GET https://api.folk.app/v1/people. The
+query string includes cursor, limit, and combinator.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `personId` | string | yes | `per_…` id |
-| `firstName` / `lastName` / `emails` / `phones` / `jobTitle` / `groups` / `companies` / `customFieldValues` / `description` | mixed | no | Same shapes as create; omit unchanged fields |
+company.create
+Create a company. The node calls POST https://api.folk.app/v1/companies. Required: name.
+The body also includes emails, phones, urls, addresses, groups, industry, description,
+and customFieldValues when those values are set.
 
-### `operation = person.search`
+company.get
+Fetch one company by com_. id. The node calls GET
+https://api.folk.app/v1/companies/{companyId}. Text in braces is filled from the setting
+or the input field with that name. Required: companyId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `filter` | object | no | Folk filter map, e.g. `{ "fullName": { "like": "Ada" } }` |
-| `combinator` | string | no | `and` (default) or `or` |
-| `cursor` | string | no | Pagination cursor |
-| `limit` | number | no | Page size (honor provider max) |
+company.update
+Partial update. The node calls PATCH https://api.folk.app/v1/companies/{companyId}. Text
+in braces is filled from the setting or the input field with that name. Required:
+companyId. The body also includes name, emails, phones, urls, addresses, groups,
+industry, description, and customFieldValues when those values are set.
 
-### `operation = company.create`
+group.list
+List workspace groups. The node calls GET https://api.folk.app/v1/groups. The query
+string includes cursor and visibility.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Company name |
-| `emails` / `phones` / `urls` / `addresses` | string[] | no | Contact points |
-| `groups` | object[] | no | `[{ "id": "grp_…" }]` |
-| `industry` / `description` | string | no | Profile |
-| `customFieldValues` | object | no | Per-group custom values |
+note.create
+Create a note on a person/company/object. The node calls POST
+https://api.folk.app/v1/notes. Required: content, entityId, and visibility. Placement:
+entityId is placed at entity.id.
 
-### `operation = company.get`
+customField.set
+Set customFieldValues on an entity (not a separate RPC). The node calls PATCH
+https://api.folk.app/v1/{entityCollection}/{entityId}. Text in braces is filled from the
+setting or the input field with that name. Required: entityCollection, entityId, and
+customFieldValues.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `companyId` | string | yes | `com_…` id |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = company.update`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `companyId` | string | yes | `com_…` id |
-| `name` / `emails` / `groups` / `customFieldValues` / … | mixed | no | Partial update |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields for Folk REST v1. Do not put apiKey here.
 
-### `operation = group.list`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: person.create (Person Create), person.get (Person Get), person.update
+(Person Update), person.search (Person Search), company.create (Company Create),
+company.get (Company Get), company.update (Company Update), group.list (Group List),
+note.create (Note Create), customField.set (CustomField Set), trigger.listen (Listen
+(Incoming)). Default is person.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `cursor` | string | no | Pagination |
-| `visibility` | string | no | Filter if documented on list-groups |
+personId
+Folk person id (per_.) for person.get and person.update. Example: per_01HZX. Required
+for person.get and person.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = note.create`
+companyId
+Folk company id (com_.) for company.get and company.update. Required for company.get and
+company.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `content` | string | yes | Note body |
-| `entityId` | string | yes | `per_…` / `com_…` / object id the note attaches to |
-| `visibility` | string | no | e.g. workspace vs private (provider enum) |
+entityCollection
+customField.set path collection. Required for customField.set.
+Optional. The value is text.
+Allowed values: 'people' or 'companies'. Leave it empty to omit it.
 
-### `operation = customField.set`
+entityId
+Target entity id: the person/company/object the note is linked to on note.create (sent
+as entity.id), or the record patched by customField.set. Example:
+per_55175e81-9a52-4ac3-930e-82792c23499b. Required for note.create and customField.set.
+On note.create the node places it at entity.id.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `entityType` | string | yes | `person` or `company` |
-| `entityId` | string | yes | Target id |
-| `customFieldValues` | object | yes | Values keyed by group + field (Folk schema) |
+firstName
+Given name for person.create and person.update. Max 500. Used when the operation is
+person.create and person.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+lastName
+Family name for person.create and person.update. Max 500. Used when the operation is
+person.create and person.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Webhook label (max 255) |
-| `targetUrl` | string | yes | Public HTTPS SQ message-event URL |
-| `subscribedEvents` | object[] | yes | `{ eventType }` — e.g. `person.created`, `person.updated`, `person.deleted`, `company.created`, `note.created` |
+fullName
+Combined name. Max 1000. Combined name (max 1000). Used when the operation is
+person.create and person.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+emails
+Email strings; first is primary. PII, minimize. Used when the operation is
+person.create, person.update, company.create, and company.update.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-### `person.create` / `person.get` / `person.update` / `customField.set` (person)
+name
+Company name for company.create (required) and company.update. Required for
+company.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `id` | string | success | `per_…` |
-| `person` | object | success | Provider person JSON (minimize before logging) |
-| `error` | object | failure | `{ status, code, message }` |
+content
+note.create markdown/plain content. Official Folk content (the note text). Required with
+entityId. Required for note.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `person.search`
+customFieldValues
+Per-group custom values (Folk schema). Required for customField.set.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `people` | object[] | success | Page of people |
-| `nextCursor` | string | when more pages | Pagination |
-| `error` | object | failure | `{ status, code, message }` |
+cursor
+Pagination cursor for person.search and group.list. Used when the operation is
+person.search and group.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `company.create` / `company.get` / `company.update` / `customField.set` (company)
+limit
+Page size. Honor provider max. Page size (honor provider max). Used when the operation
+is person.search.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `id` | string | success | `com_…` |
-| `company` | object | success | Provider company JSON |
-| `error` | object | failure | `{ status, code, message }` |
+groups
+[{ "id": "grp_." }] on create/update. Max 100. Used when the operation is person.create,
+person.update, company.create, and company.update.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-### `group.list`
+phones
+Request-body parameter phones for operations: person.create, person.update,
+company.create, company.update. Used when the operation is person.create, person.update,
+company.create, and company.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `groups` | object[] | success | `{ id, name, … }` |
-| `nextCursor` | string | when more pages | Pagination |
-| `error` | object | failure | `{ status, code, message }` |
+jobTitle
+Request-body parameter jobTitle for operations: person.create, person.update. Used when
+the operation is person.create and person.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `note.create`
+companies
+Request-body parameter companies for operations: person.create, person.update. Used when
+the operation is person.create and person.update.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `id` | string | success | Note id |
-| `note` | object | success | Created note |
-| `error` | object | failure | `{ status, code, message }` |
+description
+Request-body parameter description for operations: person.create, person.update,
+company.create, company.update. Bio (max 5000). Used when the operation is
+person.create, person.update, company.create, and company.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `trigger.listen`
+combinator
+Query-string parameter combinator for operation: person.search. Used when the operation
+is person.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `webhookId` | string | success | Folk webhook id |
-| `targetUrl` | string | success | Registered URL (no secrets) |
-| `error` | object | failure | `{ status, code, message }` |
+urls
+Request-body parameter urls for operations: company.create, company.update. Used when
+the operation is company.create and company.update.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-## Legal
+addresses
+Request-body parameter addresses for operations: company.create, company.update. Used
+when the operation is company.create and company.update.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-- Terms: https://www.folk.app/terms-of-use
-- Privacy: https://www.folk.app/privacy-policy
-- Rate limit (published): **600 requests/minute per user**; `429` + `Retry-After`. Headers: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`.
-- PII: contacts, emails, notes, custom fields. Minimize INPUT. Customer is controller of Folk data. Never log tokens or payload bodies.
-- Official-API-first: `api.folk.app` only. No scrape of the Folk UI.
+industry
+Request-body parameter industry for operations: company.create, company.update. Used
+when the operation is company.create and company.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+visibility
+Note visibility on note.create (required there): public = visible to the whole
+workspace, private = only the API key owner. Also an optional group.list query filter.
+Example: public. Required for note.create.
+Optional. The value is text.
+Allowed values: public, private. Leave it empty to omit it.
 
-- JDK `HttpClient` only. Host allowlist: `api.folk.app`.
-- Headers: `Authorization: Bearer <apiKey>`, `Content-Type: application/json`, `X-API-Version: 2025-06-09`, `Accept: application/json`.
-- Timeouts: connect 10s, read 30s. Response cap 2 MiB.
-- Retry: `429` honor `Retry-After`; `5xx` exponential backoff + jitter, max 3. Do not retry `4xx` except 429.
-- Errors → `{ error }` on OUTPUT. Never throw past dispatch.
-- Validate Folk ids (`per_`, `com_`, `grp_`) before calling.
-- **DO NOT BUILD** in this task.
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+HTTP status.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON (people/companies/notes, PII, do not log bodies).
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: person.create (Person Create), person.get (Person Get), person.update
+(Person Update), person.search (Person Search), company.create (Company Create),
+company.get (Company Get), company.update (Company Update), group.list (Group List),
+note.create (Note Create), customField.set (CustomField Set), trigger.listen (Listen
+(Incoming)). Default is person.get.
+
+API key
+Stored as apiKey. Folk workspace API key. Sent as Authorization: Bearer. Do not put it
+on the input. Paid-plan API access. Dashboard: https://app.folk.app. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+API version
+Stored as apiVersion. Sent as X-API-Version. Official Folk date pin (default
+2025-06-09). Invalid date to 400. Paths stay /v1/.
+Optional. The value is text.
+Allowed values: text. Default is 2025-06-09.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

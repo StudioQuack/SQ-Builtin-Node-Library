@@ -1,48 +1,106 @@
-# Moz
+MOZ
 
-Official **Moz unified API** (JSON-RPC 2.0, currently not versioned) via `OfficialApiNode` / `api_spec.json`.
+What this node is for
 
-- **Docs:** https://moz.com/api/docs/guides/getting-started · auth https://moz.com/api/docs/guides/authentication · metrics https://moz.com/api/docs/methods/DataSiteMetricsFetchMultipleAction · links https://moz.com/api/docs/methods/DataSiteLinkListAction
-- **Base:** `POST https://api.moz.com/jsonrpc`
-- **Auth:** header `x-moz-token: {api_token}`. Customer owns the Moz API SKU (separate paid SKU from Moz Pro).
+Use Moz for unified JSON-RPC API, URL metrics and links. Auth: header x-moz-token (api_token).
 
-## HMAC limitation (catalog vs current API)
+How it works
 
-Catalog row still says `auth=accessId+secretKey` (legacy **Links v1 HMAC-SHA1** / Links v2 `lsapi.seomoz.com`). **OfficialApiNode has no HMAC** and this node **does not** implement HMAC.
+Catalog HMAC accessId+secretKey is legacy Links v1, this node has no HMAC and this node does not
+call lsapi.seomoz.com. Use a Moz API token. The node sends api_token on the x-moz-token header.
+Calls go to https://api.moz.com. Choose the operation in settings, or send operation on the
+input to override it for one run. Fill the fields that operation needs. Secrets stay in
+settings. Do not put them on the input.
 
-Current official path: Moz API token as **`x-moz-token`** (header). Do not call `lsapi.seomoz.com`. Legacy Links HMAC `access_id` / `secret_key` are not stored on this node — mint an API token.
+Operations
 
-If Moz later documents a simpler Basic `accessId:secretKey` on `api.moz.com`, OfficialApiNode could switch `auth.type` to `basic`; that is **not** the documented unified API as of 2026-08-20.
+urlMetrics.get
+The call is POST /jsonrpc. Required on this operation: params. Body fields: jsonrpc, id, method,
+params.
 
-## Operations
+links.list
+The call is POST /jsonrpc. Required on this operation: params. Body fields: jsonrpc, id, method,
+params.
 
-Every call: JSON-RPC envelope `{ "jsonrpc": "2.0", "id": "<uuid ≥24 chars>", "method": "<method>", "params": { "data": { } } }`.
+anchorText.list
+The call is POST /jsonrpc. Required on this operation: params. Body fields: jsonrpc, id, method,
+params.
 
-| operation | method |
-|---|---|
-| `urlMetrics.get` | `data.site.metrics.fetch.multiple` |
-| `links.list` | `data.site.link.list` |
-| `anchorText.list` | `data.site.anchor-text.list` |
-| `topPages.list` | `data.site.top-page.list` |
+topPages.list
+The call is POST /jsonrpc. Required on this operation: params. Body fields: jsonrpc, id, method,
+params.
 
-OfficialApiNode posts `jsonrpc` / `id` / `method` / `params` from INPUT. It does not auto-build the envelope from `targets`.
+Input port: input
 
-JSON-RPC error object on HTTP 200 is still `status=ok` with `data` — inspect `data.error`.
+This port is required. Send one object. Per-operation fields. Do not put secrets here.
 
-## Config
+operation
+Overrides settings operation when non-blank. Accepted values: urlMetrics.get or links.list or
+anchorText.list or topPages.list.
+Optional. Text. The stored default is urlMetrics.get.
+Allowed values: urlMetrics.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Default `urlMetrics.get` |
-| `api_token` | password | yes | `x-moz-token` |
-| `timeout_seconds` | number | no | Default 30 |
+id
+JSON-RPC request id. Example: 1.
+Optional. A number. The stored default is 1.
+Allowed values: a number, as described above.
 
-## Ports
+params
+JSON-RPC params object for the method (targets, date_range, …).
+Optional. An object.
+Allowed values: an object, as described above.
 
-`input` / `output` only. Never log `api_token`. Log target **host** only, not full URL query strings.
+Output port: output
 
-## Legal
+You receive one object on this port. Success: status=ok, http_status, data (provider JSON). A
+failed call raises an error the workflow can catch on an error boundary.
 
-- Moz API legal / terms on the Moz API dashboard (separate from Moz Pro).
-- Bulk export / redistribution of link indexes is restricted — operator duty.
-- Free tier: 50 rows/month (card on file). HTTP 429 must not tight-loop.
+status
+Exact 'ok' on HTTP 2xx.
+Optional. Text.
+Allowed values: text, as described above.
+
+http_status
+Upstream status code.
+Optional. A number.
+Allowed values: a number, as described above.
+
+data
+Provider JSON. Size-capped. Never log secrets or raw PII.
+Optional. An object.
+Allowed values: an object, as described above.
+
+Settings
+
+Operation
+The stored name is operation. Default operation when input.operation is blank. Accepted values:
+urlMetrics.get or links.list or anchorText.list or topPages.list.
+Required. A choice. The stored default is urlMetrics.get.
+Allowed values: urlMetrics.get, links.list, anchorText.list, topPages.list.
+
+API token
+The stored name is api_token. Moz API token (a secret stored on the node). Header x-moz-token.
+Up to 5 per account. Never on input. Never log. HMAC accessId/secretKey is not sent.
+Required. A secret.
+Allowed values: a secret, as described above.
+This is a secret. Keep it in settings. Do not send it on the input, and do not expect it in the
+output.
+
+Timeout (seconds)
+The stored name is timeout_seconds. Per-request HTTP timeout. Positive number; <=0 becomes 30.
+Keep below the daemon invoke budget.
+Optional. A number. The stored default is 30.
+Allowed values: a number, as described above.
+
+When the call fails
+
+On success, status is ok. data is the payload when the operation returns one. http_status is
+present when the call used HTTP, and it is absent for work that stays inside the workflow. A
+failed call raises an error the workflow can catch on an error boundary. Look for INVALID_INPUT
+when a required field is missing or a value is not allowed, AUTH_FAILED when the credential was
+rejected, RATE_LIMITED when the service is throttling, HTTP_ followed by the status when the
+service returned an error status, REQUEST_FAILED when the call could not be completed. The error
+does not include secrets. Check the operation, the required fields for that operation, the
+credential, and the identifiers the call needs, such as an id or a host. If the service returns
+a message inside data, read that message before you retry. If the status is unauthorized or
+forbidden, replace the credential in settings. Do not paste it into the input.

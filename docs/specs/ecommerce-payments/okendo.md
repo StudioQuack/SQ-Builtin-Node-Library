@@ -1,100 +1,115 @@
-# Okendo
+OKENDO
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/okendo/`
-- **Researched:** 2026-08-20
-- **Official API:** Okendo **Merchant (Enterprise) REST API** — version header `okendo-api-version` (documented example `2025-02-01`)
-- **Docs:** https://docs.okendo.io/merchant-rest-api (JS-gated site; Markdown `.md` URLs returned a generic index on 2026-08-20). Auth notes: https://docs.okendo.io/merchant-rest-api/quick-start. Surveys: https://docs.okendo.io/merchant-rest-api/endpoints/surveys
-- **Auth:** HTTP Basic — username = Okendo User ID (`username`), password = 32-char API key — secret binding: `api_key`
+What this node is for
 
-## Scope
+This node is for Okendo. Okendo Merchant Enterprise REST.
+Merchant API api.okendo.io/enterprise.
+Basic username + api_key.
+extraHeaders send required okendo-api-version (default 2025-02-01).
+review_create is unverified on this surface.
+Docs: https://docs.okendo.io/merchant-rest-api.
 
-One node for Okendo reviews/surveys on Shopify. Call the **Merchant** API (`https://api.okendo.io/enterprise`) from the daemon — never the public Storefront REST API (unauthenticated, client-side). The customer owns the Okendo merchant account.
+How it works
 
-**`review_create` is unverified** on the Merchant surface as of 2026-08-20: public descriptions list list/get/update/reply, not shopper-create. Do **not** invent `POST /reviews`. If the live OpenAPI at docs.okendo.io documents a create verb, implement it; otherwise return `{ error }` for `review_create` (shoppers submit via Okendo widgets).
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+HTTP Basic uses the setting username as the username and api_key as the password.
+The base address is https://api.okendo.io/enterprise.
+Every request also sends okendo-api-version taken from the settings.
 
-UGC: moderate before republish. Never log reviewer email or review body.
+Operations
 
-## Operations (`operation` config values)
+review_list
+GET https://api.okendo.io/enterprise/reviews
+Required fields: none.
+Query fields: status, limit, lastEvaluated.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `review_list` | GET | `/reviews` | Cursor-paginated reviews (`lastEvaluated`, `limit` 1–100). Pass `status` (`approved` / `pending` / `rejected`) — default is approved-only |
-| `review_create` | — | **unverified** | Do not call unless OpenAPI documents a create path |
-| `survey_get` | GET | `/surveys/{surveyId}/responses` | List responses for a survey UUID (not a public “list surveys” parent) |
+review_create
+POST https://api.okendo.io/enterprise/reviews
+Required fields: none.
 
-Webhooks exist (docs.okendo.io webhooks) but are **not** in this catalog row’s starting ops.
+survey_get
+GET https://api.okendo.io/enterprise/surveys/{surveyId}/responses
+Required fields: surveyId.
 
-## Configuration parameters
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `review_list` | no | Chooses the row above |
-| `username` | string | yes | empty | no | Okendo User ID (Basic username) |
-| `api_key` | password | yes | empty | yes | 32-char Merchant API key (Basic password) |
-| `api_version` | string | no | `2025-02-01` | no | Header `okendo-api-version` (date). Confirm live allowed values in docs |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1 s |
+Input port: input
 
-## Ports
+This port is required. Send one object. Do not put secrets on this port.
+One official API operation.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
+operation
+Optional. Text. Official API verb.
+Allowed values: review_list, review_create, or survey_get.
 
-FUNCTION ports: none.
+status
+Optional. Text. review_list filter. Review status string as documented by Okendo (e.g. approved).
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_list as query.
 
-## Input fields (by operation)
+limit
+Optional. A number. review_list page size. Example: 50.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on review_list as query.
 
-### `operation = review_list`
+lastEvaluated
+Optional. Text. review_list pagination cursor from a previous lastEvaluated key.
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `status` | string | no | Moderation status filter |
-| `limit` | number | no | 1–100, default 25 |
-| `last_evaluated` | string | no | Cursor (`lastEvaluated`) |
-| `order_by` | string | no | Sort, e.g. `date desc` if documented |
+surveyId
+Optional. Text. Survey id for survey_get GET /surveys/{surveyId}/responses.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is survey_get.
 
-### `operation = review_create`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `review` | object | yes | Only used if OpenAPI documents create. Else ignore and error |
+This port is required. You receive one object when the call succeeds.
+status=ok + data on 2xx.
+Secrets never present.
 
-### `operation = survey_get`
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `survey_id` | string | yes | Survey UUID |
-| `limit` | number | no | 1–100 |
-| `last_evaluated` | string | no | Cursor |
-| `order_by` | string | no | Default `date desc` |
+http_status
+Returned when the call succeeds. A number. Provider HTTP status. Never includes secrets.
+Allowed values: a number.
 
-## Output fields (by operation)
+data
+Returned when the call succeeds. An object. Parsed JSON body. May contain order PII, do not log values.
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `reviews` | array | `review_list` | Review ids + moderation status; omit reviewer PII from logs |
-| `last_evaluated` | string | paginated | Next cursor |
-| `survey_responses` | array | `survey_get` | Answers; NPS category when type `nps` |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 / 30 |
+Settings
 
-## Legal
+Operation
+Required. A choice. trigger does not open a socket.
+Allowed values: review_list, review_create, or survey_get.
+Default: review_list.
 
-- Merchant API is **not** for on-site/browser use (Okendo warning: exposing Basic credentials puts shop data at risk).
-- Shopify + Okendo merchant terms. Respondent/reviewer PII — GDPR/CCPA on the merchant.
-- Docs site was JS-gated on fetch; treat endpoint details as **verify against live OpenAPI** at implement time.
-- Official-API-first: no scrape of Okendo admin or widgets.
+Api Key
+Required. Secret text. StudioQuack secret. Auth type basic. Never log. Customer owns the merchant account.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-## Implementation notes
+Username
+Required. Text. Auth username / companion key (username).
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- `Authorization: Basic base64(username + ":" + api_key)`. Header `okendo-api-version: {api_version}` on **every** request.
-- Empty key/username → `{ error }` — no HTTP.
-- `review_create` without a documented path → `{ error: "Okendo Merchant API does not document review create. Use widgets for shopper submissions." }` — no HTTP.
-- Body cap **1_000_000** bytes. Timeout default 30 s.
-- Logs: operation, HTTP status, counts — never API key, reviewer email, or review/survey answer text.
+Api Version
+Optional. Text. okendo-api-version dated header (required). Default 2025-02-01 as currently documented.
+Allowed values: text, unless the description above names a tighter set.
+Default: 2025-02-01.
+
+Timeout Seconds
+Optional. A number. Per-request HTTP timeout seconds (connect + read).
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

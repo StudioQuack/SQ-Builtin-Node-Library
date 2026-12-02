@@ -1,100 +1,158 @@
-# Judge.me
+JUDGE.ME
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/judgeme/`
-- **Researched:** 2026-08-20
-- **Official API:** Judge.me REST **v1**
-- **Docs:** https://judge.me/api (OpenAPI). Help: https://judge.me/help/en/articles/8409180-using-judge-me-api
-- **Auth:** `api_token` (query) + `shop_domain` — secret binding: `api_token` (use **private** token server-side)
+What this node is for
 
-## Scope
+This node is for Judge.me. Judge.me REST v1, reviews.
+Private api_token as recommended X-Api-Token header, and still as query api_token (docs allow both).
+shop_domain required.
+Never log reviewer email/body.
+Docs: https://judge.me/api/docs.
 
-One node for Judge.me product reviews (Shopify-centric; also WooCommerce / BigCommerce via `platform` on create). Public token is for client-side widget GETs only — this daemon node **must use the private token**.
+How it works
 
-UGC: moderate before republish. Never log reviewer email or review body.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_token is sent on the X-Api-Token header.
+The base address is https://api.judge.me/api/v1.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `review_list` | GET | `https://api.judge.me/api/v1/reviews` | Paginated reviews (`per_page` max 100) |
-| `review_create` | POST | `https://judge.me/api/v1/reviews` | Import/create a review (help center host; private token). Cannot mark verified or delete via API |
+review_list
+GET https://api.judge.me/api/v1/reviews
+Required fields: none.
+Query fields: shop_domain, api_token, page, per_page.
 
-Do not use the public widget token for write. OAuth for third-party apps is documented separately (https://judge.me/help/en/articles/8283047-setting-up-oauth) and is out of starting ops.
+review_create
+POST https://api.judge.me/api/v1/reviews
+Required fields: email, name, rating, body.
+Query fields: shop_domain, api_token.
+Body fields: email, name, rating, title, body, product_id, product_handle, product_external_id, id, platform, ip_addr.
 
-## Configuration parameters
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `review_list` | no | Chooses the row above |
-| `api_token` | password | yes | empty | yes | **Private** API token (query `api_token`). Never on INPUT; never log full request URLs (token is a query param) |
-| `shop_domain` | string | yes | empty | no | `example.myshopify.com` (or documented shop domain) |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s |
+Input port: input
 
-## Ports
+This port is required. Send one object. Do not put secrets on this port.
+One official API operation.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. Reviewer email/body are PII |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_token` |
+operation
+Optional. Text. Official API verb.
+Allowed values: review_list or review_create.
 
-FUNCTION ports: none.
+page
+Optional. A number. Page number for review_list. Example: 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on review_list as query.
 
-## Input fields (by operation)
+per_page
+Optional. A number. Page size for review_list. Example: 20.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on review_list as query.
 
-### `operation = review_list`
+email
+Optional. Text. Reviewer email. Official body email for review_create. Example: ada@example.com.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is review_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page number |
-| `per_page` | number | no | Max 100 |
-| `product_id` | number | no | Internal Judge.me product id |
-| `rating` | number | no | 1–5 |
-| `published` | boolean | no | Publish filter |
-| `reviewer_id` | number | no | Internal reviewer id |
-| `reviewer_email` | string | no | Filter — PII; do not log |
+name
+Optional. Text. Reviewer display name for review_create. Example: Ada.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is review_create.
 
-### `operation = review_create`
+rating
+Optional. A number. Star rating from 1 to 5 for review_create. Official rating. Example: 5.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Required when the operation is review_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `platform` | string | yes | `shopify` \| `woocommerce` \| `bigcommerce` |
-| `name` | string | yes | Reviewer display name |
-| `email` | string | yes | Reviewer email (PII — never log) |
-| `rating` | number | yes | 1–5 |
-| `body` | string | yes | Review body (PII — never log) |
-| `id` | string | no | External (Shopify) product id |
-| `title` | string | no | Title |
-| `reviewer_name_format` | string | no | `''` \| `last_initial` \| `all_initials` \| `anonymous` |
-| `picture_urls` | array | no | Public HTTPS image URLs (jpg/png, ≤5, ≤10 MB). Not type `file` — Judge.me does not accept daemon bytes / base64 |
-| `ip_addr` | string | no | Reviewer IP for location — PII |
+title
+Optional. Text. Review title for review_create. Official title.
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_create as body.
 
-Do not send `cf_answers` unless empty (help center: non-empty `cf_answers` can duplicate reviews). Video URLs are ignored.
+body
+Optional. Text. Review text for review_create. Official body.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is review_create.
 
-## Output fields (by operation)
+product_id
+Optional. Text. Judge.me product id for review_create. One of product_id / product_handle / product_external_id is required.
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_create as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `reviews` | array | `review_list` | Review objects (ids, rating, published). Omit email/body from logs |
-| `review` | object | `review_create` | Created review id / flags |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx/timeout |
+product_handle
+Optional. Text. Store product handle for review_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_create as body.
 
-## Legal
+product_external_id
+Optional. Text. Platform product id (e.g. Shopify product id) for review_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_create as body.
 
-- Terms: https://judge.me/terms
-- Operator holds a Judge.me shop and complies with storefront platform terms (Shopify etc.).
-- Reviews created via API cannot be verified or deleted via API. Do not claim verified-buyer in republish unless Judge.me marks it.
-- Official-API-first: no scrape of widgets or admin.
+id
+Optional. Text. Optional reviewer external id for review_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_create as body.
 
-## Implementation notes
+platform
+Optional. Text. Platform slug for review_create. Typical: shopify or bigcommerce then a vertical bar then woocommerce. Example: shopify.
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_create as body.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Query params: `api_token`, `shop_domain`. Redact `api_token` from any URL logged or returned in `{ error }`.
-- Empty token/domain → `{ error }` — no HTTP.
-- Body cap **1_000_000** bytes. Timeout default 25 s.
-- 401 → `{ error }` missing/invalid token. Do not auto-retry.
-- Logs: operation, shop_domain, HTTP status, counts — never token, email, or review body.
+ip_addr
+Optional. Text. Reviewer IP for review_create. Official ip_addr.
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_create as body.
+
+shop_domain
+Optional. Text. Shop domain query (also config). review_list and review_create. Example: example.myshopify.com.
+Allowed values: text. Leave it empty to omit it.
+Also sent on review_list as query, review_create as query.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+status=ok + data on 2xx.
+Secrets never present.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status. Never includes secrets.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body. May contain order PII, do not log values.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. trigger does not open a socket.
+Allowed values: review_list or review_create.
+Default: review_list.
+
+Api Token
+Required. Secret text. StudioQuack secret. Sent as X-Api-Token (recommended) and as query api_token (still documented). Never log. Customer owns the merchant account.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Shop Domain
+Required. Text. Shop domain sent as query shop_domain on every call. Example: example.myshopify.com.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Per-request HTTP timeout seconds (connect + read).
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

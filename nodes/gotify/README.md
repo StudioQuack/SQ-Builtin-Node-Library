@@ -1,42 +1,112 @@
-# Gotify
+GOTIFY
 
-In-process StudioQuack builtin (`templateId` `8c60aed9-6882-5621-b91d-36a6e362361f`, override with `SQ_TEMPLATE_ID_GOTIFY`). Handler: `OfficialApiNode` + `api_spec.json`.
+What this node is for
 
-## Overview
+This node pushes a notification to a Gotify server you host, and it can list or delete messages stored there. Create a message with an application token. List or delete with a client token. Both are sent in the X-Gotify-Key header from the same setting. app_token sends; listing may require a client token (same header). Inbound provider events are workflow message events (operation listen), not a Webhook node.
 
-Calls the **official Gotify REST API** at `https://`. Auth: `header` via `app_token`.
+How it works
 
-Provider docs: [https://gotify.net/api-docs](https://gotify.net/api-docs)
+The credential in settings is sent in the X-Gotify-Key header. Set the operation on the node, or send operation on the input to override it. A blank field is left out of the request. The reply is on the output port.
 
-Terms: [https://gotify.net/](https://gotify.net/)
+create-message
+Sends POST https://{host}/message. You must send message.
 
-Self-hosted. app_token sends; listing may require a client token (same header). Customer owns the server.
+list-messages
+Sends GET https://{host}/message. No input field is required beyond the settings.
 
-`jobType` is `custom-script-executor`. Needs outbound HTTPS to the provider host.
+delete-message
+Sends DELETE https://{host}/message/{id}. You must send id.
 
-## Ports
+Input port: input
 
-| Port | Direction | Type | Required | Data flow |
-| --- | --- | --- | --- | --- |
-| `input` | INPUT | object | yes | `operation` plus per-verb fields. Secrets are not on this port. |
-| `output` | OUTPUT | object | yes | `{status,http_status,data}` . |
+This port is required. Send one object. One Gotify operation. Set operation plus the fields that operation needs. Do not put secrets on this port. Example: {"operation":"create-message"}.
 
-FUNCTION ports: none.
+operation
+Which official call to run. EXACT values: create-message or list-messages or delete-message. listen / send-and-wait are an incoming event, this node does not open a socket; use a workflow message start/catch/boundary event. Example: first verb.
+Required. Text.
+Allowed values: create-message, list-messages, or delete-message.
 
-## Operations
+message
+Notification body.
+Optional. Text. Required when you run create-message.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `create-message` | POST | `{host}/message` | Official HTTP |
-| `list-messages` | GET | `{host}/message` | Official HTTP |
-| `delete-message` | DELETE | `{host}/message/{id}` | Official HTTP |
+title
+Optional title.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## Configuration parameters
+priority
+Gotify priority integer.
+Optional. Number.
+Allowed values: A number. Leave it empty to omit it.
 
-`operation` (select), `app_token` (password secret unless auth is none), `timeout_seconds` (default 25), plus provider ids listed on the definition.
+id
+Message id for delete-message.
+Optional. Text. Required when you run delete-message.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## Security & legal
+extras
+Extra data for the notification. Gotify expects a JSON object, and only on a JSON create call. This node defines extras as text, so send the JSON as text. The node definition is what the product accepts. The node sends it in the JSON body for create-message. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-Official API only. Self-hosted. app_token sends; listing may require a client token (same header). Customer owns the server. Do not scrape unofficial clients. Never log tokens, message bodies, or file bytes. PHI/PII in messages leaves the sandbox toward the provider; the operator is the data controller.
+limit
+How many messages to return. The node sends it in the query string for list-messages. Leave it blank to omit it.
+Optional. Number.
+Allowed values: A number. Leave it empty to omit it.
 
-listen / send-and-wait: use a BPMN message start, intermediate catch, or boundary message event. Inbound events are delivered through the StudioQuack engine's message-event ingress. This node is not a Webhook node.
+since
+Return messages after this id. The node sends it in the query string for list-messages. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Output port: output
+
+This port is required. You receive one object. Result object. Success: {status:'ok', http_status, data}. Ingress operations return a message telling the operator to use a workflow message event. Secrets never appear. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Present on HTTP success. EXACT: ok.
+Present when the result includes it. Text.
+Allowed values: ok.
+
+http_status
+Upstream HTTP status. Example: 200.
+Present when the result includes it. Number.
+Allowed values: A number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+Present when the result includes it. Object.
+Allowed values: One object.
+
+Settings
+
+Operation
+Default operation when input omits operation. EXACT: create-message, list-messages, delete-message. listen/send-and-wait instruct the operator to use workflow message events.
+Required. Choice. Default is create-message.
+Allowed values: create-message, list-messages, or delete-message.
+
+App token
+Stored as app_token. Gotify application token (X-Gotify-Key) for create-message. Use a client token to list/delete. StudioQuack secret. Never log. Never put on input.
+Required. Secret text.
+Allowed values: Secret text. Keep it in settings.
+
+host
+Gotify host (no scheme), e.g. gotify.example.com.
+Required. Text.
+Allowed values: Text this field accepts.
+
+Default priority
+Default message priority 0 to 10 when input priority is empty. create-message.
+Optional. Number. Default is 0.
+Allowed values: A number. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Connect+read timeout for each official HTTPS call. Positive integer. Default 25. 0/blank then 25.
+Optional. Number. Default is 25.
+Allowed values: A number. Leave it empty to omit it.
+
+When the call fails
+
+Secrets never appear. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted. Check the credential in settings, the operation you chose, and every field that operation requires. A 401 or 403 means the credential is missing or not permitted. A 404 means an id or address does not match. A 429 means the provider rate limit was hit. A timeout means the provider did not answer inside the timeout setting. The error text leaves secrets out.

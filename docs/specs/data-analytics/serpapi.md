@@ -1,120 +1,200 @@
-# SerpAPI
+SERPAPI
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md`
-- **Folder when built:** `nodes/serpapi/`
-- **Researched:** 2026-08-20
-- **Official API:** SerpApi Search API (`GET https://serpapi.com/search`)
-- **Docs:** https://serpapi.com/search-api
-- **Auth:** api_key — secret binding: `api_key` (query param `api_key`)
+What this node is for
 
-## Scope
+This node is for SerpAPI. SerpAPI.
+Operations: google, google_news, google_images, google_scholar, google_maps, google_shopping, bing.
+Docs: https://serpapi.com/search-api.
+SerpApi terms.
+Destination search-engine terms remain the operator's.
+Official HTTP peer is serpapi.com.
 
-Calls **SerpApi’s** documented HTTP API (a licensed SERP-as-a-service). One node: `operation` selects the SerpApi `engine` (or a thin alias). This is not Google’s official API and not HTML scrape from this library — the HTTP peer is `serpapi.com`. The **operator** remains responsible for destination-engine terms (Google, Bing, etc.) and for SerpApi’s own terms.
+How it works
 
-Do not add unofficial Google/Bing HTML scrapers. Do not send `api_key` on INPUT.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is added on the query string. It is not a header.
+The base address is https://serpapi.com.
 
-Supported engines are whatever SerpApi documents live; implement the engines below as first-class `operation` values and map each to `engine=`. Unknown `operation` → `{ error }` without HTTP.
+Operations
 
-## Operations (`operation` config values)
+google
+GET https://serpapi.com/search?engine=google&output=json
+Required fields: q.
+Query fields: q, location, gl, hl, start, num, google_domain, safe, device, tbs.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `google` | GET | `https://serpapi.com/search` `engine=google` | Google organic SERP JSON |
-| `google_news` | GET | same `engine=google_news` | Google News |
-| `google_images` | GET | same `engine=google_images` | Google Images |
-| `google_scholar` | GET | same `engine=google_scholar` | Google Scholar |
-| `google_maps` | GET | same `engine=google_maps` | Maps/local |
-| `google_shopping` | GET | same `engine=google_shopping` | Shopping |
-| `bing` | GET | same `engine=bing` | Bing via SerpApi (not retired Azure Bing v7) |
+google_news
+GET https://serpapi.com/search?engine=google_news&output=json
+Required fields: q.
+Query fields: q, gl, hl.
 
-Default `output=json`. Do not request `output=html` (raw SERP HTML) from this node.
+google_images
+GET https://serpapi.com/search?engine=google_images&output=json
+Required fields: q.
+Query fields: q, gl, hl.
 
-Confirm each `engine=` slug on https://serpapi.com (engine list) at implement time; drop any slug SerpApi has retired.
+google_scholar
+GET https://serpapi.com/search?engine=google_scholar&output=json
+Required fields: q.
+Query fields: q, hl.
 
-## Configuration parameters
+google_maps
+GET https://serpapi.com/search?engine=google_maps&type=search&output=json
+Required fields: q.
+Query fields: q, ll.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `google` | no | Maps to `engine` |
-| `api_key` | password | yes | empty | yes | SerpApi private key (`api_key` query). Never logged. |
-| `timeout_seconds` | number | no | `30` | no | SERP fetches are slower than first-party search APIs |
-| `no_cache` | boolean | no | `false` | no | SerpApi `no_cache` |
+google_shopping
+GET https://serpapi.com/search?engine=google_shopping&output=json
+Required fields: q.
+Query fields: q, gl, hl.
 
-## Ports
+bing
+GET https://serpapi.com/search?engine=bing&output=json
+Required fields: q.
+Query fields: q, cc, mkt, first, count.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Engine-specific query fields |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No `api_key` |
 
-FUNCTION ports: none.
+Input port: input
 
-## Input fields (by operation)
+This port is required. Send one object. Do not put secrets on this port.
+One SerpAPI request.
+Set operation plus the fields that operation requires.
 
-### `operation = google` | `google_news` | `google_images` | `google_scholar` | `google_shopping`
+operation
+Optional. Text. Which official HTTP operation to run. Default: first listed or instance operation. Example: 'google'.
+Allowed values:
+google
+google_news
+google_images
+google_scholar
+google_maps
+google_shopping
+bing
+Leave this blank to use the Operation setting.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | `q`. Empty → error. |
-| `location` | string | no | Geographic origin |
-| `gl` | string | no | Country code |
-| `hl` | string | no | Interface language |
-| `google_domain` | string | no | e.g. `google.com` |
-| `start` | number | no | Pagination offset |
-| `num` | number | no | Result count where the engine documents it |
-| `tbm` | string | no | Only if the chosen engine still documents it; prefer dedicated operations instead |
-| `device` | string | no | `desktop` \| `tablet` \| `mobile` |
+gl
+Optional. Text. A two letter country code, such as us, uk, or fr.
+Allowed values: A two letter country code.
+Also sent on google as query, google_news as query, google_images as query, google_shopping as query.
 
-### `operation = google_maps`
+hl
+Optional. Text. A language code, such as en, es, or en-gb.
+Allowed values: A language code.
+Also sent on google as query, google_news as query, google_images as query, google_scholar as query, google_shopping as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | `q` |
-| `ll` | string | no | Lat/lng `@lat,lng,zoom` as SerpApi documents |
-| `type` | string | no | Maps search type if documented |
-| `hl` | string | no | Language |
+ll
+Optional. Text. The latitude and longitude for google maps.
+Allowed values: The ll value google maps expects.
+Also sent on google_maps as query.
 
-### `operation = bing`
+location
+Optional. Text. Where the Google search should appear to originate, preferably a city. SerpAPI says not to send this together with uule, lat, or lon. This node does not have those other fields.
+Allowed values: A place name.
+Also sent on google as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Bing query param as SerpApi Bing engine documents (`q`) |
-| `cc` | string | no | Country if documented |
-| `mkt` | string | no | Market if documented |
+num
+Optional. A number. google num, results per page (from 1 to 100).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on google as query.
 
-Pass through additional documented engine params from input only if they are in an allow-list copied from SerpApi’s engine page (prevents leaking secrets as query args). Never forward `api_key` from input.
+q
+Optional. Text. Search query. Required on every engine op. Example: studioquack workflow.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is google, google_news, google_images, google_scholar, google_maps, google_shopping, or bing.
 
-## Output fields (by operation)
+start
+Optional. A number. google start offset.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on google as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `search_metadata` | object | 2xx | Engine, id, status from SerpApi (strip any echoed key) |
-| `organic_results` | array | google/bing | Normalized `{ title, link, snippet, position }` |
-| `news_results` | array | news | Same shape |
-| `images_results` | array | images | `{ title, original, thumbnail, link }` |
-| `shopping_results` | array | shopping | Title/price/link |
-| `scholar_results` | array | scholar | Title/link/snippet/cited_by |
-| `local_results` | array | maps | Places list as returned |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | |
+google_domain
+Optional. Text. google google_domain, e.g. google.co.uk.
+Allowed values: text. Leave it empty to omit it.
+Also sent on google as query.
 
-Do not return `html` or full raw SERP dumps. Cap JSON at 1 MiB.
+safe
+Optional. Text. google safe. active or off.
+Allowed values: text. Leave it empty to omit it.
+Also sent on google as query.
 
-## Legal
+device
+Optional. Text. google device. desktop or tablet or mobile.
+Allowed values: text. Leave it empty to omit it.
+Also sent on google as query.
 
-- https://serpapi.com/search-api
-- https://serpapi.com/legal (terms — confirm live URL)
-- Operator must comply with **SerpApi terms** and with the **destination search engine’s terms**. This node does not grant Google/Bing scrape rights.
-- Not a replacement for Bing Search API v7 (retired); Bing here is SerpApi’s Bing engine only.
-- Queries may contain PII; operator is controller.
+tbs
+Optional. Text. google tbs advanced filters, e.g.
+Allowed values: text. Leave it empty to omit it.
+Also sent on google as query.
 
-## Implementation notes
+cc
+Optional. Text. bing country code, e.g.
+Allowed values: text. Leave it empty to omit it.
+Also sent on bing as query.
 
-- GET `https://serpapi.com/search` with `api_key`, `engine`, `output=json`, plus allow-listed fields. Prefer `search.json` only if docs still treat it as identical.
-- JDK HTTP. TLS verified. Body cap 1 MiB. Timeout 30 s.
-- Empty key → error, no HTTP.
-- Redact `api_key` if SerpApi echoes it in error JSON.
-- No inner retry loop. 429 → `retry_after_seconds` from `Retry-After` or 60.
+mkt
+Optional. Text. bing market, e.g.
+Allowed values: text. Leave it empty to omit it.
+Also sent on bing as query.
+
+first
+Optional. A number. bing first (offset).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on bing as query.
+
+count
+Optional. A number. bing count (page size).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on bing as query.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', http_status, data}.
+Secrets never echoed.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default operation when input.operation is omitted. EXACT: google, google_news, google_images, google_scholar, google_maps, google_shopping, bing.
+Allowed values:
+google
+google_news
+google_images
+google_scholar
+google_maps
+google_shopping
+bing
+Default: google.
+
+Api Key
+Required. Secret text. Provider secret. Bind a StudioQuack secret. Never log, never put on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Connect+read timeout seconds. Default 30. Keep under the daemon sandbox request budget.
+Allowed values: a number.
+Default: 30.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

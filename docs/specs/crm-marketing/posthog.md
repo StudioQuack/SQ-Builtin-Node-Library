@@ -1,180 +1,278 @@
-# PostHog
+POSTHOG
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/posthog/`
-- **Researched:** 2026-08-20
-- **Official API:** PostHog Capture (`POST /i/v0/e`, `POST /batch`) + Flags (`POST /flags?v=2`) + private REST (`/api/projects/:project_id/…`)
-- **Docs:** https://posthog.com/docs/api/capture · https://posthog.com/docs/api · https://posthog.com/docs/api/flags · https://posthog.com/docs/api/persons · https://posthog.com/docs/api/insights
-- **Auth:** project token (capture/flags) and personal API key (private REST) — secret bindings: `project_api_key`, `personal_api_key`
+What this node is for
 
-## Scope
+Official PostHog Capture (POST /i/v0/e/) + Flags (/flags?v=2) + private REST
+persons/insights. Default ingest https://us.i.posthog.com (EU:
+https://eu.i.posthog.com). Customer owns the PostHog project.
 
-One node for the customer’s PostHog Cloud or **self-hosted** instance. Capture, identify, alias, `$pageview`, and `$screen` go to the public POST-only ingest host. Person and insight reads go to the private REST host with a personal API key. Feature-flag evaluation uses public `POST /flags?v=2` with the project token. Config `host` is the instance URL the operator owns (Cloud US/EU or self-host). No unofficial scrape. No SDK.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `event.capture` | POST | `{ingest}/i/v0/e/` | Custom event ingest |
-| `identify.create` | POST | `{ingest}/i/v0/e/` | `$identify` + `$set` person properties |
-| `alias.create` | POST | `{ingest}/i/v0/e/` | `$create_alias` merge distinct IDs |
-| `track.page` | POST | `{ingest}/i/v0/e/` | `$pageview` |
-| `track.screen` | POST | `{ingest}/i/v0/e/` | `$screen` |
-| `person.get` | GET | `{app}/api/projects/{project_id}/persons/` | Lookup by `distinct_id` / email |
-| `insight.get` | GET | `{app}/api/projects/{project_id}/insights/{id}/` | Saved insight definition + last result |
-| `featureFlag.isEnabled` | POST | `{ingest}/flags?v=2` | Evaluate flags for a `distinct_id` |
+The node sends the Project API key as a query parameter named api_key.
 
-No `trigger.listen`. Capture is fire-and-forget ingest, not a provider webhook. Batch (`POST /batch`, body &lt; 20 MB) is an implementation detail of `event.capture` when input `events` is an array — not a separate catalog verb.
+The vendor address starts from {host}. Fill the braced name from the matching setting.
+Use HTTPS.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `event.capture` | no | Chooses the row above |
-| `host` | string | yes | `https://us.i.posthog.com` | no | OfficialApiNode baseUrl. Cloud US ingest `https://us.i.posthog.com`; EU ingest `https://eu.i.posthog.com`; app hosts `https://us.posthog.com` / `https://eu.posthog.com` for private REST; self-host the operator URL (no trailing slash). |
-| `project_api_key` | password | yes | empty | yes | Project token in capture/flags JSON `api_key`. Never on INPUT. |
-| `personal_api_key` | password | no | empty | yes | `Authorization: Bearer` for `person.get` / `insight.get`. Required for those ops. |
-| `project_id` | string | no | empty | no | Numeric project id for private REST. Required for `person.get` / `insight.get`. |
-| `timeout_seconds` | number | no | `30` | no | Cap at sandbox request budget |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-**Host mapping (official Cloud):** public ingest/flags use `https://us.i.posthog.com` or `https://eu.i.posthog.com`. Private REST uses `https://us.posthog.com` or `https://eu.posthog.com`. If `host` is a self-hosted origin, use **that same origin** for both ingest and REST. If `host` is `https://us.posthog.com` / `https://eu.posthog.com`, derive the matching `*.i.posthog.com` ingest host. Do not hardcode IPs.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Ports
+Operations
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo tokens or person property values in logs |
+event.capture
+Custom event ingest. The node calls POST {host}/i/v0/e/. Text in braces is filled from
+the setting or the input field with that name. Required: event and distinct_id. The body
+also includes properties, timestamp, process_person_profile, and events when those
+values are set.
 
-FUNCTION ports: none.
+identify.create
+$identify + $set person properties. The node calls POST {host}/i/v0/e/. Text in braces
+is filled from the setting or the input field with that name. Required: distinct_id and
+set. The body also includes timestamp, event, and properties when those values are set.
+The node always sends event to $identify. Placement: set is placed at properties.$set.
 
-## Input fields (by operation)
+alias.create
+$create_alias merge distinct IDs. The node calls POST {host}/i/v0/e/. Text in braces is
+filled from the setting or the input field with that name. Required: distinct_id and
+alias. The body also includes event and properties when those values are set. The node
+always sends event to $create_alias. Placement: alias is placed at properties.alias.
 
-### `operation = event.capture`
+track.page
+$pageview. The node calls POST {host}/i/v0/e/. Text in braces is filled from the setting
+or the input field with that name. Required: distinct_id. The body also includes
+current_url, session_id, properties, and event when those values are set. The node
+always sends event to $pageview. Placement: current_url is placed at
+properties.$current_url and session_id is placed at properties.$session_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `event` | string | yes (single) | Event name. Omit if `events` is set |
-| `distinct_id` | string | yes (single) | Max 200 chars (API truncates longer) |
-| `properties` | object | no | Event properties. Do not put the project token here |
-| `timestamp` | string | no | ISO 8601 |
-| `process_person_profile` | boolean | no | Maps to `$process_person_profile` (anonymous = `false`) |
-| `events` | array | no | Batch payload; each item `{ event, distinct_id, properties?, timestamp? }`. Whole body must be &lt; 20 MB |
+track.screen
+$screen. The node calls POST {host}/i/v0/e/. Text in braces is filled from the setting
+or the input field with that name. Required: distinct_id and screen_name. The body also
+includes properties and event when those values are set. The node always sends event to
+$screen. Placement: screen_name is placed at properties.$screen_name.
 
-### `operation = identify.create`
+person.get
+Lookup by distinct_id and email. The node calls GET
+{host}/api/projects/{project_id}/persons/. Text in braces is filled from the setting or
+the input field with that name. Required: project_id. The query string includes
+distinct_id, email, and limit. Every call also sends Authorization set to Bearer
+{personal_api_key}.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `distinct_id` | string | yes | Person to update |
-| `set` | object | yes | Mapped to `properties.$set` on event `$identify` |
-| `timestamp` | string | no | ISO 8601 |
+insight.get
+Saved insight definition + last result. The node calls GET
+{host}/api/projects/{project_id}/insights/{insight_id}/. Text in braces is filled from
+the setting or the input field with that name. Required: project_id and insight_id.
+Every call also sends Authorization set to Bearer {personal_api_key}.
 
-### `operation = alias.create`
+featureFlag.isEnabled
+Evaluate flags for a distinct_id. The node calls POST {host}/flags?v=2. Text in braces
+is filled from the setting or the input field with that name. Required: distinct_id. The
+body also includes flag_key, groups, and person_properties when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `distinct_id` | string | yes | ID being merged **from** (docs: `123` merged into `456`) |
-| `alias` | string | yes | Canonical `distinct_id` (`properties.alias`) |
+Input port: input
 
-### `operation = track.page`
+This port is required. Send one object.
+Per-operation fields. Do not put secrets (api_key, personal_api_key) here.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `distinct_id` | string | yes | |
-| `current_url` | string | no | `$current_url` |
-| `session_id` | string | no | `$session_id` (needed for web analytics completeness) |
-| `properties` | object | no | Extra `$`-prefixed or custom props |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: event.capture, identify.create, alias.create, track.page, track.screen,
+person.get, insight.get, and featureFlag.isEnabled. Default is event.capture.
 
-### `operation = track.screen`
+event
+Event name for event.capture. For identify.create use $identify; alias.create
+$create_alias; track.page $pageview; track.screen $screen. Required for event.capture.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `distinct_id` | string | yes | |
-| `screen_name` | string | yes | `$screen_name` |
-| `properties` | object | no | |
+distinct_id
+Person distinct id (max 200 chars). Required for capture/flags. Do not log emails stored
+as distinct_id. Required for event.capture, identify.create, alias.create, track.page,
+track.screen, and featureFlag.isEnabled.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = person.get`
+properties
+Event properties. Do not put the project token here. Used when the operation is
+event.capture, identify.create, alias.create, track.page, and track.screen.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `distinct_id` | string | no | Query `distinct_id=` — one of this or `email` required |
-| `email` | string | no | Query `email=` |
-| `limit` | number | no | Page size |
+timestamp
+ISO 8601 event time. Used when the operation is event.capture and identify.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = insight.get`
+process_person_profile
+Maps to $process_person_profile (anonymous = false). Used when the operation is
+event.capture.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `insight_id` | string | yes | Path id |
+events
+Batch payload for capture; each item {event, distinct_id, properties?, timestamp?}.
+Whole body must be < 20 MB. Used when the operation is event.capture.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-### `operation = featureFlag.isEnabled`
+set
+identify.create person properties (official properties.$set). Required for
+identify.create. On identify.create the node places it at properties.$set.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `distinct_id` | string | yes | User to evaluate |
-| `flag_key` | string | no | If set, output only that flag; else return full `flags` map |
-| `groups` | object | no | Group-flag evaluation (`group_type` → group id) |
-| `person_properties` | object | no | Override person properties for this eval |
+alias
+alias.create canonical distinct_id. Canonical distinct_id (properties.alias). Required
+for alias.create. On alias.create the node places it at properties.alias.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+current_url
+track.page $current_url. Used when the operation is track.page. On track.page the node
+places it at properties.$current_url.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### Capture / identify / alias / page / screen
+session_id
+track.page $session_id. $session_id (needed for web analytics completeness). Used when
+the operation is track.page. On track.page the node places it at properties.$session_id.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `ingest_status` | string | 2xx | Provider body `status` (often `Ok`) |
-| `quota_limited` | array | 200 with quota | Official field when project is over quota; still HTTP 200 |
-| `error` | string | failure | No secrets |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx | Honor `Retry-After` |
+screen_name
+track.screen $screen_name. Required for track.screen. On track.screen the node places it
+at properties.$screen_name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Capture may return HTTP 200 even when an event is dropped (missing name / empty `distinct_id`). Validate required fields **before** POST.
+email
+person.get query email=. PII, minimize. Used when the operation is person.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `person.get`
+limit
+person.get page size. Used when the operation is person.get.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `results` | array | 2xx | Person objects (ids, distinct_ids). Do not log emails |
-| `next` | string | pagination | Next cursor URL |
-| `error` | string | failure | |
+insight_id
+insight.get path id. Required for insight.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `insight.get`
+flag_key
+featureFlag.isEnabled: if set, interpret that flag; else full flags map. Used when the
+operation is featureFlag.isEnabled.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `insight` | object | 2xx | Saved insight JSON as returned |
-| `error` | string | failure | |
+groups
+featureFlag.isEnabled group-flag evaluation. Group-flag evaluation (group_type to group
+id). Used when the operation is featureFlag.isEnabled.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `featureFlag.isEnabled`
+person_properties
+featureFlag.isEnabled person property overrides. Used when the operation is
+featureFlag.isEnabled.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `enabled` | boolean | `flag_key` set | True if that flag is on / matching variant is active |
-| `flag_value` | any | `flag_key` set | Boolean or multivariate value |
-| `flags` | object | no `flag_key` | Full evaluation map |
-| `error` | string | failure | |
+project_id
+Overrides config project_id for private REST paths. Required for person.get and
+insight.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+Output port: output
 
-- Docs: https://posthog.com/docs/api/capture · https://posthog.com/docs/api
-- Operator holds the PostHog org and accepts PostHog Cloud / self-host terms.
-- Capture events and person properties are **customer analytics PII**. Minimize; customer owns the account and the lawful basis (GDPR/CCPA).
-- Never log `project_api_key`, `personal_api_key`, `distinct_id` emails, `$set` bodies, or event property values. Log operation, HTTP status, body size, result counts.
-- Public capture/flags have no request-level rate limit. Private REST: analytics **240/min and 1200/hour**; general CRUD **480/min and 4800/hour** (team-wide). Honor 429.
+You receive one object. Success: status=ok, http_status, data (provider JSON).
 
-## Implementation notes
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
 
-- JDK `HttpClient` only. JSON POST/GET. No PostHog SDK.
-- Capture Content-Type `application/json`. Project token in JSON `api_key` only (not a header).
-- Private REST: `Authorization: Bearer {personal_api_key}`. Empty personal key on `person.get` / `insight.get` → `{ error }` without HTTP.
-- Empty `project_api_key` → `{ error }`, no HTTP.
-- Capture body cap **20_000_000** bytes (official default). Reject larger batches closed.
-- Timeouts: capture/flags default **15 s**; private REST default **30 s**; never exceed `sqs.sandbox.oci.requestTimeoutMs`.
-- Retry: capture is at-least-once; on timeout do **not** blindly retry without an operator `message_id` / idempotency — prefer `{ error }` with timeout. Retry private REST 429/5xx up to 2 times with `Retry-After`.
-- SSRF: `host` must be https (or the operator’s self-host URL allowed by daemon egress). No redirect to arbitrary IPs.
-- `featureFlag.isEnabled`: parse `flags` object; missing key → `enabled=false` with `status=ok` (flag off / unknown), not a throw.
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. PII may be present, do not log bodies.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: event.capture, identify.create, alias.create, track.page, track.screen,
+person.get, insight.get, and featureFlag.isEnabled. Default is event.capture.
+
+Host
+Instance origin interpolated as baseUrl. US ingest https://us.i.posthog.com; EU ingest
+https://eu.i.posthog.com; app hosts https://us.posthog.com and https://eu.posthog.com
+for person.get and insight.get; self-host the operator URL (no trailing slash).
+Required. The value is text.
+Allowed values: text. Default is https://us.i.posthog.com.
+
+Project API key
+Stored as api_key. PostHog project token. Sent as query api_key. Official capture also
+accepts JSON body api_key. Do not put it on the input. Project settings on the PostHog
+app host. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Personal API key
+Stored as personal_api_key. Personal API key for private REST (person.get and
+insight.get). Sent as Authorization: Bearer on those operations. Never on INPUT. This is
+a secret.
+Optional. The value is a secret.
+Allowed values: a secret. Leave it empty to omit it.
+
+Project id
+Stored as project_id. Numeric project id for person.get and insight.get path
+/api/projects/{project_id}/.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; 0 or less uses the
+default timeout.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

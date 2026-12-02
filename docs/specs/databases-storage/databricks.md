@@ -1,130 +1,119 @@
-# Databricks
+DATABRICKS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/databricks/`
-- **Researched:** 2026-08-20
-- **Official API:** SQL Statement Execution API 2.0 + Unity Catalog REST 2.1 (list ops)
-- **Docs:** https://docs.databricks.com/api/workspace/statementexecution/executestatement
-- **Auth:** `pat` | `oauthM2m` — secret binding: `token` / `clientSecret`
+What this node is for
 
-## Scope
+This node is for Databricks. Databricks SQL Statement Execution API 2.0.
+Official Databricks SQL Statement Execution API 2.0.
+POST /api/2.0/sql/statements, GET /api/2.0/sql/statements/{statement_id}, POST and similar values/cancel.
+Bearer access_token (PAT or OAuth).
+Customer owns the workspace.
+access_token is never logged or returned.
 
-Executes SQL on a **Databricks SQL warehouse** (not Spark Jobs, not `/api/2.1/jobs`). Statement API: `POST /api/2.0/sql/statements` on the workspace host. Catalog/schema/table listing uses Unity Catalog: `GET /api/2.1/unity-catalog/catalogs|schemas|tables`. The warehouse must be **running**; the principal needs **CAN USE** on that warehouse plus Unity Catalog privileges (`USE CATALOG`, `USE SCHEMA`, `SELECT` / `MODIFY` as applicable). The customer owns the workspace, warehouse, and data. `httpPath` is the JDBC path (`/sql/1.0/warehouses/{warehouse_id}`); the Statement API field is `warehouse_id` extracted from that path.
+How it works
 
-Do not download `EXTERNAL_LINKS` result URLs with the Databricks `Authorization` header (official warning). Prefer `INLINE` + `JSON_ARRAY` with a byte cap.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://dbc-xxxxxxxx-xxxx.cloud.databricks.com.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `execute.sql` | POST then GET | `/api/2.0/sql/statements` then `/api/2.0/sql/statements/{statement_id}` | Run SQL on the warehouse. Poll until terminal. |
-| `catalog.list` | GET | `/api/2.1/unity-catalog/catalogs` | List catalogs the caller may `USE CATALOG`. |
-| `schema.list` | GET | `/api/2.1/unity-catalog/schemas?catalog_name=` | List schemas in a catalog. |
-| `table.list` | GET | `/api/2.1/unity-catalog/tables?catalog_name=&schema_name=` | List tables in a schema. |
+execute.sql
+POST https://dbc-xxxxxxxx-xxxx.cloud.databricks.com/api/2.0/sql/statements
+Required fields: warehouse_id, statement.
+Body fields: warehouse_id, statement, wait_timeout, catalog, schema, parameters.
 
-Optional internal: `GET /api/2.0/sql/statements/{statement_id}/result/chunks/{chunk_index}` for INLINE paging. Cancel: `POST /api/2.0/sql/statements/{statement_id}/cancel` on handler timeout.
+statement.get
+GET https://dbc-xxxxxxxx-xxxx.cloud.databricks.com/api/2.0/sql/statements/{statement_id}
+Required fields: statement_id.
 
-## Configuration parameters
+statement.cancel
+POST https://dbc-xxxxxxxx-xxxx.cloud.databricks.com/api/2.0/sql/statements/{statement_id}/cancel
+Required fields: statement_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `execute.sql` | no | Chooses the row above |
-| `auth` | select | yes | `pat` | no | `pat` \| `oauthM2m` |
-| `host` | string | yes | | no | Workspace URL, e.g. `https://adb-….azuredatabricks.net` (no `/api` suffix) |
-| `httpPath` | string | yes for SQL | | no | JDBC HTTP path; parse `warehouse_id` from `/sql/1.0/warehouses/{id}` |
-| `warehouseId` | string | if no parseable `httpPath` | | no | Explicit warehouse id for Statement API |
-| `token` | password | if `auth=pat` | | yes | Personal access token |
-| `clientId` | string | if `auth=oauthM2m` | | no | Service-principal application id |
-| `clientSecret` | password | if `auth=oauthM2m` | | yes | OAuth M2M secret |
-| `waitTimeout` | string | no | `10s` | no | Statement API `wait_timeout` (`0s` or `5s`–`50s`) |
-| `onWaitTimeout` | select | no | `CONTINUE` | no | `CONTINUE` \| `CANCEL` |
-| `requestTimeoutMs` | number | no | `60000` | no | Per HTTP call timeout |
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | SQL / names. No tokens. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include PAT or client secret |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+execute.sql requires warehouse_id and statement; optional wait_timeout, catalog, schema, parameters.
 
-FUNCTION ports: none.
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: execute.sql, statement.get, or statement.cancel.
 
-## Input fields (by operation)
+warehouse_id
+Optional. Text. SQL warehouse id for execute.sql. Warehouse must be running. CAN USE required.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is execute.sql.
 
-### `operation = execute.sql`
+statement
+Optional. Text. SQL text for execute.sql. Official JSON key statement. Prefer:name placeholders with parameters[].
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is execute.sql.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | Statement text (max 16 MiB per API). Use `:name` parameters. |
-| `parameters` | array | no | `{ name, value, type? }[]` as Statement API `parameters` |
-| `catalog` | string | no | Default catalog (`USE CATALOG`) |
-| `schema` | string | no | Default schema |
-| `rowLimit` | number | no | API `row_limit` (sets `truncated` if trimmed) |
-| `byteLimit` | number | no | API `byte_limit` — also enforce a node cap (default 8 MiB INLINE) |
-| `disposition` | string | no | Default `INLINE`. Do not use `EXTERNAL_LINKS` unless explicitly required; never send Bearer to those URLs. |
+wait_timeout
+Optional. Text. Official string, e.g. 10s (0s or 5s, 50s). This node does not auto-poll after CONTINUE.
+Allowed values: text. Leave it empty to omit it.
+Also sent on execute.sql as body.
 
-### `operation = catalog.list`
+catalog
+Optional. Text. Default catalog (USE CATALOG).
+Allowed values: text. Leave it empty to omit it.
+Also sent on execute.sql as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `maxResults` | number | no | ≤ 1000; `0` uses server page size (recommended by Databricks) |
-| `pageToken` | string | no | Pagination |
-| `includeBrowse` | boolean | no | Include browse-only catalogs |
+schema
+Optional. Text. Default schema.
+Allowed values: text. Leave it empty to omit it.
+Also sent on execute.sql as body.
 
-### `operation = schema.list`
+parameters
+Optional. A list. Named SQL parameters for execute.sql. Official array of {name, value, type}. Docs: https://docs.databricks.com/api/workspace/statementexecution/executestatement.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on execute.sql as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `catalogName` | string | yes | Parent catalog |
-| `maxResults` | number | no | ≤ 1000 |
-| `pageToken` | string | no | Pagination |
+statement_id
+Optional. Text. Path id for statement.get and statement.cancel.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is statement.get or statement.cancel.
 
-### `operation = table.list`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `catalogName` | string | yes | Catalog |
-| `schemaName` | string | yes | Schema |
-| `maxResults` | number | no | Pagination size |
-| `pageToken` | string | no | Pagination |
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (statement_id, status.state, manifest).
 
-## Output fields (by operation)
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | SQL | Statement `status.state`: `PENDING` \| `RUNNING` \| `SUCCEEDED` \| `FAILED` \| `CANCELED` \| `CLOSED` |
-| `statementId` | string | SQL | Poll id |
-| `manifest` | object | SQL success | Schema / chunks metadata (no secrets) |
-| `result` | object | SQL success INLINE | First chunk (`data_array` for `JSON_ARRAY`) |
-| `truncated` | boolean | SQL | Row or byte limit hit |
-| `catalogs` | array | catalog.list | Catalog names + metadata |
-| `schemas` | array | schema.list | Schema objects |
-| `tables` | array | table.list | Table objects |
-| `nextPageToken` | string | list ops | Continue paging |
-| `error` | object | failure | `{ message, httpStatus }` — no Bearer tokens |
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-Warehouse not running / CAN USE missing → `{ error }` with the provider message (typically HTTP 400/403).
+data
+Returned when the call succeeds. An object. Provider JSON (statement_id, status, manifest, result).
+Allowed values: an object.
 
-## Legal
+Settings
 
-- Databricks Master Cloud Services Agreement: https://www.databricks.com/legal/mcsa
-- Statement Execution: https://docs.databricks.com/api/workspace/statementexecution
-- Tutorial (warehouse + PAT + Unity Catalog ACLs): https://docs.databricks.com/aws/en/dev-tools/sql-execution-tutorial
-- OAuth M2M: https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m
-- Unity Catalog list catalogs: https://docs.databricks.com/api/workspace/catalogs/list
-- SQL warehouse DBU / cloud costs are billed to the customer. **Unverified (2026-08-20)** numeric API rate limits — confirm in workspace/account limits at implement time.
-- SQL and results may be personal data. Residency follows the workspace cloud region.
-- Official REST only. No Spark UI scrape. No Jobs API.
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values: execute.sql, statement.get, or statement.cancel.
+Default: execute.sql.
 
-## Implementation notes
+Access token
+Required. Secret text. Bearer PAT or OAuth access token (StudioQuack secret). Never log or place on INPUT. OAuth M2M exchange is not performed by this node.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-- JDK HTTP only. Host = configured workspace origin.
-- `pat`: `Authorization: Bearer {token}`.
-- `oauthM2m`: `POST {host}/oidc/v1/token` with HTTP Basic `clientId:clientSecret` and body `grant_type=client_credentials&scope=all-apis`. Cache `access_token` for `expires_in` (typically 3600s). Then Bearer that token.
-- Parse `warehouse_id` from `httpPath` (`/sql/1.0/warehouses/{id}`). Reject unparseable paths with `{ error }` rather than guessing.
-- Default `wait_timeout=10s`, `on_wait_timeout=CONTINUE`. If state is `PENDING`/`RUNNING`, poll GET statement with jitter until `SUCCEEDED`/`FAILED`/`CANCELED`/`CLOSED` or wall-clock cap. Terminal statements expire ~12h (then HTTP 404).
-- INLINE results abort above 25 MiB at Databricks; keep node cap lower (8 MiB).
-- Retry 429/5xx with jitter. Do not retry 401/403. Do not retry failed SQL as a duplicate POST without a new client intent.
-- Errors → `{ error }`. Never log PAT, OAuth secret, or SQL text. Log statement_id, warehouse_id, HTTP status, row counts.
-- Unity Catalog enforces ACLs independently of warehouse CAN USE — both must pass.
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 60. Keep at or above wait_timeout when waiting synchronously.
+Allowed values: a number.
+Default: 60.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

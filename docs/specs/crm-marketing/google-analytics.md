@@ -1,137 +1,244 @@
-# Google Analytics
+GOOGLE ANALYTICS
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/google-analytics/`
-- **Researched:** 2026-08-20
-- **Official API:** Google Analytics **Data API v1beta** + **Admin API v1beta** (GA4 only)
-- **Docs:** Data API https://developers.google.com/analytics/devguides/reporting/data/v1 — `runReport` https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport — `runRealtimeReport` https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runRealtimeReport — `getMetadata` https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/getMetadata — Admin https://developers.google.com/analytics/devguides/config/admin/v1
-- **Auth:** OAuth2 — secrets: `clientSecret`, `refreshToken`. Scopes: `https://www.googleapis.com/auth/analytics.readonly` (reports) or `https://www.googleapis.com/auth/analytics` / `analytics.edit` (admin list)
+What this node is for
 
-## Scope
+Official Google Analytics Data API v1beta (analyticsdata.googleapis.com) plus Admin
+v1beta accountSummaries (analyticsadmin.googleapis.com). GA4 only, Universal Analytics
+is dead; userActivity.search is omitted. Auth: OAuth access token as Bearer (customer
+supplies a current token).
 
-One node for **GA4**. Data API host `https://analyticsdata.googleapis.com`; Admin host `https://analyticsadmin.googleapis.com`. **Universal Analytics is dead** (sunset 2024-07-01). Catalog verb `userActivity.search` was Reporting API v4 (`analyticsreporting.googleapis.com/v4/userActivity:search`) and **must not be implemented** — Google’s UA docs now 404. Individual-user activity search is not a Data API v1beta method. **Customer owns the GA4 property.** Google APIs ToS apply. No UA view ids (`ga:`).
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `report.run` | POST | `/v1beta/{property=properties/*}:runReport` | Standard dimension/metric report |
-| `report.realtime` | POST | `/v1beta/{property=properties/*}:runRealtimeReport` | Last 30 min (60 min on 360) |
-| `metadata.get` | GET | `/v1beta/{name=properties/*/metadata}` | Dimensions/metrics catalog |
-| `property.list` | GET | `/v1beta/accountSummaries` (Admin) | List account/property summaries |
+The node sends the OAuth access token on the Authorization header, with the prefix
+Bearer.
 
-Omitted: `userActivity.search` (UA). Alpha-only Admin methods stay off this node.
+Calls go to https://.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 60
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `report.run` | no | Chooses the row above |
-| `clientId` | string | yes | | no | OAuth client |
-| `clientSecret` | password | yes | | yes | OAuth secret |
-| `refreshToken` | password | yes | | yes | Offline token |
-| `propertyId` | string | reports | | no | Numeric GA4 property id (no `properties/` prefix required in config) |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo tokens |
+Operations
 
-FUNCTION ports: none.
+report.run
+Standard dimension/metric report. The node calls POST
+https:/analyticsdata.googleapis.com/v1beta/properties/{propertyId}:runReport. Text in
+braces is filled from the setting or the input field with that name. Required:
+propertyId, dateRanges, and metrics. The body also includes dimensions, dimensionFilter,
+metricFilter, limit, offset, orderBys, keepEmptyRows, returnPropertyQuota, currencyCode,
+metricAggregations, cohortSpec, and comparisons when those values are set.
 
-## Input fields (by operation)
+report.realtime
+Last 30 min (60 min on 360). The node calls POST
+https:/analyticsdata.googleapis.com/v1beta/properties/{propertyId}:runRealtimeReport.
+Text in braces is filled from the setting or the input field with that name. Required:
+propertyId and metrics. The body also includes dimensions, minuteRanges, limit,
+returnPropertyQuota, dimensionFilter, metricFilter, orderBys, and metricAggregations
+when those values are set.
 
-### `operation = report.run`
+metadata.get
+Dimensions/metrics catalog. The node calls GET
+https:/analyticsdata.googleapis.com/v1beta/properties/{propertyId}/metadata. Text in
+braces is filled from the setting or the input field with that name. Required:
+propertyId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `propertyId` | string | yes | GA4 property id |
-| `dateRanges` | object[] | yes | `{ startDate, endDate }` (`YYYY-MM-DD` or `NdaysAgo`) |
-| `dimensions` | object[] | no | `{ name }` — max 9 |
-| `metrics` | object[] | yes | `{ name }` — at least one |
-| `dimensionFilter` / `metricFilter` | object | no | `FilterExpression` |
-| `limit` | number | no | Default 10_000; API max 250_000 — **cap at 10_000** in this node |
-| `offset` | number | no | Pagination |
-| `orderBys` | object[] | no | Sort |
-| `keepEmptyRows` | boolean | no | Include zero rows |
-| `returnPropertyQuota` | boolean | no | Include quota object |
-| `currencyCode` | string | no | ISO 4217 |
+property.list
+List account/property summaries. The node calls GET
+https:/analyticsadmin.googleapis.com/v1beta/accountSummaries. The query string includes
+pageSize and pageToken.
 
-### `operation = report.realtime`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `propertyId` | string | yes | GA4 property id |
-| `dimensions` / `metrics` | object[] | metrics yes | Same names as Data API realtime schema |
-| `minuteRanges` | object[] | no | `{ startMinutesAgo, endMinutesAgo }`; max 2 ranges |
-| `limit` | number | no | Cap at 10_000 |
-| `returnPropertyQuota` | boolean | no | Realtime quota |
+This port is required. Send one object.
+Per-operation fields. propertyId is numeric GA4 id (no properties/ prefix). Do not put
+access_token here.
 
-### `operation = metadata.get`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: report.run, report.realtime, metadata.get, and property.list. Default is
+report.run.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `propertyId` | string | yes | Use `0` for universal metadata only (no custom defs) |
+propertyId
+Numeric GA4 property id. Path becomes properties/{propertyId}. Use 0 on metadata.get for
+universal metadata only. No UA- or ga: ids. Required for report.run, report.realtime,
+and metadata.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = property.list`
+dateRanges
+report.run: [{ startDate, endDate }] YYYY-MM-DD or NdaysAgo. Required for report.run.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pageSize` | number | no | Admin page size (cap 200) |
-| `pageToken` | string | no | Next page |
+dimensions
+[{ name }], max 9 on report.run. Used when the operation is report.run and
+report.realtime.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-## Output fields (by operation)
+metrics
+[{ name }], at least one for report.run and report.realtime. Required for report.run and
+report.realtime.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-### `report.run` / `report.realtime`
+limit
+Row cap. Default 10000; API max 250000, cap at 10000 in this node. Used when the
+operation is report.run and report.realtime.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `dimensionHeaders` | object[] | success | Column names |
-| `metricHeaders` | object[] | success | Metric names/types |
-| `rows` | object[] | success | `{ dimensionValues, metricValues }` |
-| `rowCount` | number | success | Total rows before limit |
-| `propertyQuota` | object | if requested | Remaining quota |
-| `metadata` | object | `report.run` | currency/timezone |
-| `error` | object | failure | `{ status, code, message }` |
+offset
+Pagination offset for report.run. Used when the operation is report.run.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-### `metadata.get`
+minuteRanges
+report.realtime: [{ startMinutesAgo, endMinutesAgo }]; max 2 ranges. Used when the
+operation is report.realtime.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `name` | string | success | `properties/{id}/metadata` |
-| `dimensions` | object[] | success | `DimensionMetadata` |
-| `metrics` | object[] | success | `MetricMetadata` |
-| `error` | object | failure | `{ status, code, message }` |
+returnPropertyQuota
+Include remaining quota object. Include quota object. Realtime quota. Used when the
+operation is report.run and report.realtime.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-### `property.list`
+pageSize
+Admin page size for property.list (cap 200). Admin page size (cap 200). Used when the
+operation is property.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `accountSummaries` | object[] | success | Accounts + property summaries |
-| `nextPageToken` | string | when present | Pagination |
-| `error` | object | failure | `{ status, code, message }` |
+pageToken
+Admin next page for property.list. Used when the operation is property.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+dimensionFilter
+Request-body parameter dimensionFilter for operation: report.run. Used when the
+operation is report.run and report.realtime.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Google APIs ToS: https://developers.google.com/terms
-- Google Analytics Terms: https://www.google.com/analytics/terms/
-- Measurement/user-data policies: https://support.google.com/analytics/answer/4597324
-- Data API quota is per property (tokens for core vs realtime). `returnPropertyQuota` to surface it; `429` when exhausted.
-- Reports can include user-level dimensions depending on property identity settings. Minimize. Never log access tokens or row values containing user ids/emails.
-- Official-API-first: `analyticsdata.googleapis.com` and `analyticsadmin.googleapis.com` only. No UA Core Reporting, no Measurement Protocol from this node, no scraping the GA UI.
+metricFilter
+Request-body parameter metricFilter for operation: report.run. Used when the operation
+is report.run and report.realtime.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+orderBys
+Request-body parameter orderBys for operation: report.run. Used when the operation is
+report.run and report.realtime.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK `HttpClient` only. Path property: `properties/{propertyId}`.
-- OAuth refresh in-process; scope must include `analytics.readonly` for Data API.
-- Timeouts: connect 10s, read 60s. Body cap 4 MiB.
-- Retry: `429` honor `Retry-After`; `5xx` backoff + jitter, max 3.
-- Reject `propertyId` containing `UA-` or `ga:`.
-- Errors → `{ error }` on OUTPUT.
-- **DO NOT BUILD** in this task.
+keepEmptyRows
+Request-body parameter keepEmptyRows for operation: report.run. Include zero rows. Used
+when the operation is report.run.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+currencyCode
+Request-body parameter currencyCode for operation: report.run. Used when the operation
+is report.run.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+metricAggregations
+RunReportRequest.metricAggregations. report.run and report.realtime. Used when the
+operation is report.run and report.realtime.
+Optional. The value is a list.
+Allowed values: TOTAL, MINIMUM, MAXIMUM, COUNT. Leave it empty to omit it.
+
+cohortSpec
+RunReportRequest.cohortSpec. report.run only. See GA4 cohortSpec. Used when the
+operation is report.run.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+comparisons
+RunReportRequest.comparisons. report.run. Used when the operation is report.run.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (rows / metadata /
+accountSummaries).
+
+status
+HTTP status.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Minimize logging of row values.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: report.run, report.realtime, metadata.get, and property.list. Default is
+report.run.
+
+OAuth access token
+Stored as access_token. Google OAuth access token. Scope
+https://www.googleapis.com/auth/analytics.readonly (reports) or analytics and
+analytics.edit (admin list). Customer supplies a current token. Do not put it on the
+input. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Property id
+Stored as propertyId. Default numeric GA4 property id when INPUT omits propertyId.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 60.
+Optional. The value is a number.
+Allowed values: a number. Default is 60.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

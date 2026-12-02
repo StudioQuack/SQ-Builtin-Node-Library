@@ -1,120 +1,86 @@
-# Have I Been Pwned
+HAVE I BEEN PWNED
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/have-i-been-pwned/`
-- **Researched:** 2026-08-20
-- **Official API:** Have I Been Pwned API v3 (+ Pwned Passwords range API)
-- **Docs:** https://haveibeenpwned.com/API/v3
-- **Auth:** `hibp_api_key` (header `hibp-api-key`) required except `pwned-password`; `user_agent` required on **all** calls
+What this node is for
+This node checks whether an account appears in a breach or a paste, checks a verified domain, checks a password by a short hash prefix, and reads the subscription status. Email addresses are personal data. Never send a full password or a full email hash. For a password, send only the first 5 characters of the SHA-1 hash. For the account range, send only the first 6 characters of the SHA-1 hash of the email.
 
-## Scope
+How it works
+Account, domain, paste, and subscription calls go to https://haveibeenpwned.com/api/v3. The password range goes to https://api.pwnedpasswords.com/range/ and the prefix. The key is sent in the header hibp-api-key. It must be a 32-character hexadecimal subscription key for the paid calls. The password range does not need that key in the same way, but this node still has the key as a required setting.
 
-One node for HIBP **v3** account/domain/paste lookups and **Pwned Passwords** k-anonymity checks. Emails sent to `breached-account` / `paste-account` are **personal data** disclosed to HIBP.
+Breached account is GET /breachedAccount/ and the account. Breached domain is GET /breachedDomain/ and the domain. Paste account is GET /pasteAccount/ and the account. Subscription status is GET /subscription/status. The account range is GET /breachedaccount/range/ and the prefix.
 
-`pwned-password` **must** hash locally and call `GET https://api.pwnedpasswords.com/range/{first-5-hex}`. Never send the password, never send the full SHA-1/NTLM hash, never log the password or full hash.
+There is no webhook listener.
 
-Do not wrap stealer-log APIs, bulk hash corpus download, or a competing “breach search engine”. Domain search requires a **verified** domain on the operator’s HIBP dashboard.
+If the input leaves operation blank, the operation setting is used. The default is breached-account.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required. Send one object. Do not put the API key or a password on this port.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `breached-account` | GET | `/breachedAccount/{account}` | Breaches for one email (URL-encoded). Paid key. |
-| `breached-domain` | GET | `/breachedDomain/{domain}` | Aliases + breach names for a **verified** domain. Paid key. |
-| `paste-account` | GET | `/pasteAccount/{account}` | Pastes for one email. Paid key. |
-| `pwned-password` | GET | `https://api.pwnedpasswords.com/range/{prefix}` | Password appearance count via k-anonymity. **No API key.** |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: breached-account, breached-domain, paste-account, pwned-password, subscription-status, breached-account-range.
 
-HIBP origin: `https://haveibeenpwned.com/api/v3`. Paths follow the documented mixed case (`breachedAccount`, `breachedDomain`, `pasteAccount`).
+account
+The email or username. Optional on the port. Required for breached-account and paste-account. This is personal data. Do not log it.
+Allowed values: an email address or a username.
 
-## Configuration parameters
+domain
+A verified domain, or a domain filter on a breached account. Optional on the port. Required for breached-domain. Also sent on breached-account when set.
+Allowed values: a domain you have verified with Have I Been Pwned.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `breached-account` | no | Chooses the row above |
-| `hibp_api_key` | password | yes except `pwned-password` | empty | yes | Header `hibp-api-key`. Catalog: `hibpApiKey`. Never on INPUT, never logged. |
-| `user_agent` | string | yes | `StudioQuack` | no | Header `user-agent`. HIBP **requires** a descriptive UA; missing → HTTP 403. Catalog: `userAgent`. |
-| `truncate_response` | boolean | no | `true` | no | Default for `breached-account` (`truncateResponse`). `true` → breach **names** only. |
-| `include_unverified` | boolean | no | `true` | no | Default `includeUnverified` for `breached-account`. |
-| `add_padding` | boolean | no | `true` | no | `pwned-password`: send `Add-Padding: true` so response size does not leak. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. |
+truncateResponse
+Whether the breached-account response is shortened. Optional. Sent on breached-account.
+Allowed values: the value the account call accepts, or empty.
 
-## Ports
+includeUnverified
+Whether to include unverified breaches. Optional. Sent on breached-account.
+Allowed values: the value the account call accepts, or empty.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | `password` is secret; never persisted to logs |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo password, full hash, or API key |
+prefix
+The hash prefix. Optional on the port. Required for pwned-password and breached-account-range.
+Allowed values: for a password, the first 5 hexadecimal characters of the SHA-1 hash. If mode is ntlm, the first 5 characters of the NTLM hash. For an account range, the first 6 hexadecimal characters of the SHA-1 hash of the email. Never send the rest of the hash or the password.
 
-FUNCTION ports: none.
+mode
+How the password range is hashed. Optional. Sent on pwned-password.
+Allowed values: leave it empty for SHA-1 suffixes. Send ntlm for an NTLM prefix.
 
-## Input fields (by operation)
+Output port: output
+You receive this object when the call succeeds. The key is never included.
 
-### `operation = breached-account`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when the service returns a status from 200 to 299. It is absent when the call fails. A password range returns text, not a JSON object of breaches. Read data.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account` | string | yes | Email (or username/phone as HIBP accepts). Trim; URL-encode path. Empty → `{ error }` no HTTP. |
-| `truncate_response` | boolean | no | Override config. Query `truncateResponse`. |
-| `include_unverified` | boolean | no | Override config. Query `includeUnverified`. |
-| `domain` | string | no | Query `domain` — filter to one breached site domain. |
+http_status
+The status code from the service.
+Allowed values: a number. A 404 on an account call means that account was not found in a breach. Treat that as not breached, not as a bad key.
 
-### `operation = breached-domain`
+data
+The parsed body, or the raw text of a password range.
+Allowed values: an object, or text for the range response.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `domain` | string | yes | Verified domain to search. Unverified → HTTP 403. |
+Settings
 
-### `operation = paste-account`
+Operation
+Required. The call used when input operation is blank. Default breached-account.
+Allowed values: breached-account, breached-domain, paste-account, pwned-password, subscription-status, breached-account-range.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account` | string | yes | Email. Trim; URL-encode. |
+HIBP API key
+Required on this node. Sent as hibp-api-key. Never log it. Account, domain, paste, and subscription calls need a 32-character hexadecimal key from a paid plan.
+Allowed values: a 32-character hexadecimal subscription key.
 
-### `operation = pwned-password`
+Timeout (seconds)
+Optional. How long to wait. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a positive number of seconds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `password` | password | yes | Plain password **only on INPUT**. Handler: UTF-8 → SHA-1 hex uppercase → send **first 5 characters** as `{prefix}`. Never put this on config. Never log. |
-| `mode` | string | no | Omit for SHA-1 suffixes. `ntlm` → query `mode=ntlm` (still 5-char prefix of the **NTLM** hash, computed locally). |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message. Do not log the account or the hash prefix together with a result in a way that rebuilds the password.
 
-Do **not** accept a caller-supplied full hash to “skip hashing” unless it is used only locally to derive the 5-char prefix and the full value is discarded; never put a full hash on the wire.
+INVALID_INPUT means an account, domain, or prefix is missing, or the prefix is not the short length named above.
 
-## Output fields (by operation)
+AUTH_FAILED means the key was rejected or it is not a 32-character hexadecimal subscription key.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` — including HIBP **404** “not found” for account/paste (not an error) |
-| `pwned` | boolean | account/paste/password | `true` if HIBP 200 with hits; `false` if 404 (account/paste) or password suffix not in range list |
-| `breaches` | array | `breached-account` 200 | Names or full breach models per `truncateResponse` |
-| `domain_aliases` | object | `breached-domain` 200 | Map alias → breach name[] as returned |
-| `pastes` | array | `paste-account` 200 | Paste models (`Source`, `Id`, `Title`, `Date`, `EmailCount`) |
-| `count` | number | `pwned-password` | Appearance count for the matched suffix; `0` if absent. Padded rows with count `0` are ignored. |
-| `error` | string | failure | Actionable; never include password/hash/key |
-| `http_status` | number | HTTP error | Provider status (401/403/429/503). Do **not** copy 404 here when mapped to `pwned: false`. |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `retry-after` / `Retry-After` |
+RATE_LIMITED means Have I Been Pwned asked you to slow down. The plan sets the rate.
 
-## Legal
+A name that starts with HTTP_ and a status number means the service returned an error status. Read http_status. 404 on an account is a clean result. 401 is a bad key.
 
-- API: https://haveibeenpwned.com/API/v3
-- Terms: https://haveibeenpwned.com/TermsOfUse (updated March 2026)
-- Acceptable use (API page): identify a real user-agent; do not impersonate other UAs; do not build a substitute breach database; do not query emails/domains to **disadvantage** victims or solicit them.
-- Account/paste/domain search: **paid** subscription key. Test key `00000000000000000000000000000000` only against `@hibp-integration-tests.com`.
-- Rate limits: plan-specific on breaches/pastes; HTTP 429 + `retry-after`. Domain search has no published RPM but “query infrequently”; abuse may be throttled. Pwned Passwords: **no published rate limit** (2026-08-20).
-- Emails are personal data. Minimize; have a lawful basis; do not log addresses in full if a hash/length will do.
-- k-anonymity **email** range API (`GET /breachedaccount/range/{6-char}`) is **not** a catalog operation. If added later: discard non-matching suffixes immediately (ToS § Paid Services).
-- Pwned Passwords: no attribution required. Still never send the secret off-host except the 5-char prefix.
-- TLS 1.2+ only (HIBP). Official-API-first: no scrape of haveibeenpwned.com HTML.
-
-## Implementation notes
-
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Headers (HIBP v3): `hibp-api-key` (when required), `user-agent: {user_agent}`, `Accept: application/json`.
-- Headers (`pwned-password`): `user-agent` required; `Add-Padding: true` when config says so; **no** API key.
-- Empty UA → `{ error }` no HTTP. Empty key on paid ops → `{ error }` no HTTP.
-- `pwned-password`: if `password` empty → `{ error }` no HTTP. Compute digest in-memory; wipe local copies after prefix extract. Match suffix **case-insensitive**. Do not log prefix either if avoidable (log “range request” + status only).
-- Map HIBP **404** on `breached-account` / `paste-account` / `breached-domain` to `{ status: "ok", pwned: false, breaches|pastes|domain_aliases: [] }` — not `{ error }`.
-- Body cap **1_000_000** bytes. No auto-retry. 429 → surface `retry_after_seconds`.
-- Logs: operation, HTTP status, list lengths — never password, never full hash, never `hibp_api_key`, never raw email if redaction can keep domain-only.
-- **UNVERIFIED APIs:** none of the four catalog ops (HIBP v3 + Pwned Passwords range live 2026-08-20). Catalog `pwned-password` **must** stay on the 5-char range API (not a full-hash or plaintext POST).
-- **DO NOT BUILD:** stealer-log APIs; `GET /breachedaccount/range/{6}` as a separate operation; domain-verification generate/verify; subscription status; all-breaches / latest-breach / data-classes; Pwned Passwords corpus download; any path that sends the full password or full hash.
+REQUEST_FAILED means the call did not finish, such as a timeout.

@@ -1,215 +1,265 @@
-# Webflow
+WEBFLOW
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/webflow/`
-- **Researched:** 2026-08-20
-- **Official API:** Webflow **Data API v2** (`https://api.webflow.com/v2`)
-- **Docs:** https://developers.webflow.com/data/reference/rest-introduction — CMS https://developers.webflow.com/data/reference/cms — auth https://developers.webflow.com/data/reference/authentication — webhooks https://developers.webflow.com/data/docs/working-with-webhooks — forms list-submissions https://developers.webflow.com/data/reference/forms/form-submissions/list-submissions.mdx
-- **Auth:** oauth2 / siteToken — secret bindings: `siteToken`, `clientSecret`, `accessToken`
+What this node is for
 
-## Scope
+This node is for Webflow. Webflow, Data API v2 CMS items and forms.
+Official Webflow Data API v2 at https://api.webflow.com/v2.
+Bearer site token or OAuth access token in access_token.
+Form submissions are respondent PII.
+Customer owns the Webflow site/workspace.
+Minimize; never log tokens or formResponse.
 
-One node for Webflow **CMS collection items** and **site forms**. All calls use **`https://api.webflow.com/v2/...`**. Site token (one site) or OAuth / workspace token (multi-site). Designer APIs are out of scope. Form submissions are respondent PII. **Customer owns the Webflow site/workspace.** Do not scrape the Designer.
+How it works
 
-Item ops target **staged** CMS items (`/collections/{collection_id}/items`). Publishing is not a catalog verb; omit unless a later row adds it.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.webflow.com/v2.
+Choosing trigger.form, trigger.listen, or trigger waits for an incoming webhook and does not use the input port.
 
-`trigger.form` and `trigger.listen` both `POST /v2/sites/{site_id}/webhooks`. `trigger.form` forces `triggerType=form_submission`. `trigger.listen` allows the documented trigger types (default `form_submission`).
+Operations
 
-## Operations (`operation` config values)
+site.list
+GET https://api.webflow.com/v2/sites
+Required fields: none.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `site.list` | GET | `/v2/sites` | Sites the token can see |
-| `item.list` | GET | `/v2/collections/{collection_id}/items` | Staged items (`limit` max 100) |
-| `item.get` | GET | `/v2/collections/{collection_id}/items/{item_id}` | One item |
-| `item.create` | POST | `/v2/collections/{collection_id}/items` | Create staged item(s) |
-| `item.update` | PATCH | `/v2/collections/{collection_id}/items/{item_id}` | Update staged item |
-| `item.delete` | DELETE | `/v2/collections/{collection_id}/items/{item_id}` | Delete staged item |
-| `form.list` | GET | `/v2/sites/{site_id}/forms` | Forms on a site |
-| `form.submission.list` | GET | `/v2/sites/{site_id}/forms/{form_id}/submissions` | Submissions for a form. Site-wide: `GET /v2/sites/{site_id}/form_submissions` |
-| `trigger.form` | POST | `/v2/sites/{site_id}/webhooks` | `form_submission` → SQ ingress |
-| `trigger.listen` | POST | `/v2/sites/{site_id}/webhooks` | Any documented `triggerType` → SQ ingress |
+item.list
+GET https://api.webflow.com/v2/collections/{collection_id}/items
+Required fields: collection_id.
+Query fields: cmsLocaleId, limit, offset.
 
-v1 (`api.webflow.com` without `/v2`) is retired for this node.
+item.get
+GET https://api.webflow.com/v2/collections/{collection_id}/items/{item_id}
+Required fields: collection_id, item_id.
 
-## Configuration parameters
+item.create
+POST https://api.webflow.com/v2/collections/{collection_id}/items
+Required fields: collection_id, fieldData.
+Body fields: fieldData, cmsLocaleId, isArchived, isDraft.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `site.list` | no | Chooses the row above |
-| `auth` | select | yes | `siteToken` | no | `siteToken` \| `oauth2` |
-| `siteToken` | password | no | | yes | Site token (`Authorization: Bearer`). Required if `auth=siteToken` |
-| `accessToken` | password | no | | yes | OAuth access token if `auth=oauth2` |
-| `clientId` | string | no | | no | OAuth app |
-| `clientSecret` | password | no | | yes | OAuth secret |
-| `siteId` | string | no | | no | Default site id |
-| `collectionId` | string | no | | no | Default CMS collection id |
-| `timeout_seconds` | number | no | `25` | no | Connect + read. Floor 1 s. |
+item.update
+PATCH https://api.webflow.com/v2/collections/{collection_id}/items/{item_id}
+Required fields: collection_id, item_id, fieldData.
+Body fields: fieldData, cmsLocaleId.
 
-## Ports
+item.delete
+DELETE https://api.webflow.com/v2/collections/{collection_id}/items/{item_id}
+Required fields: collection_id, item_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | CMS images/files: type `file` (ref-id) |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo tokens; do not log `formResponse` |
+form.list
+GET https://api.webflow.com/v2/sites/{site_id}/forms
+Required fields: site_id.
+Query fields: limit, offset.
 
-FUNCTION ports: none.
+form.submission.list
+GET https://api.webflow.com/v2/sites/{site_id}/forms/{form_id}/submissions
+Required fields: site_id, form_id.
+Query fields: limit, offset.
 
-## Input fields (by operation)
+order.list
+GET https://api.webflow.com/v2/sites/{site_id}/orders
+Required fields: site_id.
+Query fields: status, limit, offset.
 
-### `operation = site.list`
+sku.list
+GET https://api.webflow.com/v2/sites/{site_id}/products
+Required fields: site_id.
+Query fields: limit, offset.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none)* | | | Token-scoped |
+item_list
+GET https://api.webflow.com/v2/collections/{collection_id}/items
+Required fields: collection_id.
+Query fields: cmsLocaleId, limit, offset.
 
-### `operation = item.list`
+item_create
+POST https://api.webflow.com/v2/collections/{collection_id}/items
+Required fields: collection_id, fieldData.
+Body fields: fieldData, cmsLocaleId, isArchived, isDraft.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `collection_id` | string | yes* | Else config `collectionId` |
-| `cmsLocaleId` | string | no | Locale; comma-separated for several |
-| `limit` | number | no | Max **100** |
-| `offset` | number | no | Pagination |
+item_update
+PATCH https://api.webflow.com/v2/collections/{collection_id}/items/{item_id}
+Required fields: collection_id, item_id, fieldData.
+Body fields: fieldData, cmsLocaleId.
 
-### `operation = item.get` | `item.delete`
+order_list
+GET https://api.webflow.com/v2/sites/{site_id}/orders
+Required fields: site_id.
+Query fields: status, limit, offset.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `collection_id` | string | yes* | Else config |
-| `item_id` | string | yes | Item id |
+sku_list
+GET https://api.webflow.com/v2/sites/{site_id}/products
+Required fields: site_id.
+Query fields: limit, offset.
 
-### `operation = item.create`
+trigger.form
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `collection_id` | string | yes* | Else config |
-| `fieldData` | object | yes | Collection field slug → value (schema from Get Collection) |
-| `cmsLocaleId` | string | no | Locale |
-| `isArchived` / `isDraft` | boolean | no | Staged flags as documented |
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-### `operation = item.update`
+trigger
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `collection_id` | string | yes* | Else config |
-| `item_id` | string | yes | Item id |
-| `fieldData` | object | yes | Partial field map |
-| `cmsLocaleId` | string | no | Locale |
 
-### `operation = form.list`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `site_id` | string | yes* | Else config `siteId` |
-| `limit` / `offset` | number | no | Pagination (max 100) |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+site_id and collection_id may come from config.
 
-### `operation = form.submission.list`
+operation
+Optional. Text. Overrides config operation when non-blank. Underscore aliases: item_list or item_create or item_update or order_list or sku_list or trigger.
+Allowed values:
+site.list (Site List)
+item.list (Item List)
+item.get (Item Get)
+item.create (Item Create)
+item.update (Item Update)
+item.delete (Item Delete)
+form.list (Form List)
+form.submission.list (Form Submission List)
+order.list (Order List)
+sku.list (Sku List)
+item_list (Item List)
+item_create (Item Create)
+item_update (Item Update)
+order_list (Order List)
+sku_list (Sku List)
+trigger.form (Form Submission (Incoming))
+trigger.listen (Listen (Incoming))
+trigger (Trigger (Incoming))
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `site_id` | string | yes* | Else config |
-| `form_id` | string | no | Form id. If omitted, use site-wide `/form_submissions` |
-| `elementId` | string | no | `formElementId` filter on site-wide list (component instances share it) |
-| `limit` / `offset` | number | no | Max 100 |
+site_id
+Optional. Text. Site id. Else config site_id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is form.list, form.submission.list, order.list, sku.list, order_list, or sku_list.
 
-### `operation = trigger.form`
+collection_id
+Optional. Text. CMS collection id. Else config collection_id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is item.list, item.get, item.create, item.update, item.delete, item_list, item_create, or item_update.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `site_id` | string | yes* | Else config |
-| `url` | string | yes | HTTPS SQ message-event URL |
-| `filter_name` | string | no | Only this form’s display name |
+item_id
+Optional. Text. CMS item id for get/update/delete.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is item.get, item.update, item.delete, or item_update.
 
-`triggerType` is always `form_submission`. Scope `forms:read`.
+form_id
+Optional. Text. Form id for form.submission.list.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is form.submission.list.
 
-### `operation = trigger.listen`
+fieldData
+Optional. An object. CMS item fieldData map (slug → value) for item.create / item.update / item_create / item_update. Required. Example: {"name":"Post","slug":"post"}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is item.create, item.update, item_create, or item_update.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `site_id` | string | yes* | Else config |
-| `url` | string | yes | HTTPS SQ message-event URL |
-| `triggerType` | string | no | Default `form_submission`. Allowed: `form_submission`, `site_publish`, `page_created`, `page_metadata_updated`, `page_deleted`, `ecomm_new_order`, `ecomm_order_changed`, `ecomm_inventory_changed`, `collection_item_created`, `collection_item_changed`, `collection_item_deleted`, `collection_item_published`, `collection_item_unpublished`, `comment_created` |
-| `filter_name` | string | no | Only for `form_submission` |
+cmsLocaleId
+Optional. Text. CMS locale id.
+Allowed values: text. Leave it empty to omit it.
+Also sent on item.list as query, item.create as body, item.update as body, item_list as query, item_create as body, item_update as body.
 
-## Output fields (by operation)
+status
+Optional. Text. order.list filter: pending or refunded or dispute-lost or fulfilled or disputed or unfulfilled.
+Allowed values: text. Leave it empty to omit it.
+Also sent on order.list as query, order_list as query.
 
-### `site.list`
+limit
+Optional. A number. Pagination page size (from 1 to 100). Omit or leave unset to use API default; 0 is not sent as a valid limit.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on item.list as query, form.list as query, form.submission.list as query, order.list as query, sku.list as query, item_list as query, order_list as query, sku_list as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `sites` | object[] | success | `id`, `displayName`, `shortName` |
-| `error` | string | failure | |
+offset
+Optional. A number. Pagination offset.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on item.list as query, form.list as query, form.submission.list as query, order.list as query, sku.list as query, item_list as query, order_list as query, sku_list as query.
 
-### `item.list`
+isArchived
+Optional. Yes or no. item.create staged flag.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on item.create as body, item_create as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `items` | object[] | success | Staged items + `fieldData` |
-| `pagination` | object | success | `limit`, `offset`, `total` |
-| `error` | string | failure | |
+isDraft
+Optional. Yes or no. item.create staged flag.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on item.create as body, item_create as body.
 
-### `item.get` | `item.create` | `item.update`
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `item` | object | success | Item including `id`, `fieldData` |
-| `error` | string | failure | |
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
 
-### `item.delete`
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `item_id` | string | success | Deleted id |
-| `error` | string | failure | |
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-### `form.list`
+data
+Returned when the call succeeds. An object. Provider JSON. May contain PII, never log values.
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `forms` | object[] | success | `id`, `displayName`, `formElementId` |
-| `error` | string | failure | |
+Settings
 
-### `form.submission.list`
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+site.list (Site List)
+item.list (Item List)
+item.get (Item Get)
+item.create (Item Create)
+item.update (Item Update)
+item.delete (Item Delete)
+form.list (Form List)
+form.submission.list (Form Submission List)
+order.list (Order List)
+sku.list (Sku List)
+item_list (Item List)
+item_create (Item Create)
+item_update (Item Update)
+order_list (Order List)
+sku_list (Sku List)
+trigger.form (Form Submission (Incoming))
+trigger.listen (Listen (Incoming))
+trigger (Trigger (Incoming))
+Default: site.list.
+Choosing trigger.form, trigger.listen, or trigger waits for an incoming webhook and does not use the input port.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `formSubmissions` | object[] | success | `id`, `dateSubmitted`, `formResponse` (**PII**) |
-| `pagination` | object | success | `limit`, `offset`, `total` |
-| `error` | string | failure | |
+Access token
+Required. Secret text. Site token or OAuth access token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-### `trigger.form` | `trigger.listen`
+Site id
+Optional. Text. Default site id. Overridable on INPUT.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `webhookId` | string | success | Webhook id |
-| `triggerType` | string | success | Registered type |
-| `url` | string | success | Callback URL |
-| `error` | string | failure | |
+Collection id
+Optional. Text. Default CMS collection id. Overridable on INPUT.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-## Legal
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
 
-- Data API intro: https://developers.webflow.com/data/reference/rest-introduction
-- Rate limits (per API key, per minute): Starter/Basic **60**; CMS/eCommerce/Business **120**; Enterprise custom. HTTP **429** + `Retry-After` (typically 60 s). Headers `X-RateLimit-Limit` / `X-RateLimit-Remaining`.
-- Form submissions and CMS records may contain PII. Customer owns the Webflow site and consent. Never log tokens or `formResponse` / field values.
-- Webhook payloads for `form_submission` include field values — treat ingress like PII.
-- Official-API-first: `api.webflow.com/v2` only. Do not scrape the Designer.
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
 
-## Implementation notes
+When the call fails
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. No Webflow SDK.
-- Header: `Authorization: Bearer {siteToken|accessToken}`, `Accept: application/json`.
-- Empty token → `{ error }` no HTTP.
-- Body cap **1_000_000** bytes. Timeout default 25 s.
-- 429 → `{ error, http_status: 429, retry_after_seconds }` from `Retry-After` else 60. 5xx/timeout → 30. Do not tight-loop. Prefer webhooks over polling.
-- CMS:validate `fieldData` size; file fields are platform `file` refs resolved just-in-time.
-- Logs: operation, site_id, collection_id, status, counts — never tokens or submission bodies.
-- **DO NOT BUILD** in this task.
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

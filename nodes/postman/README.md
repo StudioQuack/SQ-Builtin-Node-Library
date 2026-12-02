@@ -1,59 +1,95 @@
-# Postman
+Postman
 
+What this node is for
 
-environment_update takes `name` and `values` merged into the official `environment` envelope via bodyMap. Docs: https://learning.postman.com/docs/developer/postman-api/introduction/
+Docs: https://learning.postman.com/docs/developer/postman-api/authentication. Operations: collection_get, collection_run, environment_get, environment_update, monitor_run, mock_get. Auth secret api_key is instance config only (never on INPUT, never logged).
 
-## Overview
+How it works
 
-StudioQuack builtin (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_POSTMAN`). Handler: `OfficialApiNode` + `api_spec.json`. Calls the official [Postman API](https://learning.postman.com/docs/developer/postman-api/authentication) at `https://api.postman.com`.
+The node calls https://api.postman.com. The secret is sent in the X-API-Key header and stays on the node. The header value has no extra prefix. Do not put it on the input. The default wait is 25 seconds (setting timeout_seconds).
 
-Inbound provider webhooks are **not** handled by this node. `listen` / `trigger` operations are `kind: ingress`: use a BPMN message start, intermediate catch, or boundary message event. StudioQuack webhook ingress correlates onto those events.
+Leave operation blank on the input when the node has an Operation setting, and that setting is used. collection_get sends GET /collections/{collection_uid}. Required fields: collection_uid. collection_run sends GET /collections/{collection_uid}/runs. Required fields: collection_uid. environment_get sends GET /environments/{environment_uid}. Required fields: environment_uid. environment_update sends PUT /environments/{environment_uid}. Required fields: environment_uid. Body fields: environment, name, values. monitor_run sends POST /monitors/{monitor_uid}/run. Required fields: monitor_uid. mock_get sends GET /mocks/{mock_uid}. Required fields: mock_uid.
 
-## Ports
+Input port: input
 
-| Port | Direction | Type | Required | Schema / flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | Per-operation fields. Never put `api_key` here. |
-| `output` | OUTPUT | object | yes | Success: `status=ok`, `http_status`, `data`. Failure: `{error}` only. |
+This port is required. Per-operation fields. Do not put secrets here. Path params such as id match api_spec.json placeholders.
 
-## Operations
+operation
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `collection_get` | GET | `/collections/{collection_uid}` | Official HTTP |
-| `collection_run` | GET | `/collections/{collection_uid}/runs` | List collection run history (not a trigger/webhook run). |
-| `environment_get` | GET | `/environments/{environment_uid}` | Official HTTP |
-| `environment_update` | PUT | `/environments/{environment_uid}` | Official HTTP |
-| `monitor_run` | POST | `/monitors/{monitor_uid}/run` | Official HTTP |
-| `mock_get` | GET | `/mocks/{mock_uid}` | Official HTTP |
+Which official API call to run. EXACT values: collection_get, collection_run, environment_get, environment_update, monitor_run, mock_get. Prefer the instance config operation select. listen/trigger are ingress: they do not call HTTP, use a BPMN message event. Example: 'collection_get'.
+Text. Optional. Default: collection_get.
 
-## Configuration parameters
+collection_uid
 
-| Name | Type | Required | Secret | Purpose |
-|---|---|---|---|---|
-| `operation` | select | yes | no | Chooses the row above |
-| `api_key` | password | yes | yes | Postman API key. Header X-Api-Key. |
-| `timeout_seconds` | number | no | no | Default 25 |
+Collection uid.
+Text. Optional. Required for collection_get, collection_run.
 
-## How it works
+environment_uid
 
-**Default operation:** Omitted INPUT `operation` uses instance config (`collection_get`).
+Environment uid.
+Text. Optional. Required for environment_get, environment_update.
 
-**UIDs:** Postman uses workspace resource UIDs. Happy-path agent tests need real `collection_uid` / `environment_uid` / etc. from the connected workspace.
+monitor_uid
 
-**`environment_update` on unknown UID:** Postman often returns HTTP **400** with a generic validation message, while GET-style ops return **404** — provider behavior, not remapped by the node.
+Monitor uid.
+Text. Optional. Required for monitor_run.
 
-**AI Agent tool schema:** Map DuckTape `request` → INPUT (`operation`, `*_uid`, `environment` fields) or the exposed schema stays empty while runtime still validates.
+mock_uid
 
-1. `OfficialApiHandlers` registers this folder key because `api_spec.json` exists.
-2. Path `{placeholders}` are taken from input or config and URL-encoded.
-3. JDK HTTP via `DataSupport.exchange`. Response cap is engine-bounded.
-4. HTTP 2xx → `status=ok`. Other statuses → `error` plus `http_status`.
-5. Ingress operations return an instruction to use BPMN message events — no HTTP call.
+Mock uid.
+Text. Optional. Required for mock_get.
 
-## Security & legal
+environment
 
-- Secrets only from `configurationParameters.api_key`. Never logged, never returned.
-- [Postman API docs](https://learning.postman.com/docs/developer/postman-api/intro-api/). Terms: https://www.postman.com/legal/terms/.
-- Postman Terms. Collection run is Postman Cloud. Not a local CLI runner.
-- Official API only. No HTML scrape. File fields use type `file` (ref-id).
+Environment envelope escape hatch for environment_update. Purpose fields name/values merge in via bodyMap. Example: {"values":[{"key":"baseUrl","value":"https://api.example.com"}]}.
+Text. Optional. Used by environment_update.
+
+name
+
+Environment name on environment_update. Nested as environment.name. Example: Staging.
+Text. Optional. Used by environment_update.
+
+values
+
+Environment values on environment_update. Nested as environment.values. Example: [{"key":"token","value":"x","enabled":true,"type":"secret"}].
+List. Optional. Used by environment_update.
+
+Output port: output
+
+This port is required. Success {status:ok, http_status, data}. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_, REQUEST_FAILED); secrets are redacted.
+
+status
+
+Exact ok on HTTP 2xx. Absent on failure.
+Text. Optional.
+
+http_status
+
+Provider HTTP status code.
+Number. Optional. Default: 0.
+
+data
+
+Parsed JSON body from the official API, or raw text.
+Object. Optional.
+
+Settings
+
+Operation
+
+Official API operation. EXACT: collection_get, collection_run, environment_get, environment_update, monitor_run, mock_get. listen is BPMN ingress, not a socket.
+Stored as operation. Required. Choice. Default: collection_get. Allowed values: collection_get, collection_run, environment_get, environment_update, monitor_run, mock_get.
+
+Api Key
+
+Postman API key. Header X-Api-Key.
+Stored as api_key. Required. Secret.
+
+Timeout (seconds)
+
+Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Stored as timeout_seconds. Optional. Number. Default: 25.
+
+When the call fails
+
+Success {status:ok, http_status, data}. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_, REQUEST_FAILED); secrets are redacted. Check the error on the error boundary event. INVALID_INPUT means a required field for that operation is missing. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service throttled the call. An error named HTTP_ and a status code means the service returned that status. REQUEST_FAILED means the call did not finish, including a timeout. On success, status is the word ok when this node reports HTTP success. Read data before you trust a body that can carry its own error.

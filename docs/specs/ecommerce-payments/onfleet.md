@@ -1,132 +1,204 @@
-# Onfleet
+ONFLEET
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/onfleet/`
-- **Researched:** 2026-08-20
-- **Official API:** Onfleet REST **v2** (`https://onfleet.com/api/v2`)
-- **Docs:** https://docs.onfleet.com/reference/introduction · auth: https://docs.onfleet.com/reference/authentication · tasks: https://docs.onfleet.com/reference/create-task · destinations: https://docs.onfleet.com/reference/create-destination · webhooks: https://docs.onfleet.com/reference/webhooks · throttle: https://docs.onfleet.com/reference/throttling
-- **Auth:** HTTP Basic — API key as **username**, **empty password** — secret binding: `api_key`
+What this node is for
 
-## Scope
+This node is for Onfleet. Onfleet REST v2, tasks, destinations, workers.
+onfleet.com/api/v2.
+HTTP Basic with api_key as username and empty password (auth.basicKeyPosition=username).
+Driver/recipient PII, do not log.
+Docs: https://docs.onfleet.com/reference/authentication.
 
-One node for Onfleet last-mile tasks, destinations, and workers. The customer owns the Onfleet organization. **Driver and recipient PII** (name, phone, address notes) must not appear in daemon logs.
+How it works
 
-Webhooks are `trigger` on **this same node**. Creating a webhook: Onfleet **GET-handshake** — respond with the `check` query value.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent as HTTP Basic, with the key as the username and an empty password.
+The base address is https://onfleet.com/api/v2.
+Choosing trigger waits for an incoming webhook and does not use the input port. This node does not check a webhook signature. The vendor first sends a check request, and the node answers with that check value as plain text.
 
-Do not use official language SDKs; JDK HTTP only.
+Operations
 
-## Operations (`operation` config values)
+task_create
+POST https://onfleet.com/api/v2/tasks
+Required fields: destination.
+Body fields: destination, recipients, notes, completeAfter, completeBefore, pickupTask, merchant, executor, quantity, serviceTime, autoAssign, container, metadata.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `task_create` | POST | `/tasks` | Create a task (inline destination/recipient objects allowed) |
-| `task_get` | GET | `/tasks/{taskId}` | Fetch one task (shortId variant: documented `GET /tasks/shortId/{shortId}`) |
-| `task_update` | PUT | `/tasks/{taskId}` | Update a task |
-| `destination_create` | POST | `/destinations` | Create a geocoded destination for reuse |
-| `worker_list` | GET | `/workers` | List workers/drivers (`states`, `teams`, `phones`, `filter`) |
-| `trigger` | inbound POST | Onfleet webhook | Trigger ids 0–30 (taskStarted, taskCompleted, workerDuty, …) |
+task_get
+GET https://onfleet.com/api/v2/tasks/{taskId}
+Required fields: taskId.
 
-Catalog “CRUD-ish”: no separate `task_delete` in starting ops (DELETE `/tasks/{id}` exists — omit until catalog adds it).
+task_update
+PUT https://onfleet.com/api/v2/tasks/{taskId}
+Required fields: taskId.
+Body fields: notes, completeAfter, completeBefore, pickupTask, quantity, serviceTime, metadata.
 
-## Configuration parameters
+destination_create
+POST https://onfleet.com/api/v2/destinations
+Required fields: address.
+Body fields: address, notes.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `task_create` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Organization API key (Basic username, blank password) |
-| `webhook_secret` | password | no | empty | yes | Dashboard webhook HMAC secret (docs: HMAC-SHA512) for `trigger` |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1 s. List queries can 502 at 70 s Onfleet timeout — keep windows narrow |
+worker_list
+GET https://onfleet.com/api/v2/workers
+Required fields: none.
+Query fields: states, teams, phones.
 
-## Ports
+trigger
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. Recipient/driver PII in payloads |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
 
-FUNCTION ports: none.
+Input port: input
 
-## Input fields (by operation)
+This port is required. Send one object. Do not put secrets on this port.
+One official API operation.
 
-### `operation = task_create`
+operation
+Optional. Text. Official API verb.
+Allowed values: task_create (Task Create), task_get (Task Get), task_update (Task Update), destination_create (Destination Create), worker_list (Worker List), or trigger (Trigger (Incoming)).
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `destination` | object or string | yes | Destination object (`address.unparsed` or structured) **or** existing destination id |
-| `recipients` | array | no | 0–1 recipient objects (`name`, `phone`, `notes`) — PII |
-| `notes` | string | no | Task notes (max 10_000 chars) |
-| `complete_after` | number | no | Unix **ms** |
-| `complete_before` | number | no | Unix **ms** |
-| `pickup_task` | boolean | no | Pickup vs dropoff |
-| `auto_assign` | object | no | `{ mode: distance \| … }` |
-| `container` | object | no | Assign container (mutually exclusive with auto_assign) |
+taskId
+Optional. Text. Onfleet task id for task_get / task_update. Example: ~2JTzU1TqPqJ6k7a.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is task_get or task_update.
 
-### `operation = task_get`
+states
+Optional. Text. worker_list filter. Comma-separated worker states: 0=off, 1=idle, 2=active. Example: 1,2.
+Allowed values: text. Leave it empty to omit it.
+Also sent on worker_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `task_id` | string | conditional | Onfleet task id |
-| `short_id` | string | conditional | If set, GET by shortId |
+teams
+Optional. Text. worker_list filter. Comma-separated team ids.
+Allowed values: text. Leave it empty to omit it.
+Also sent on worker_list as query.
 
-### `operation = task_update`
+phones
+Optional. Text. worker_list filter. Comma-separated E.164 phones. Example: +15551234567.
+Allowed values: text. Leave it empty to omit it.
+Also sent on worker_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `task_id` | string | yes | Path id |
-| `task` | object | yes | Fields to update (same shapes as create, as documented) |
+destination
+Optional. An object. task_create destination: existing id string or Destination object. Official: {"address":{"unparsed":"543 Howard St, San Francisco, CA, USA"}}. Required for task_create.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is task_create.
 
-### `operation = destination_create`
+recipients
+Optional. A list. task_create recipients: zero or one recipient id or Recipient object. Example: [{"name":"Jane Doe","phone":"+15551234567"}].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on task_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `address` | object | yes | `unparsed` or structured address |
-| `notes` | string | no | Access notes — PII |
+notes
+Optional. Text. Task or destination notes. Max 10000 chars on tasks. Used by task_create, task_update, destination_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on task_create as body, task_update as body, destination_create as body.
 
-### `operation = worker_list`
+completeAfter
+Optional. A number. Earliest completion time, Unix ms. task_create / task_update. Example: 1735689600000.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on task_create as body, task_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `states` | string | no | Comma-separated `0,1,2` (off-duty / idle / active) |
-| `teams` | string | no | Comma-separated team ids |
-| `phones` | string | no | Filter — PII |
-| `filter` | string | no | Sparse field list |
+completeBefore
+Optional. A number. Latest completion time, Unix ms. task_create / task_update.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on task_create as body, task_update as body.
 
-### `operation = trigger`
+pickupTask
+Optional. Yes or no. Whether the task is a pickup. task_create / task_update. Example: false.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on task_create as body, task_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `method` | string | yes | `GET` = handshake (`check` query → body echo); `POST` = event |
-| `check` | string | no | Handshake token |
-| `headers` | object | no | POST signature headers |
-| `raw_body` | string | no | POST JSON |
-| `trigger_id` | number | no | Filter Onfleet trigger id |
+merchant
+Optional. Text. Organization id shown to the recipient (task_create).
+Allowed values: text. Leave it empty to omit it.
+Also sent on task_create as body.
 
-## Output fields (by operation)
+executor
+Optional. Text. Organization id that fulfills the task (task_create).
+Allowed values: text. Leave it empty to omit it.
+Also sent on task_create as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `task` | object | task ops | Task id, shortId, state, trackingURL — omit recipient phone from logs |
-| `destination` | object | `destination_create` | Destination id + geocode |
-| `workers` | array | `worker_list` | Worker ids + state — omit phones from logs |
-| `handshake` | string | trigger GET | Echo of `check` (this is the HTTP response body Onfleet requires) |
-| `event` | object | trigger POST | `triggerId`, `triggerName`, `taskId`, `workerId` |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `X-RateLimit-*`; 429 → 60 |
+quantity
+Optional. A number. Drop-off units for routing (task_create / task_update).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on task_create as body, task_update as body.
 
-## Legal
+serviceTime
+Optional. A number. Minutes on site for routing (task_create / task_update).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on task_create as body, task_update as body.
 
-- Onfleet API terms / organization contract. Driver and recipient data are PII (phones, names, GPS).
-- **20 requests/second** across all org API keys. 429 then possible temporary ban. Prefer webhooks over polling.
-- Official-API-first: no scrape of dashboard.onfleet.com.
+autoAssign
+Optional. An object. Automatic assignment options for task_create. Do not send with container.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on task_create as body.
 
-## Implementation notes
+container
+Optional. An object. Container to append the task to (task_create). Official: {"type":"WORKER","worker":"the id"}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on task_create as body.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. `Content-Type: application/json`.
-- Auth: `Authorization: Basic base64(api_key + ":")`. Empty key → `{ error }` — no HTTP.
-- Times: milliseconds Unix except `etaSeconds`.
-- `trigger` GET handshake: return **plain** `check` value with 200 (ingress must support this). POST: verify HMAC-SHA512 per https://docs.onfleet.com/reference/secrets if `webhook_secret` set.
-- Body cap **1_000_000** bytes. Timeout default 30 s.
-- Logs: operation, task/worker ids, HTTP status — never API key, phones, addresses, or notes.
+metadata
+Optional. A list. Task metadata array [{name, type, value}] for task_create / task_update.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on task_create as body, task_update as body.
+
+address
+Optional. An object. destination_create address. Official: {"unparsed":"543 Howard St, San Francisco, CA, USA"} or {"number","street","city","state","postalCode","country"}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is destination_create.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+status=ok + data on 2xx.
+Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status. Never includes secrets.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body. May contain order PII, do not log values.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: task_create (Task Create), task_get (Task Get), task_update (Task Update), destination_create (Destination Create), worker_list (Worker List), or trigger (Trigger (Incoming)).
+Default: task_create.
+Choosing trigger waits for an incoming webhook and does not use the input port.
+
+Api Key
+Required. Secret text. Onfleet API key. HTTP Basic username with empty password (auth.basicKeyPosition=username). Never log. Customer owns the merchant account.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Per-request HTTP timeout seconds (connect + read).
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

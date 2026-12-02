@@ -1,157 +1,210 @@
-# Formstack
+FORMSTACK
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/formstack/`
-- **Researched:** 2026-08-20
-- **Official API:** Formstack Forms API **V2025** (OpenAPI title `Formstack API v2025.0`, spec `version` `0.0.4`; docs `updatedAt` 2026-06-03)
-- **Docs:** https://developers.formstack.com/reference — overview https://developers.formstack.com/reference/api-overview — index https://developers.formstack.com/llms.txt
-- **Auth:** Personal Access Token (`Authorization: Bearer`) — secret binding: `personalAccessToken`. V2 OAuth remains available but **this node targets V2025**.
+What this node is for
 
-## Scope
+Official Formstack Forms API V2025 at https://www.formstack.com/api/v2025. PAT Bearer
+(fs_pat_.). Submissions are respondent PII (may be PHI on HIPAA accounts).
 
-One node for Formstack Forms. Production base **`https://www.formstack.com/api/v2025`**. Lists forms, reads submissions (respondent PII), and registers per-form webhooks that POST into StudioQuack message-event ingress (`trigger.listen`). V2 (`/api/v2`, OAuth) is not going away per Formstack’s 2025 announcement, but V2025 is the current documented surface (PATs, JSON-only, OpenAPI). File fields: download via submission upload endpoint using type `file` (ref-id), never inline bytes. **Customer owns the Formstack account.** HIPAA/GDPR/SOC 2/PCI claims are Formstack’s; operators still minimize PII on edges and logs.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `form.list` | GET | `/forms` | Paginated forms (`pageNumber`, `pageSize`, `search`, `folder`) |
-| `form.get` | GET | `/forms/{formId}` | Form metadata + field layout |
-| `submission.list` | GET | `/forms/{formId}/submissions` | Paginated submissions for one form |
-| `submission.get` | GET | `/submissions/{submissionId}` | One submission’s answers |
-| `trigger.listen` | POST | `/forms/{formId}/webhooks` | Push new submissions to SQ ingress |
+The node sends the Personal access token on the Authorization header, with the prefix
+Bearer.
 
-## Configuration parameters
+Calls go to https://www.formstack.com/api/v2025.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `form.list` | no | Chooses the row above |
-| `personalAccessToken` | password | yes | | yes | PAT; header `Authorization: Bearer fs_pat_…` |
-| `formId` | number | no | | no | Default form id for list/get/listen |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-Do not put tokens on INPUT.
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | File answers use type `file` |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include the PAT |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-FUNCTION ports: none.
+Operations
 
-## Input fields (by operation)
+form.list
+Paginated forms (pageNumber, pageSize, search, folder). The node calls GET
+https://www.formstack.com/api/v2025/forms. The query string includes pageNumber,
+pageSize, search, orderBy, order, and folder.
 
-### `operation = form.list`
+form.get
+Form metadata + field layout. The node calls GET
+https://www.formstack.com/api/v2025/forms/{formId}. Text in braces is filled from the
+setting or the input field with that name. Required: formId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pageNumber` | number | no | Page ≥ 1 |
-| `pageSize` | number | no | 10–500; default 50 |
-| `search` | string | no | Filter by form name |
-| `orderBy` | string | no | Sort column |
-| `order` | string | no | `ASC` or `DESC` |
-| `folder` | number | no | Folder id |
+submission.list
+Paginated submissions for one form. The node calls GET
+https://www.formstack.com/api/v2025/forms/{formId}/submissions. Text in braces is filled
+from the setting or the input field with that name. Required: formId. The query string
+includes pageNumber, pageSize, minTime, maxTime, search, and sort.
 
-### `operation = form.get`
+submission.get
+One submission's answers. The node calls GET
+https://www.formstack.com/api/v2025/submissions/{submissionId}. Text in braces is filled
+from the setting or the input field with that name. Required: submissionId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `formId` | number | yes | Form id |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = submission.list`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `formId` | number | yes | Form id |
-| `pageNumber` | number | no | Page ≥ 1 |
-| `pageSize` | number | no | Provider page size |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put personalAccessToken here.
 
-Pass through only query names present on `GET /forms/{formId}/submissions` in the live V2025 OpenAPI at build (docs intro: pagination, date ranges, field search — do not invent param names).
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: form.list (Form List), form.get (Form Get), submission.list (Submission
+List), submission.get (Submission Get), and trigger.listen (Listen (Incoming)). Default
+is form.list.
 
-### `operation = submission.get`
+formId
+Form id for form.get, submission.list. Falls back to config formId. Required for
+form.get and submission.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `submissionId` | number | yes | Submission id |
-| `downloadFiles` | boolean | no | If true, fetch upload parts as `file` refs (cap count/size) |
+submissionId
+Submission id for submission.get. Answers are PII. Required for submission.get.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+pageNumber
+Page at least 1 for form.list and submission.list. Used when the operation is form.list
+and submission.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `formId` | number | yes | Form to watch |
-| `name` | string | yes | Webhook name |
-| `url` | string | yes | Public HTTPS SQ message-event URL |
-| `contentType` | string | no | `json` (prefer) or `urlencoded` |
-| `fileTransferType` | string | no | `downloadLink` (default), `signedUrl`, or `base64encode` — **do not use `base64encode`** (unbounded) |
-| `hmacSecret` | password | no | HMAC key; store as secret, never log |
-| `sharedSecret` | password | no | Shared secret query/body check |
-| `postDataFieldKeys` | string | no | `field_names` (default) or `field_ids` / `api_friendly_field_names` |
+pageSize
+Page size. form.list: 10, 500; default 50. 10, 500; default 50. Provider page size. Used
+when the operation is form.list and submission.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-## Output fields (by operation)
+search
+Filter form.list by form name. Filter by form name. Used when the operation is form.list
+and submission.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `form.list`
+orderBy
+Sort column for form.list. Used when the operation is form.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `forms` | object[] | success | Previews: `id`, `name`, `url`, `submissionsCount`, `active`, `encrypted` |
-| `page` | object | success | `{ pageNumber, pageSize, totalElements, totalPages }` |
-| `error` | object | failure | `{ status, code, message }` |
+order
+ASC or DESC for form.list. Used when the operation is form.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `form.get`
+folder
+Folder id for form.list. Used when the operation is form.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `formId` | number | success | Form id |
-| `form` | object | success | Form details (no secrets) |
-| `error` | object | failure | `{ status, code, message }` |
+minTime
+submission.list minTime unix or ISO. Used when the operation is submission.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `submission.list`
+maxTime
+submission.list maxTime. Used when the operation is submission.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `submissions` | object[] | success | Submission summaries (PII — do not log) |
-| `page` | object | success | Pagination |
-| `error` | object | failure | `{ status, code, message }` |
+sort
+submission.list sort. Used when the operation is submission.list.
+Optional. The value is text.
+Allowed values: ASC, DESC. Leave it empty to omit it.
 
-### `submission.get`
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `submissionId` | number | success | Id |
-| `data` | object | success | Field answers (PII) |
-| `files` | file[] | when downloads requested | Platform `file` refs |
-| `error` | object | failure | `{ status, code, message }` |
+You receive one object. Success: status=ok, http_status, data. Inbound webhook events (
+listen) emit normalized event data on output.
 
-### `trigger.listen`
+status
+HTTP status. HTTP 201.
+Returned with the result. The value is text.
+Allowed values: text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP 201 |
-| `webhookId` | number | success | Webhook id |
-| `url` | string | success | Callback URL |
-| `error` | object | failure | `{ status, code, message }` — never return `hmacSecret` |
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-## Legal
+data
+Provider JSON. Submission answers are PII, do not log.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-- Formstack legal/terms: https://www.formstack.com/legal (confirm live Terms of Service URL at build)
-- V2025 daily rate limits are **plan-specific**; `429 Too Many Requests` when the token quota is exceeded (api-overview).
-- Submissions are respondent PII (and may be PHI on HIPAA accounts). Minimize. Customer owns the Formstack org and consent records.
-- Encrypted forms: API may withhold field values; surface `{ error }` rather than guessing.
-- Official-API-first: `www.formstack.com/api/v2025` only. Do not scrape the builder.
+Settings
 
-## Implementation notes
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-- JDK `HttpClient` only. Host: `www.formstack.com`.
-- Header: `Authorization: Bearer <personalAccessToken>` (token already includes `fs_pat_` prefix per docs).
-- Timeouts: connect 10s, read 30s (60s if downloading files). Body cap 2 MiB; file downloads streamed to `file` refs with a per-file size cap.
-- Retry: `429` wait until next UTC day or honor `Retry-After` if present; `5xx` backoff + jitter, max 3.
-- Inbound webhook: verify HMAC/`sharedSecret`; map to BPMN message events. Do not persist raw bodies beyond the run.
-- Errors → `{ error }` on OUTPUT.
-- **DO NOT BUILD** in this task.
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: form.list (Form List), form.get (Form Get), submission.list (Submission
+List), submission.get (Submission Get), and trigger.listen (Listen (Incoming)). Default
+is form.list.
+
+Personal access token
+Stored as personalAccessToken. Formstack V2025 PAT. Authorization: Bearer fs_pat_. Do
+not put it on the input. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Form id
+Stored as formId. Default form id for form.get and submission.list when INPUT omits
+formId.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

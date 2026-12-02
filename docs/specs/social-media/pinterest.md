@@ -1,123 +1,143 @@
-# Pinterest
+Pinterest
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/pinterest/`
-- **Researched:** 2026-08-20
-- **Official API:** Pinterest API **v5** (`https://api.pinterest.com/v5`)
-- **Docs:** https://developers.pinterest.com/docs/api/v5/introduction/ — Auth: https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/
-- **Auth:** oauth2 — secret binding: `access_token` (`client_secret` only if the handler refreshes tokens)
+What this node is for
 
-## Scope
+Pinterest, API v5 pins, boards, user. Official Pinterest API v5 on https://api.pinterest.com/v5. Trial pins/boards are sandbox-only.
 
-One node for **organic** Pinterest v5: pins, boards, and the authenticated user account. Pin create body is `board_id`, `title`, `description`, `link`. **Trial** access: created pins/boards are creator-only sandbox entities and **1000 requests/day** app-wide. **Standard** access is required for production-visible pins. Conversion/ads scopes stay off this v1 node.
+How it works
 
-Do not scrape pinterest.com. Do not collect user passwords or session cookies (Developer Guidelines).
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://api.pinterest.com/v5. Do not scrape pinterest.com. Customer owns the Pinterest app.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `pin_create` | POST | `/v5/pins` | Create a Pin on a board the token owns |
-| `pin_get` | GET | `/v5/pins/{pin_id}` | Fetch one Pin |
-| `board_create` | POST | `/v5/boards` | Create a board (`boards:write`) |
-| `board_list` | GET | `/v5/boards` | List boards (`boards:read`) |
-| `user_get` | GET | `/v5/user_account` | Authenticated user account (`user_accounts:read`) |
-| `trigger` | GET poll | `/v5/pins` | No official **organic** pin webhook. Poll recent pins (`bookmark`). Lead-ads subscriptions are ads-only — omit |
+pin_create
+Pin create. Method POST. Path /pins. The call requires board_id and media_source. Body fields: board_id, board_section_id, title, description, link, alt_text, media_source, and dominant_color.
 
-Scopes for pin create (official OpenAPI): `boards:read`, `boards:write`, `pins:read`, `pins:write`. Sandbox host `https://api-sandbox.pinterest.com/v5` is optional via config, not a second node.
+pin_get
+Pin get. Method GET. Path /pins/{pin_id}. The call requires pin_id.
 
-## Configuration parameters
+board_create
+Board create. Method POST. Path /boards. The call requires name. Body fields: name, description, and privacy.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `pin_create` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | Bearer token (`pina…` user grant). Never on INPUT. |
-| `api_host` | select | no | `https://api.pinterest.com` | no | Production vs `https://api-sandbox.pinterest.com` |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. Media upload 120 s. |
+board_list
+Board list. Method GET. Path /boards. Query fields: page_size, bookmark, and privacy.
 
-## Ports
+user_get
+User get. Method GET. Path /user_account.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+trigger
+Trigger. This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-FUNCTION ports: none.
+Input port: input
 
-## Input fields (by operation)
+This port is required. Send one object. Per-operation fields. Do not put access_token here. Example: {"operation":"pin_create","board_id":"123","title":"Idea","link":"https://example.com"}.
 
-### `operation = pin_create`
+operation
+When this is not empty, it overrides the setting. Accepted values: pin_create, pin_get, board_create, board_list, user_get, trigger.
+Optional.
+Allowed values: pin_create, pin_get, board_create, board_list, user_get, or trigger. Default is pin_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Destination board |
-| `title` | string | no | Pin title |
-| `description` | string | no | Pin description |
-| `link` | string | no | Destination URL |
-| `alt_text` | string | no | Accessibility |
+board_id
+Pin_create destination board id (required).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = pin_get`
+title
+Pin_create title.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pin_id` | string | yes | Pin id |
+description
+Pin_create or board_create description. May contain PII, do not log.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = board_create`
+link
+Pin_create destination URL.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Board name |
-| `description` | string | no | Board description |
-| `privacy` | string | no | As documented (`PUBLIC` / `SECRET` …) |
+media_source
+Pin_create required. {source_type, url} or {source_type, data, content_type}. source_type  Example: {"source_type":"image_url","url":"https://example.com/a.jpg"}.
+Optional.
+Allowed values: image_url, image_base64, video_id, multiple_image_urls, multiple_image_base64, or pin_url. Default is an empty object.
 
-### `operation = board_list`
+alt_text
+Pin_create alt text. Example: Red chair.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bookmark` | string | no | Pagination cursor |
-| `page_size` | number | no | Clamp to documented max |
+board_section_id
+Pin_create optional board section id.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = user_get`
+dominant_color
+Pin_create dominant color hex. Example: FFFFFF.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-No input fields.
+pin_id
+Pin_get path {pin_id}.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = trigger`
+name
+Board_create name (required).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bookmark` | string | no | Continue poll |
-| `page_size` | number | no | Default 25 |
+privacy
+Board_create privacy as documented (PUBLIC / SECRET).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Output fields (by operation)
+page_size
+Board_list query page_size.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `pin` | object | create/get | id, board_id, title, link, media (capped) |
-| `board` | object | `board_create` | id, name, privacy |
-| `boards` | array | `board_list` | items + `bookmark` |
-| `user` | object | `user_get` | username, id, account_type |
-| `pins` | array | `trigger` | Recent pins + `bookmark` for next poll |
-| `error` | string | failure | Provider message; API error code `2` = invalid token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx | From `x-ratelimit-reset` / `Retry-After` |
+bookmark
+Board_list pagination cursor.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Legal
+Output port: output
 
-- Developer & API Terms: https://developers.pinterest.com/terms/
-- Developer Guidelines: https://policy.pinterest.com/developer-guidelines/
-- Access tiers (Trial vs Standard): https://developers.pinterest.com/docs/key-concepts/access-tiers/
-- Rate limits: https://developers.pinterest.com/docs/reference/rate-limits/
-- Pin create: https://developers.pinterest.com/docs/api/v5/pins-create/
-- OAuth: https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/
-- Trial: **1000 req/day/app** overall; `org_write` **300/day**. Standard: **100 req/s/user/app** overall; `org_write` **100/min/user/app**. Honor `x-ratelimit-limit`, `x-ratelimit-remaining`, `x-ratelimit-reset`. Trial-created pins/boards are **not** publicly visible. Ads/conversion events and `ads:*` scopes are out of this node. Pin content may include PII in descriptions — do not log bodies. No cookie/session capture.
+This port is required. You receive one object. Success: status=ok, http_status, data. trigger is ingress (poll via workflow timer + pin list is not this HTTP map). A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-## Implementation notes
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. Hosts: `api.pinterest.com`, `api-sandbox.pinterest.com`, plus Pinterest-issued media `upload_url` host for video.
-- Header `Authorization: Bearer {access_token}`, `Content-Type: application/json` (multipart only for media upload as documented).
-- Empty token → `{ error }` no HTTP. JSON cap **1_000_000** bytes. Timeout 25 s (upload 120 s).
-- 401 + error code 2 → `{ error }` (expired token). 429 → `{ error, http_status: 429, retry_after_seconds }` from reset header; **no unbounded retry**.
-- HTTP 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch. Logs: operation, pin/board ids, status, rate-limit remaining — never tokens or image bytes.
-- `trigger` is a single poll per invocation (BPMN timer for cadence), not a long-lived HTTP hold.
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+Provider JSON (pin, board, boards list, or user_account).
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation when input.operation is blank. trigger does not open its own listener.
+Required.
+Allowed values: pin_create, pin_get, board_create, board_list, user_get, or trigger. Default is pin_create.
+
+Access token
+Pinterest OAuth 2 user token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT. Empty to no HTTP.
+Required.
+Allowed values: the secret value.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 25. Example: 25.
+Optional.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

@@ -1,221 +1,140 @@
-# 1Password
+1PASSWORD
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/1password/`
-- **Researched:** 2026-08-20
-- **Official API:** 1Password Connect Server API 1.8.1 (`/v1/…`)
-- **Docs:** https://developer.1password.com/docs/connect/api-reference
-- **Auth:** bearerConnectToken — secret binding: `connectToken`
+What this node is for
+This node reads and writes vaults, items, and files on a 1Password Connect server that you run. It does not call 1Password's cloud from a token you paste into a browser. The Connect token is limited to the vaults you granted it. Item values are secrets. Do not write them to a log.
 
-## Scope
+How it works
+Set the Connect host with no scheme, such as connect.internal:8443. Calls use HTTPS to that host under /v1. The token is sent as a bearer token.
 
-One node for a **customer-deployed** 1Password Connect server (Secrets Automation). The handler calls Connect REST on `connectHost`. This is not the 1Password.com website and not a personal vault dump via unofficial clients.
+List vaults is GET /v1/vaults. Get vault is GET /v1/vaults/ and the vault id. List items is GET that vault /items. Get item adds the item id. Create is POST the items path. Replace is PUT. Patch is PATCH with a JSON Patch body. Delete is DELETE. List files and get file sit under the item /files. File content is GET that file /content and can come back as a file reference. Activity is GET /v1/activity.
 
-**Secret-value rule:** never log or emit item `fields[].value`, `passwordDetails`, file `content`, or inline file bytes. `get-item` returns metadata + `secretRef` (full item fields bound as one secret JSON **or** per-field refs — implementer: one `secretRef` for the fields map). `get-file-content` returns type `file` (platform ref-id). PUT/create field values and file bytes come from SQ secret bindings / `file` inputs.
+Keep inline_content false so a file listing does not put the bytes in the JSON. The file content call uses the content path instead.
 
-Requires Secrets Automation + Connect in customer infra. Token is vault-scoped.
+Listen does not call Connect. It is an inbound event. There is no webhook key on this node.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `list-vaults` | GET | `/v1/vaults` | List vaults the token can see |
-| `get-vault` | GET | `/v1/vaults/{vaultUUID}` | Vault metadata |
-| `list-items` | GET | `/v1/vaults/{vaultUUID}/items` | Item summaries (**no** sections/fields) |
-| `get-item` | GET | `/v1/vaults/{vaultUUID}/items/{itemUUID}` | Full item → metadata + `secretRef` |
-| `create-item` | POST | `/v1/vaults/{vaultUUID}/items` | Body: FullItem |
-| `replace-item` | PUT | `/v1/vaults/{vaultUUID}/items/{itemUUID}` | Full replace |
-| `patch-item` | PATCH | `/v1/vaults/{vaultUUID}/items/{itemUUID}` | Partial update |
-| `delete-item` | DELETE | `/v1/vaults/{vaultUUID}/items/{itemUUID}` | Delete item |
-| `list-files` | GET | `/v1/vaults/{vaultUUID}/items/{itemUUID}/files` | File metadata (`inline_content=false`) |
-| `get-file` | GET | `/v1/vaults/{vaultUUID}/items/{itemUUID}/files/{fileUUID}` | File metadata |
-| `get-file-content` | GET | `/v1/vaults/{vaultUUID}/items/{itemUUID}/files/{fileUUID}/content` | Download → type `file` |
-| `list-activity` | GET | `/v1/activity` | Connect API request log |
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token or a password on this port unless it is a secret binding the engine already holds.
 
-Dropped: `/heartbeat`, `/health`, `/metrics` (not catalogued). Do not set `inline_content=true` (returns secret file bytes in JSON).
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: list-vaults, get-vault, list-items, get-item, create-item, replace-item, patch-item, delete-item, list-files, get-file, get-file-content, list-activity, listen.
 
-OpenAPI download (docs): https://i.1password.com/media/1password-connect/1password-connect-api_1.8.1.yaml
+vaultUuid
+The vault. Optional on the port. Required for every vault, item, and file call except list-vaults and list-activity.
+Allowed values: the Connect vault UUID.
 
-## Configuration parameters
+itemUuid
+The item. Optional on the port. Required for get, replace, patch, and delete item, and for file calls.
+Allowed values: the item UUID.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `list-vaults` | no | Chooses the row above |
-| `connectHost` | string | yes | empty | no | Connect origin, `https` only. Example: `https://connect.internal:8443` |
-| `connectToken` | password | yes | empty | yes | Access token. Header `Authorization: Bearer {token}` |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout |
+fileUuid
+The file. Optional on the port. Required for get-file and get-file-content.
+Allowed values: the file UUID.
 
-Headers: `Authorization: Bearer <access_token>`, `Content-Type: application/json` (JSON ops). File download uses the response `Content-Type` from Connect.
+fields
+The item fields for create or replace. Optional.
+Allowed values: a list. Each field has an id and a type. The secret value must come from a secret binding, not from text you type into a log.
 
-## Ports
+filter
+A list filter. Optional. Sent on list-vaults and list-items.
+Allowed values: a Connect filter, such as title eq and then the title in quotes.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | `file` type for uploads and `get-file-content` is OUTPUT `file` |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never field values or file bytes inline |
+title
+The item title. Optional. Sent on create and replace.
+Allowed values: text, such as GitHub.
 
-FUNCTION ports: none.
+category
+The item category. Optional. Sent on create and replace.
+Allowed values: LOGIN, PASSWORD, SECURE_NOTE, CREDIT_CARD, or IDENTITY. Those are the common values named on the node.
 
-## Input fields (by operation)
+tags
+Tags on the item. Optional. Sent on create and replace.
+Allowed values: a list of text.
 
-### `operation = list-vaults`
+urls
+Addresses stored on the item. Optional. Sent on create and replace.
+Allowed values: a list of objects with href, and an optional label.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `filter` | string | no | SCIM-style. Vaults filter by name, e.g. `name eq "Demo Vault"` |
+sections
+Sections on the item. Optional. Sent on create and replace.
+Allowed values: a list of objects with id and label.
 
-### `operation = get-vault`
+files
+Files to attach on create or replace. Optional.
+Allowed values: file references the workflow already holds. Do not paste the bytes into the field.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vaultUUID` | string | yes | Path `vaultUUID` |
+vault
+A vault object when you are not using the path vault id. Optional. Sent on create and replace.
+Allowed values: an object with id.
 
-### `operation = list-items`
+limit
+How many activity rows to return. Optional. Sent on list-activity.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vaultUUID` | string | yes | |
-| `filter` | string | no | SCIM. Items: `title` or `tag`, e.g. `title eq "Example Item"` |
+offset
+How many activity rows to skip. Optional. Sent on list-activity.
+Allowed values: a number.
 
-### `operation = get-item` | `delete-item`
+patch
+The JSON Patch document. Optional on the port. Required in practice for patch-item. Sent as the whole body. There is also a Patch setting.
+Allowed values: a list of operations. Each one has op, path, and value. An example replaces /title.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vaultUUID` | string | yes | |
-| `itemUUID` | string | yes | |
+Output port: output
+You receive this object when the call succeeds. The token is never included. Data may contain secret values. Do not log data.
 
-### `operation = create-item`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Connect returns a status from 200 to 299. It is absent when the call fails.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vaultUUID` | string | yes | Path; also FullItem `vault.id` |
-| `title` | string | yes | |
-| `category` | string | yes | e.g. `LOGIN` |
-| `tags` | string[] | no | |
-| `urls` | object[] | no | `{ href, label, primary }` |
-| `sections` | object[] | no | `{ id, label }` |
-| `fields` | object[] | no | FullItem fields. **`value` must be secret-typed / password**. `purpose`, `type`, `label`, `generate`, `recipe` as docs |
-| `files` | array | no | Each: `name` + `content` type **`file`** (platform ref-id). Handler reads bytes just-in-time; never log |
+http_status
+The status code from Connect.
+Allowed values: a number.
 
-### `operation = replace-item`
+data
+The parsed body. It can contain passwords and other secrets.
+Allowed values: an object. Bind secrets into the secret store. Do not print them.
 
-Same as create-item plus required `itemUUID`. PUT FullItem.
+file
+The downloaded file bytes for get-file-content. Optional.
+Allowed values: a file reference. The bytes are not stored inline.
 
-### `operation = patch-item`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vaultUUID` | string | yes | |
-| `itemUUID` | string | yes | |
-| `patch` | object | yes | Partial Item/FullItem per Connect PATCH semantics. Any `fields[].value` secret-typed |
+Operation
+Required. The call used when input operation is blank. Default list-vaults.
+Allowed values: list-vaults, get-vault, list-items, get-item, create-item, replace-item, patch-item, delete-item, list-files, get-file, get-file-content, list-activity, listen.
 
-### `operation = list-files` | `get-file`
+Connect token
+Required. Sent as a bearer token. Never log it. It can only see the vaults you granted on the Connect server.
+Allowed values: the Connect access token.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vaultUUID` | string | yes | |
-| `itemUUID` | string | yes | |
-| `fileUUID` | string | get-file only | |
+Connect host
+Required. The host only, with no scheme. Calls use TLS.
+Allowed values: a host such as connect.internal:8443.
 
-Always send `inline_content=false` (omit or false).
+inline_content
+Optional. Whether file JSON includes the bytes. Default false. Keep false. File bytes belong on get-file-content.
+Allowed values: true or false. The stored default is the text false.
 
-### `operation = get-file-content`
+Patch
+Optional. A stored JSON Patch list used when the input patch is empty.
+Allowed values: a list of op, path, and value, or an empty list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vaultUUID` | string | yes | |
-| `itemUUID` | string | yes | |
-| `fileUUID` | string | yes | |
+Timeout (seconds)
+Optional. How long to wait for connect and read. Default 25.
+Allowed values: a number of seconds.
 
-### `operation = list-activity`
+When the call fails
+Success sets status to ok. A file download can also fill file. A failure raises an error the workflow can catch, and the token is removed from the message. If data was returned, it can still hold secrets. Do not log it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Query `limit` |
-| `offset` | number | no | Query `offset` |
+INVALID_INPUT means a vault, item, or file id is missing, or a patch is not a JSON Patch list.
 
-## Output fields (by operation)
+AUTH_FAILED means the Connect token was rejected or it cannot see that vault.
 
-Errors: `{ status, message }` from Connect ErrorResponse — map to `{ error, http_status }`. Never include item fields from error bodies.
+RATE_LIMITED means Connect asked you to slow down.
 
-### `list-vaults` / `get-vault` (2xx)
+A name that starts with HTTP_ and a status number means Connect returned an error status. Read http_status. Check the host and that the call used HTTPS.
 
-Vault object: `id`, `name`, `description`, `attributeVersion`, `contentVersion`, `items`, `type` (`EVERYONE` \| `PERSONAL` \| `USER_CREATED`), `createdAt`, `updatedAt`. List: array of those.
-
-### `list-items` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `items` | array | 2xx | Summaries: `id`, `title`, `category`, `tags`, `vault.id`, `createdAt`, `updatedAt`, `version` — **no** `fields`, **no** `sections` content |
-
-### `get-item` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | 2xx | |
-| `title` | string | 2xx | |
-| `category` | string | 2xx | |
-| `tags` | string[] | if present | |
-| `vault` | object | 2xx | `{ id }` only |
-| `createdAt` | string | if present | |
-| `updatedAt` | string | if present | |
-| `version` | number | if present | |
-| `urls` | array | if present | `href`/`label`/`primary` (URLs are not passwords; still minimize) |
-| `sectionLabels` | array | if present | `{ id, label }` only |
-| `fieldMeta` | array | if present | `{ id, type, purpose, label }` — **no** `value` |
-| `secretRef` | string | 2xx | Handle for the fields map (values). **Do not** emit `fields` |
-
-### `create-item` / `replace-item` / `patch-item` (2xx)
-
-Same metadata as `get-item`. Include `id`. **Do not** echo `fields` values; omit `secretRef` unless the operator needs a round-trip (prefer omit).
-
-### `delete-item` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-
-### `list-files` / `get-file` (2xx)
-
-File object: `id`, `name`, `size`, `content_path`, `section` — **never** `content`.
-
-### `get-file-content` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `file` | file | 2xx | Platform ref-id for the downloaded bytes |
-| `name` | string | if known | From Content-Disposition or prior metadata |
-| `contentType` | string | if present | Response Content-Type |
-
-Cap download size (default **8 MiB**). Over cap → `{ error }` without buffering the rest.
-
-### `list-activity` (2xx)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `activity` | array | 2xx | APIRequest: `requestID`, `timestamp`, `action` (`READ`\|`CREATE`\|`UPDATE`\|`DELETE`), `result` (`SUCCESS`\|`DENY`), `actor` (`id`, `account`, `jti`, `userAgent`, `ip`), `resource` (`type`, `vault`, `item`, `itemVersion`) |
-
-`ip` / `userAgent` may be personal data — emit as returned; operator is the controller.
-
-## Legal
-
-- API: https://developer.1password.com/docs/connect/api-reference
-- Canonical also published at https://www.1password.dev/connect/api-reference
-- Terms: https://1password.com/legal/terms-of-service
-- API/SDK Terms: https://1password.com/legal/api-sdk-terms-of-service
-- Rate limits: Connect is customer-hosted; no public cloud RPM. HTTP 401/403/404/413 (inline file too large).
-- PII: item fields, file contents, activity IPs. Vault type `PERSONAL` is the Connect server’s private vault — still not a bulk personal-dump of all users.
-- Official-API-first: Connect only; no 1password.com HTML.
-
-## Implementation notes
-
-- JDK HTTP. TLS required on `connectHost`. `Redirect.NEVER`.
-- Timeouts: connect 10 s, request `timeout_seconds`. JSON body cap **1 MiB**. File download cap **8 MiB**.
-- Retry: no inner loop. 429/5xx/timeout → `{ error, http_status, retry_after_seconds }` (30 default). 413 on inline files should not occur if `inline_content` is false.
-- Never log `connectToken`, field values, file bytes.
-- File upload: resolve `file` ref to bytes in-process; do not put bytes on OUTPUT.
+REQUEST_FAILED means the call did not finish, such as a timeout or a host that cannot be reached.

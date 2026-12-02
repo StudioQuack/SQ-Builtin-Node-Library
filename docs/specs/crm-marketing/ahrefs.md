@@ -1,119 +1,244 @@
-# Ahrefs
+AHREFS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/ahrefs/`
-- **Researched:** 2026-08-20
-- **Official API:** Ahrefs **API v3**. Help Center article “About API v3” updated **18 June 2026**. API v2 is **fully deprecated** and must not be called.
-- **Docs:** https://docs.ahrefs.com/ · Introduction https://docs.ahrefs.com/api/docs/introduction.md · Keys https://docs.ahrefs.com/api/docs/api-keys-creation-and-management.md · Help https://help.ahrefs.com/en/articles/6559232-about-api-v3 · OpenAPI https://docs.ahrefs.com/openapi.json · Terms https://ahrefs.com/terms
-- **Auth:** `api_key` — secret binding: `apiToken` (`Authorization: Bearer`)
+What this node is for
 
-## Scope
+Official Ahrefs API v3 at https://api.ahrefs.com (docs.ahrefs.com OpenAPI 3.0.0). Bearer
+api_token. v2 is fully deprecated. Site Explorer overview is GET
+/v3/site-explorer/metrics (no /overview path).
 
-One mostly-GET node for Ahrefs SEO research. Each tool has its own server: `https://api.ahrefs.com/v3/{tool}{path}`. OpenAPI **3.2.0**, `info.version` **3.0.0** (fetched 2026-08-20). Paid Lite+ plans consume **API units** (minimum **50 units** per billable request). Rank Tracker `/overview` is documented **free (0 units)**. Keys: workspace owner/admin, up to 1,000 keys, **1-year lifetime**. Monetary fields are **USD cents**. There is **no** `/v3/site-explorer/overview` path — catalog `siteExplorer.overview` maps to `/metrics`. `batchAnalysis` is **POST JSON**, not GET. Do not implement Ahrefs Connect OAuth in this node.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `siteExplorer.overview` | GET | `/v3/site-explorer/metrics` | Overview metrics for a target (`select` required). Optional sibling: `/domain-rating` when only DR is needed |
-| `siteExplorer.backlinks` | GET | `/v3/site-explorer/all-backlinks` | Backlink rows (`select` required). Not `/backlinks` |
-| `keywordsExplorer.overview` | GET | `/v3/keywords-explorer/overview` | Keyword metrics |
-| `rankTracker.overview` | GET | `/v3/rank-tracker/overview` | Rank Tracker project overview (**0 API units**) |
-| `serpOverview` | GET | `/v3/serp-overview/serp-overview` | SERP positions (`select`, `keyword`, `country` required) |
-| `batchAnalysis` | POST | `/v3/batch-analysis/batch-analysis` | JSON body: `select` + `targets` (1–100), each target `{ url, mode, protocol }` |
+The node sends the Api Token on the Authorization header, with the prefix Bearer.
 
-v2 is fully deprecated. Do not call it.
+Calls go to https://api.ahrefs.com.
 
-## Configuration parameters
+Timeout Seconds limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `siteExplorer.overview` | no | Chooses the row above |
-| `apiToken` | password | yes | | **yes** | Bearer token from Account settings → API keys |
-| `output` | select | no | `json` | no | `json` (default) or `xml` if the endpoint supports `output=` |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Targets and filters only |
-| `output` | OUTPUT | `{ status, resource }` or `{ error }` | Never echo the Bearer token |
+Operations
 
-FUNCTION ports: none. File payloads: none (JSON/XML text).
+siteExplorer.overview
+Overview metrics for a target (select required). Optional sibling: /domain-rating when
+only DR is needed. The node calls GET https://api.ahrefs.com/v3/site-explorer/metrics.
+Required: target and date. The query string includes target, date, mode, protocol,
+country, volume_mode, traffic_mode, and output.
 
-## Input fields (by operation)
+siteExplorer.backlinks
+Backlink rows (select required). Not /backlinks. The node calls GET
+https://api.ahrefs.com/v3/site-explorer/all-backlinks. Required: target and select. The
+query string includes target, mode, protocol, select, limit, where, order_by, and
+output.
 
-### `operation = siteExplorer.overview | siteExplorer.backlinks`
+keywordsExplorer.overview
+Keyword metrics. The node calls GET
+https://api.ahrefs.com/v3/keywords-explorer/overview. Required: country and select. The
+query string includes keywords, keyword, country, select, limit, and output.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target` | string | yes | Query `target` as documented on the endpoint |
-| `mode` | string | no | `exact` / `prefix` / `domain` / `subdomains` when the path documents `mode` |
-| `select` | string | **yes** | Comma-separated columns from that path’s schema. Drop unused columns to cut units |
-| `limit` | number | no | Row cap; plan max rows (Help Center 2026-06-18): Lite 100, Standard 250, Advanced 500, Enterprise unlimited |
-| `where` | string | no | Official JSON filter syntax |
-| `orderBy` | string | no | Sort |
+rankTracker.overview
+Rank Tracker project overview (0 API units). The node calls GET
+https://api.ahrefs.com/v3/rank-tracker/overview. Required: project_id, select, date, and
+device. The query string includes project_id, select, date, device, and output.
 
-### `operation = keywordsExplorer.overview`
+serpOverview
+SERP positions (select, keyword, country required). The node calls GET
+https://api.ahrefs.com/v3/serp-overview/serp-overview. Required: keyword, country, and
+select. The query string includes keyword, country, select, limit, and output.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `keywords` | string | yes | Keyword or list per `/overview` query params |
-| `country` | string | no | ISO country |
-| `select` | string | yes if the path requires it | Columns |
-| `limit` | number | no | Default 1000 on this path |
+batchAnalysis
+JSON body: select + targets (1, 100), each target { url, mode, protocol }. The node
+calls POST https://api.ahrefs.com/v3/batch-analysis/batch-analysis. Required: targets
+and select. The body also includes order_by, country, volume_mode, top_countries, and
+output when those values are set.
 
-### `operation = rankTracker.overview`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `project` | string | yes | Rank Tracker project identifier as documented |
-| `select` | string | as documented | Columns |
+This port is required. Send one object.
+Per-operation fields. Do not put secrets here.
 
-### `operation = serpOverview`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: siteExplorer.overview, siteExplorer.backlinks,
+keywordsExplorer.overview, rankTracker.overview, serpOverview, and batchAnalysis.
+Default is siteExplorer.overview.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `keyword` | string | yes | Query |
-| `country` | string | yes | ISO 3166-1 alpha-2 |
-| `select` | string | yes | Columns (`position`, `url`, `title`, `traffic`, …). `traffic`/`value` cost extra units |
-| `topPositions` | number | no | Cap organic positions |
-| `type` | string | no | SERP feature filter enum (`organic`, `ai_overview`, …) |
-| `date` | string | no | `YYYY-MM-DDThh:mm:ss` snapshot |
+target
+Domain, URL, or prefix as the endpoint documents. Example: example.com. Required for
+siteExplorer.overview and siteExplorer.backlinks.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = batchAnalysis`
+date
+YYYY-MM-DD report date; required by siteExplorer.overview (/site-explorer/metrics) and
+rankTracker.overview (/rank-tracker/overview). Example: 2026-11-01. Required for
+siteExplorer.overview and rankTracker.overview.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `targets` | object[] | yes | 1–100 items: `{ url, mode: exact\|prefix\|domain\|subdomains, protocol: both\|http\|https }` |
-| `select` | string[] | yes | Field names (`domain_rating`, `org_traffic`, …) |
-| `country` | string | no | ISO country |
-| `volumeMode` | string | no | `monthly` (default) or `average` |
-| `topCountries` | number | no | 1–10 for `org_traffic_top_by_country` |
+mode
+Target mode: domain, prefix. Used when the operation is siteExplorer.overview and
+siteExplorer.backlinks.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+protocol
+Site Explorer protocol: both, http, https. Used when the operation is
+siteExplorer.overview and siteExplorer.backlinks.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP 200 |
-| `resource` | object | success | Endpoint JSON (`metrics`, `backlinks`, `keywords`, …) |
-| `unitsCost` | number | if present in body/headers | For operator logs (numeric only) |
-| `error` | object | 4xx/5xx | `{ code, message, status }` — no token, no raw SERP dumps in logs |
+select
+Comma-separated columns. Required by several Site Explorer and Keywords Explorer ops.
+Required for siteExplorer.backlinks, keywordsExplorer.overview, rankTracker.overview,
+serpOverview, and batchAnalysis.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+limit
+Row limit. Example: 100. Row cap; plan max rows (Help Center 2026-06-18): Lite 100,
+Standard 250, Advanced 500, Enterprise unlimited. Default 1000 on this path. Used when
+the operation is siteExplorer.backlinks, keywordsExplorer.overview, and serpOverview.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-- Terms: https://ahrefs.com/terms · Privacy: https://ahrefs.com/privacy-policy. Usage is subject to Ahrefs ToS; **paid API units are non-refundable**. Use free test queries for development.
-- Rate limit: **60 requests per minute** default; HTTP **429** on burst or dynamic throttling.
-- Contract limits **redistribution of SERP / backlink datasets**. This node returns data to the customer’s workflow only; do not cache wholesale SERP dumps for resale.
-- **(a)** Select only needed `select` fields (units scale with rows × fields). **(b)** Customer owns the Ahrefs workspace and is the controller of queries/targets they submit. **(c)** StudioQuack does not accept Ahrefs ToS on their behalf. **(d)** Never log `apiToken` or full row payloads.
-- Official-API-first: `api.ahrefs.com/v3` only. v2 is dead.
+where
+Per-operation field where. Never put secrets here. Used when the operation is
+siteExplorer.backlinks.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+order_by
+Per-operation field order_by. Never put secrets here. Used when the operation is
+siteExplorer.backlinks and batchAnalysis.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Per-tool OpenAPI: site-explorer, keywords-explorer, rank-tracker, serp-overview, batch-analysis JSON under https://docs.ahrefs.com/reference/ (index https://docs.ahrefs.com/reference/index.json). Pin against those files at build time.
-- JDK `HttpClient` only. `Authorization: Bearer {apiToken}`, `Accept: application/json`. GET query-string except `batchAnalysis` (JSON POST). `output=json` unless the operator asks for xml.
-- Timeouts: connect 10s, read 60s (large backlink rows). Body cap **2 MiB**; if truncated, return `{ error }` asking for a smaller `limit`/`where`.
-- Retry: 429/5xx, max 3, honor `Retry-After`. Default 60 rpm limiter.
-- Errors: 4xx/5xx → `{ error }` on OUTPUT. Map 401 to expired/invalid key (keys last 1 year; invalidated if creator is removed from the workspace).
-- Do not implement “pagination” by silently looping until units are exhausted; one operation = one HTTP call unless INPUT explicitly provides the next `where` cursor the official filter syntax supports.
+output
+Per-operation field output. Never put secrets here. Used when the operation is
+siteExplorer.overview, siteExplorer.backlinks, keywordsExplorer.overview,
+rankTracker.overview, serpOverview, and batchAnalysis.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+keywords
+Keyword or list for Keywords Explorer overview. Used when the operation is
+keywordsExplorer.overview.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+keyword
+SERP query. Required for serpOverview.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+country
+Per-operation field country. Never put secrets here. Required for
+keywordsExplorer.overview and serpOverview.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+project_id
+Rank Tracker project id. Required for rankTracker.overview.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+device
+Ranking device for rankTracker.overview (required there). Example: desktop. Required for
+rankTracker.overview.
+Optional. The value is text.
+Allowed values: desktop, mobile. Leave it empty to omit it.
+
+targets
+Up to 100 targets for batchAnalysis. Required for batchAnalysis.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+volume_mode
+Query-string/request-body parameter volume_mode for operations: siteExplorer.overview,
+batchAnalysis. Used when the operation is siteExplorer.overview and batchAnalysis.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+traffic_mode
+Query-string parameter traffic_mode for operation: siteExplorer.overview. Used when the
+operation is siteExplorer.overview.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+top_countries
+Request-body parameter top_countries for operation: batchAnalysis. Used when the
+operation is batchAnalysis.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON).
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON body. Minimize retained PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: siteExplorer.overview, siteExplorer.backlinks,
+keywordsExplorer.overview, rankTracker.overview, serpOverview, and batchAnalysis.
+Default is siteExplorer.overview.
+
+Api Token
+Stored as api_token. Ahrefs v3 API token. Bearer. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout Seconds
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

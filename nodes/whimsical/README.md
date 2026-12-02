@@ -1,49 +1,137 @@
-# Whimsical
+WHIMSICAL
 
-In-process StudioQuack builtin. Handler: `OfficialApiNode` loading `nodes/whimsical/api_spec.json`.
+What this node is for
 
-## Overview
+Official Whimsical API is limited beta, read-only, OAuth 2.1, support approval required.
+Catalog card_create/card_update are not on the published surface, omitted. Endpoints are
+RPC-style POST. Official docs: https://whimsical.com/learn/integrations/api. OUTPUT is
+{status, http_status, data} or {error}. Secrets never appear on OUTPUT.
 
-Official Whimsical API is limited beta, read-only, OAuth 2.1, support approval required. Catalog card_create/card_update are not on the published surface — omitted. Endpoints are RPC-style POST.
+How it works
 
-- **Official API:** Whimsical API (beta, read-only)
-- **Docs:** https://whimsical.com/learn/integrations/api
-- **Researched:** 2026-08-20
-- **Auth:** `bearer` bound to configuration `access_token` (password / secret). Never place credentials on INPUT.
-- **Folder:** `nodes/whimsical/`
+Choose an operation in the settings, or send operation on the input to override it. The
+node calls https://whimsical.com/api/v1. The Access Token setting is sent as an
+Authorization Bearer token. On success the output has status ok, the HTTP status, and
+data with the parsed body. Leave optional fields blank when you are not using them. Keep
+credentials in the settings. The published Whimsical API is a limited read-only beta and
+uses OAuth 2.1. The published calls are POST /users.get, POST /teams.list, POST
+/files.list, and POST /files.get. This node runs only the operations listed below.
 
-## Operations
+Operations
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `board_get` | POST | `https://whimsical.com/api/v1/files.get` | Official |
-| `board_list` | POST | `https://whimsical.com/api/v1/files.list` | Official |
-| `users_get` | POST | `https://whimsical.com/api/v1/users.get` | Official |
-| `teams_list` | POST | `https://whimsical.com/api/v1/teams.list` | Official |
-| `comments_list` | POST | `https://whimsical.com/api/v1/comments.list` | Official |
+Each name below is a value of operation. The call uses the fields named on that
+operation.
 
-## Ports
+board_get
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — `operation` plus per-op fields | File payloads use type `file` (ref-id) |
-| `output` | OUTPUT | `{ status, http_status, data }` or `{ error }` | Failures never include secrets |
+POST https://whimsical.com/api/v1/files.get. No input field is marked required. Body
+fields: id.
 
-FUNCTION ports: none.
+board_list
 
-## Configuration parameters
+POST https://whimsical.com/api/v1/files.list. No input field is marked required. Body
+fields: parentId.
 
-See `node_definition.json`. Always includes `operation` (select), the auth secret, `timeout_seconds` (default 25), and provider ids listed in the catalog row.
+users_get
 
-## Legal
+POST https://whimsical.com/api/v1/users.get. No input field is marked required. Body
+fields: id.
 
-- Terms: https://whimsical.com/terms
-- Official-API-first: no scrape, no unofficial wrappers.
-- PII may leave the sandbox toward the provider. The operator is the data controller.
-- `listen` / `webhook_listen` are not a StudioQuack Webhook node — use a BPMN message event delivered through the StudioQuack engine's message-event ingress.
+teams_list
 
-## Implementation notes
+POST https://whimsical.com/api/v1/teams.list. No input field is marked required.
 
-- JDK HTTP via OfficialApiNode (no vendor SDK).
-- HTTP 4xx/5xx → `{ error }` on OUTPUT; never throw past dispatch.
-- Extra provider headers (Notion-Version, Harvest-Account-Id, Basecamp User-Agent) are documented engine limits — do not add Java in this task.
+comments_list
+
+POST https://whimsical.com/api/v1/comments.list. No input field is marked required. Body
+fields: itemId.
+
+Input port: input
+
+This port is required. Send one object. Do not put secrets on this port. One Whimsical
+official API call. Do not put secrets on this port. Example: {"operation":"board_get"}.
+
+operation
+
+Which official HTTP verb to run. Overrides instance operation when non-blank. Accepted
+values: 'board_get', 'board_list', 'users_get', 'teams_list', 'comments_list'.
+listen/trigger/webhook_listen never open a socket, they return an error telling you to
+use a workflow message event. Example: 'board_get'. Optional.
+Allowed values: board_get, board_list, users_get, teams_list, and comments_list.
+
+id
+
+File or user id. board_get / users_get. Example: a Whimsical file id. Optional.
+Allowed values: text.
+
+parentId
+
+Parent folder id for board_list. Omit for the workspace root. Optional.
+Allowed values: text.
+
+itemId
+
+Item id for comments_list. Optional.
+Allowed values: text.
+
+Output port: output
+
+The node returns one object on this port. node result object. Success: status='ok',
+http_status, data (parsed JSON). Example: {"status":"ok","http_status":200,"data":{}}.
+Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED,
+RATE_LIMITED, an HTTP status code, REQUEST_FAILED); secrets are redacted.
+
+status
+
+Present on HTTP 2xx. Accepted values: 'ok'. Example: 'ok'. Optional.
+Allowed values: ok.
+
+http_status
+
+Provider HTTP status code. Example: 200. Optional.
+Allowed values: a number.
+
+data
+
+Parsed JSON body from the official API, or the raw string when not JSON. Example: {}.
+Optional.
+Allowed values: an object.
+
+Settings
+
+These values are stored on the node. A matching input field overrides the setting when
+the call says it does.
+
+Operation
+
+Default official API call for this instance when input.operation is blank. Accepted
+values: board_get, board_list, users_get, teams_list, comments_list. Default: board_get.
+Example: board_get. Required.
+Allowed values: board_get, board_list, users_get, teams_list, and comments_list.
+Default: board_get.
+
+Access Token
+
+Provider credential for auth.type=bearer (configKey access_token). REQUIRED secret,
+StudioQuack secret binding only; never put this on INPUT. Never logged. Example:
+'redacted-token'. Store this as a credential. Do not send it on the input.
+Allowed values: a secret.
+
+Timeout (seconds)
+
+Connect+read timeout for the official HTTPS call. Positive integer. Blank/0/negative →
+25. Example: 25. Optional.
+Allowed values: a number. Leave it blank when you do not want to send one.
+Default: 25.
+
+When the call fails
+
+A failed call raises a workflow error that an error boundary event can catch. The code
+is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP followed by the status code, or
+REQUEST_FAILED. Secrets are removed from the message. Check the credential, the
+operation or action name, and every field that the chosen call requires. If the call
+times out, raise the timeout setting or send a smaller request. node result object.
+Success: status='ok', http_status, data (parsed JSON). Example:
+{"status":"ok","http_status":200,"data":{}}. Errors raise a workflow error for the error
+boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status code,
+REQUEST_FAILED); secrets are redacted.

@@ -1,144 +1,156 @@
-# Wix Stores
+WIX STORES
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/wix/`
-- **Researched:** 2026-08-20
-- **Official API:** Wix REST — **eCommerce Orders v1** (`ecom/v1/orders`) + **Stores Catalog V1 reader** (`stores-reader/v1/products`) + **Stores Catalog V3 Inventory Items** (`stores/v3/inventory-items`). Host `https://www.wixapis.com`.
-- **Docs:** Search orders: https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/orders/orders/search-orders — Get order: https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/orders/orders/get-order — Query products: https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog/query-products — Get product: https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog/get-product.md — Inventory update (V3): https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/inventory-items-v3/update-inventory-item — OAuth: https://dev.wix.com/docs/build-apps/develop-your-app/access/authentication/use-oauth — Webhooks: https://dev.wix.com/docs/build-apps/develop-your-app/api-integrations/events-and-webhooks/about-webhooks
-- **Auth:** OAuth 2 — secret binding: `oauth_client_secret` (and `oauth_refresh_token` when using the authorization-code grant)
+What this node is for
+This node searches and reads Wix eCommerce orders, queries and reads catalog products through the stores reader, and updates one inventory item. You supply a site access token that is already refreshed. A public app still needs Wix app review. Catalog search on stores v3 is not used here.
 
-## Scope
+How it works
+Calls go to https://www.wixapis.com. The token is sent as a bearer token. The site id is sent as wix-site-id on every site call.
 
-One node for a merchant-owned Wix site with **Wix Stores** installed. The customer owns the site and the Wix app instance.
+Order search is POST /ecom/v1/orders/search. Wix documents that method. The filter, sort, limit, and cursor you send are nested under search: filter and sort under search, and limit and cursor under search.cursorPaging. Wix defaults the sort to createdDate descending and the page size to 100. By default the search leaves out orders whose status is PENDING or REJECTED. Ask for those statuses in the filter if you need them. The search never returns INITIALIZED. Read that order with order get.
 
-**App review:** public App Market apps go through Wix app review (demo access, permissions, webhooks). Self-installed / custom apps used by the merchant who created them can call the same REST host without a Market listing. This is **not** a DO NOT BUILD — it is a distribution gate. Official webhook behaviour: https://dev.wix.com/docs/build-apps/develop-your-app/api-integrations/events-and-webhooks/about-webhooks . Terms: https://www.wix.com/about/terms-of-use (revised 2026-07-09).
+One order is GET /ecom/v1/orders/ and the id. Product query is POST /stores-reader/v1/products/query. Filter and sort are nested under query, and paging is query.paging. One product is GET /stores-reader/v1/products/ and the id.
 
-Storefront webhooks are the `trigger` operation on this same node. Wix delivers signed JWT webhooks to URLs registered on the app (Developers Center). The node’s `trigger` records topic + ingress URL and documents dashboard registration (the supported public mechanism). Do not invent a sibling trigger node.
+Inventory update is PATCH /stores/v3/inventory-items/ and the inventory item id. The body is nested under inventoryItem: id, revision, quantity, and trackQuantity.
 
-Catalog version: **never call `/stores/v3/` product endpoints on a Catalog V1 site** (Wix returns `428 Precondition Required`). Starting product ops use the **V1 reader**. Inventory update uses **V3 Inventory Items**; if the site is V1-only, return `{ error }` instructing the merchant (do not guess a V2 path).
+The same names exist as settings. Use the input when the value changes on each run. For revision, the setting is used only when the input revision is blank. Inventory v3 rejects an update whose revision is not the current one. Read the item, then send that revision unchanged. It increases by 1 on every update.
 
-Card capture is **not** this node. Cross-ref `docs/catalog/finance-accounting.md`. Marketing profiles: Klaviyo node in `docs/catalog/crm-marketing.md` if used.
+If you choose trigger, the node does not call Wix. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `order_list` | POST | `/ecom/v1/orders/search` | Cursor search (default limit 100, max 100). Does not return `INITIALIZED`; `PENDING`/`REJECTED` need an explicit filter |
-| `order_get` | GET | `/ecom/v1/orders/{id}` | One order by GUID |
-| `product_list` | POST | `/stores-reader/v1/products/query` | Up to 100 products (Catalog V1 query) |
-| `product_get` | GET | `/stores-reader/v1/products/{id}` | One product GUID |
-| `inventory_update` | PATCH | `/stores/v3/inventory-items/{inventoryItem.id}` | Set quantity or in-stock flag. Requires current `revision` |
-| `trigger` | n/a (app dashboard) | Wix webhook events | Bind HTTPS message-event ingress to order/product/inventory events. See notes |
+Input port: input
+This port is required for the HTTP calls. Send one object.
 
-## Configuration parameters
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: order_list, order_get, product_list, product_get, inventory_update, trigger.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `order_list` | no | Chooses the row above |
-| `site_id` | string | yes | | no | Wix site id. Sent as `wix-site-id` on every site-level REST call. |
-| `oauth_client_id` | string | yes | | no | Wix app id |
-| `oauth_client_secret` | password | yes | | yes | App secret. Token URL `POST https://www.wixapis.com/oauth2/token` |
-| `grant_type` | select | yes | `refresh_token` | no | `refresh_token` (authorization code apps) or `client_credentials` (app-instance) |
-| `oauth_refresh_token` | password | when refresh_token | | yes | Refresh token from merchant install |
-| `instance_id` | string | when client_credentials | | no | App instance id from App Instance Installed (not a password, but treat as sensitive) |
-| `timeout_seconds` | number | no | `25` | no | Per-request timeout |
+id
+The order id or the product id. Optional on the port. Required for order_get and product_get.
+Allowed values: the Wix id.
 
-Access tokens last **4 hours** (official OAuth doc). Refresh in-process; never persist the access token on OUTPUT.
+inventory_item_id
+The inventory item to update. Optional on the port. Required for inventory_update. Nested as inventoryItem.id.
+Allowed values: the inventory item id.
 
-## Ports
+filter
+A Wix query filter. Optional. On order_list it is sent as search.filter. On product_list it is sent as query.filter.
+Allowed values: an object. An example is a status of APPROVED. Order search can filter status, paymentStatus, fulfillmentStatus, createdDate, and updatedDate, among the fields Wix marks as searchable.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Secrets never on this port |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+sort
+Sort rules. Optional. On order_list it is sent as search.sort. On product_list it is sent as query.sort.
+Allowed values: a list of up to 4 objects. Each object has fieldName and order. Order is ASC or DESC.
 
-FUNCTION ports: none. File payloads: none on starting verbs.
+limit
+How many orders to return. Optional. Sent on order_list as search.cursorPaging.limit. Wix defaults this to 100 when you omit it.
+Allowed values: a number from 0 to 100.
 
-## Input fields (by operation)
+cursor
+The next or previous page token. Optional. Sent on order_list as search.cursorPaging.cursor.
+Allowed values: the cursor from pagingMetadata on the previous response. Leave it empty on the first page. Wix limits the token length.
 
-### `operation = order_list`
+paging
+Page size and offset for products. Optional. Sent on product_list as query.paging.
+Allowed values: an object with limit and offset, such as limit 50 and offset 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Cursor page size, default `100`, max `100` |
-| `cursor` | string | no | `pagingMetadata.cursors.next` |
-| `filter` | object | no | Wix query-language filter (e.g. `{ "status": "APPROVED" }`). Default search **omits** `PENDING` and `REJECTED` |
-| `sort` | array | no | Up to 4 sorts; default `createdDate` `DESC` |
+trackQuantity
+Whether Wix tracks a quantity for this inventory item. Optional. Sent on inventory_update as inventoryItem.trackQuantity. Default false.
+Allowed values: true or false.
 
-### `operation = order_get`
+revision
+The current inventory revision. Optional on the port. Required for inventory_update. Nested as inventoryItem.revision. If this is blank, the Revision setting is sent instead.
+Allowed values: the revision string from the item, such as 1. Do not invent the next number. Send the current value.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Order GUID |
+quantity
+The stock count for a quantity-tracked item. Optional. Sent on inventory_update as inventoryItem.quantity. If this is blank, the Quantity setting is used when that setting is set.
+Allowed values: an integer from minus 99999 to 99999.
 
-### `operation = product_list`
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Default/max `100` |
-| `offset` | number | no | Offset paging |
-| `filter` | string/object | no | V1 query filter |
-| `include_variants` | boolean | no | Include variants |
-| `include_hidden_products` | boolean | no | Requires manage-products permission |
-| `include_merchant_specific_data` | boolean | no | Cost/profit — requires manage-products |
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Wix returns a status from 200 to 299.
 
-### `operation = product_get`
+http_status
+The status code from Wix.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Product GUID |
-| `include_merchant_specific_data` | boolean | no | Merchant fields |
+data
+The parsed body, or the webhook event. Orders contain buyer details. Do not write those values to a log.
+Allowed values: an object.
 
-### `operation = inventory_update`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `inventory_item_id` | string | yes | Inventory item GUID (path) |
-| `revision` | string | yes | Current revision (optimistic concurrency) |
-| `quantity` | number | one of | Tracked qty (`-99999`…`99999`). Mutually exclusive with `in_stock` |
-| `in_stock` | boolean | one of | Status tracking (unlimited / made-to-order). Mutually exclusive with `quantity` |
-| `reason` | string | no | `ORDER` / `MANUAL` / `REVERT_INVENTORY_CHANGE` |
-| `preorder_enabled` | boolean | no | Preorder flag (not for digital/subscriptions) |
+Operation
+Required. The call used when input operation is blank. Default order_list.
+Allowed values: order_list, order_get, product_list, product_get, inventory_update, trigger.
 
-### `operation = trigger`
+Access Token
+Required. A site access token that is already refreshed. Sent as a bearer token. Never log it. The token needs read orders for search, and the matching write scope for an inventory update.
+Allowed values: the Wix access token for this site.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | select | yes | `describe` (return the ingress URL + required event names) or `verify_sample` (validate a posted JWT payload shape — no secret echo) |
-| `topic` | string | yes | Core: Wix eCom **Order Created** / **Order Updated** / **Order Canceled**; Stores **Product Changed**; Inventory changed (Catalog V3 events when the site is V3) |
-| `callback_url` | string | yes | HTTPS message-event ingress to paste in the Wix Developers Center → Webhooks |
+Site Id
+Required. Sent as wix-site-id on every site call.
+Allowed values: the Wix site id.
 
-Wix webhook HTTP timeout is **1250 ms**; the ingress must 200 immediately. Failures retry up to 12 times on Wix’s published schedule.
+Filter
+Optional. A stored Wix query filter. Same meaning as the input filter: search.filter for orders, query.filter for products.
+Allowed values: an object, or empty.
 
-## Output fields (by operation)
+Sort
+Optional. A stored sort list. Same meaning as the input sort.
+Allowed values: a list of up to 4 objects with fieldName and order ASC or DESC, or empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok` |
-| `orders` | array | `order_list` | Order summaries (`id`, `number`, `createdDate`, `paymentStatus`, `fulfillmentStatus`) — buyer PII may be present; do not log |
-| `order` | object | `order_get` | Full order (line items, addresses) |
-| `paging_metadata` | object | `order_list` | Cursors / hasNext |
-| `products` | array | `product_list` | Product summaries (`id`, `name`, `slug`, `visible`, `productType`, `sku`) |
-| `product` | object | `product_get` | Product + optional variants |
-| `inventory_item` | object | `inventory_update` | Updated item (`id`, `revision`, `quantity`/`inStock`, `availabilityStatus`) |
-| `webhook_setup` | object | `trigger` describe | `{ callback_url, topic, instructions }` — no secrets |
-| `error` | string | failure | Mapped error. Never tokens |
+Limit
+Optional. A stored order page size. Same meaning as the input limit.
+Allowed values: a number from 0 to 100, or empty. Wix uses 100 when the limit is omitted.
 
-## Legal
+Cursor
+Optional. A stored order page cursor. Same meaning as the input cursor. Leave it empty on the first page.
+Allowed values: a cursor string, or empty.
 
-- Wix Terms of Use: https://www.wix.com/about/terms-of-use — Privacy: https://www.wix.com/about/privacy
-- App Market / review: public apps must satisfy Wix’s review checklist (permissions least-privilege, working OAuth, documented webhooks). Custom merchant-only apps still accept the Wix Terms by using the APIs.
-- Rate limits: the previously linked REST “about rate limits” article **404’d on 2026-08-20** (`https://dev.wix.com/docs/rest/articles/getting-started/about-rate-limits`). Treat quotas as **unpublished in docs**; honor HTTP **429** and any `Retry-After`. Do not guess numeric buckets.
-- PII: orders include buyer email, phone, and addresses. Minimize filters. Never log PII or OAuth secrets.
-- PCI: eCom orders record payment **status**, not PAN. Cross-ref `docs/catalog/finance-accounting.md` (Wix Payments / Stripe / PayPal as configured by the merchant).
-- Official-API-first: `www.wixapis.com` REST only. No Editor scrape.
+ID
+Optional. A stored resource id for order_get or product_get when you want it kept on the node.
+Allowed values: the Wix id, or empty.
 
-## Implementation notes
+Paging
+Optional. A stored product page object. Same meaning as the input paging.
+Allowed values: an object with limit and offset, or empty.
 
-- JDK HTTP only. No Wix SDK. `Authorization: {access_token}` (Wix examples omit the `Bearer` prefix — send the token exactly as Create Access Token returns it; if a 401 indicates a scheme mismatch, retry once with `Bearer ` — document the working variant in the node README when built).
-- Token POST `https://www.wixapis.com/oauth2/token` with `grant_type`, `client_id`, `client_secret`, plus `refresh_token` or `instance_id`. Cache access tokens in memory for the invoke only.
-- Timeout 25s. Body cap 8 MiB. Order search / product query max 100 rows.
-- HTTP 401/403/404/428 (wrong catalog version)/429/5xx → `{ error }` on OUTPUT. Never throw past dispatch. 428 on V3 inventory: tell the operator the site is Catalog V1.
-- `trigger`: verify Wix JWT (app public key) on ingress; 401 on bad signature. 200 within 1250 ms. Deduplicate by event id if present (retries can duplicate).
-- Never log client secrets, refresh tokens, access tokens, instance ids, buyer emails, or addresses. Log operation, HTTP status, and GUIDs only.
+Inventory Item ID
+Optional. A stored inventory item id for inventory_update.
+Allowed values: the inventory item id, or empty. The call requires this id from the input or from this setting.
+
+Revision
+Optional. Used for inventory_update only when the input revision is blank. Inventory v3 needs the item's current revision.
+Allowed values: the current revision string, or empty.
+
+Quantity
+Optional. A stored stock level used when the input quantity is blank.
+Allowed values: an integer from minus 99999 to 99999, or empty. Only quantity-tracked items use it.
+
+Trackquantity
+Optional. Whether Wix tracks quantity. Same meaning as the input trackQuantity. Nested as inventoryItem.trackQuantity.
+Allowed values: true or false, or empty.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means an id is missing, the inventory revision is missing or stale, limit is outside 0 to 100, or sort has more than 4 rules.
+
+AUTH_FAILED means the token was rejected, it is expired, or wix-site-id does not match the token.
+
+RATE_LIMITED means Wix asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Wix returned an error status. A wrong revision is a common inventory failure. Read the item again and send the new revision.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

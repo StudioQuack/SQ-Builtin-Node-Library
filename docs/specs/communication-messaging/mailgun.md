@@ -1,133 +1,200 @@
-# Mailgun
+MAILGUN
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/mailgun/`
-- **Researched:** 2026-08-20
-- **Official API:** Mailgun Email API (URI-versioned; send `v3`, logs `v1`, domain webhooks `v3`/`v4`)
-- **Docs:** [API overview / regions](https://documentation.mailgun.com/docs/mailgun/api-reference/api-overview) · [Send messages](https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/POST_v3--name--messages) · [Logs (current)](https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/logs/post-v1-analytics-logs) · [Securing webhooks](https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/securing-webhooks) · [Authentication](https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth)
-- **Auth:** `api_key` — secret binding: `api_key` (HTTP Basic username `api`)
+What this node is for
+Mailgun via the official Mailgun API v3. Base https://{region} (api.mailgun.net US,
+api.eu.mailgun.net EU, api.au.mailgun.net AU).
 
-## Scope
+How it works
+Docs:
+https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages.
+Basic auth username is the literal api. send-email posts multipart/form-data (bodyFormat
+multipart) as Mailgun documents; pass attachment as the platform file list [{kind,
+mime_type, source, data, url, name}] (one part per item; a single ContentBlock and
+legacy {dataBase64, url, fileName, contentType} still accepted). this node
+(api_spec.json). OUTPUT is {status,http_status,data} or {error}. Attachments use type
+file. Inbound webhooks: selecting the :listen operation (listen) via webhook_key
+($webhookKeyRef) blocks the canvas INPUT port and compiles as a webhook-triggered
+Message Start (or binds to any Activity's MESSAGE Boundary Event). The host comes from
+the settings, because the definition does not fix a single address. The api_user and
+api_key settings are sent as HTTP basic authentication. If timeout_seconds is empty, the
+call waits 25 seconds. Each operation does one call. The public Mailgun send API
+requires one of text, html, amp-html, or a template, and it uses HTTP basic
+authentication. This node sends with the key in its settings. If a field below lists
+fewer body choices, those are the ones the product accepts.
 
-Sends mail and reads delivery events for one Mailgun **sending domain**. Base URL is **region-bound**: US `https://api.mailgun.net`, EU `https://api.eu.mailgun.net`. Message data never leaves the region; API keys are global. `listen` is Mailgun Event Webhooks (delivered / permanent_fail / temporary_fail / complained / unsubscribed / opened / clicked), verified with the **HTTP webhook signing key** (not the API key). Same node, never a sibling.
+send-email
+Sends POST /v3/{domain}/messages. This call needs to.
 
-**Do not build:** GET `/v3/{domain}/events` as the primary event surface (official docs: **deprecated** in favor of Logs API `POST /v1/analytics/logs`); Validate / Optimize products; mailing-list CRUD; inbound Routes MIME store; SMTP relay (use the Email node); Alerts webhook signing keys (different product).
+get-event
+Sends GET /v3/{domain}/events. This call has no required input fields of its own.
 
-## Operations (`operation` config values)
+list-events
+Sends GET /v3/{domain}/events. This call has no required input fields of its own.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `send-email` | POST | `/v3/{domain}/messages` | `multipart/form-data` send. Need `text`, `html`, `amp-html`, or `template`. |
-| `get-event` | POST | `/v1/analytics/logs` | One event: Logs query filtered by `message-id` (or event id) + tight time window. |
-| `list-events` | POST | `/v1/analytics/logs` | Page of events for the domain / filters. |
-| `listen` | POST (inbound) | Domain or account webhook → ingress | HMAC-SHA256(`timestamp` + `token`) with webhook signing key. |
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-Seed names `get-event` / `list-events` are kept; they map to the **Logs API**, not the deprecated Events GET.
+Input port: input
+This port is required. One Mailgun operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. File payloads are type file. Example:
+{"operation":"send-email"}.
 
-## Configuration parameters
+operation
+Which official call to run. EXACT values: send-email, get-event, list-events, listen.
+listen (:listen role) is configured on the node via webhook_key ($webhookKeyRef) for
+inbound webhooks (blocks the canvas INPUT port). Example: first verb.
+This field is required. The default is send-email.
+Allowed values: any text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-email` | no | Chooses the row above |
-| `api_key` | password | yes | — | **yes** | Private API key. Basic auth password; username is literal `api`. Domain Sending Keys may only call `/messages`. Events/logs/webhooks need an account key. |
-| `domain` | string | yes | — | no | Sending domain (e.g. `mg.example.com`) |
-| `base_url` | select | yes | `https://api.mailgun.net` | no | `https://api.mailgun.net` (US) or `https://api.eu.mailgun.net` (EU). Must match where the domain was created. |
-| `webhook_signing_key` | password | `listen` | — | **yes** | HTTP webhook signing key from API Keys. Not the API key. |
-| `register_webhook` | boolean | no | `false` | no | If true, `listen` POSTs `/v3/domains/{domain}/webhooks` (or `/v1/webhooks` account-level) |
-| `webhook_url` | string | when registering | — | no | HTTPS StudioQuack ingress URL |
-| `timeout_seconds` | number | no | `25` | no | Connect+read. 0 / negative / blank → 25 |
+from
+Sender. Official from. send-email. Example: Ada <ada@example.com>. Also config domain
+default sender when set.
+This field is optional.
+Allowed values: any text.
 
-## Ports
+to
+Recipients, comma-separated. Official to. send-email required. Example: bob@example.com,
+Cary <cary@example.com>.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo `api_key` / signing key |
+subject
+Subject. Official subject. send-email.
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none. Attachments: `file` ref-ids; handler streams into multipart `attachment` parts. Never inline bytes.
+text
+Plain-text body. Official text. send-email.
+This field is optional.
+Allowed values: any text.
 
-## Input fields (by operation)
+html
+HTML body. Official html. send-email.
+This field is optional.
+Allowed values: any text.
 
-### `operation = send-email`
+attachment
+Files for send-email. Multipart part name attachment.
+This field is optional.
+Allowed values: a file.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `from` | string | yes | RFC 5322 mailbox, authorized on the domain |
-| `to` | array of string | yes | Recipients |
-| `cc` / `bcc` | array of string | no | Cc / Bcc |
-| `subject` | string | no | Subject |
-| `text` | string | one of text/html/template | Plain body |
-| `html` | string | one of text/html/template | HTML body |
-| `template` | string | one of | Stored template name |
-| `template_variables` | object | no | `t:variables` JSON |
-| `attachments` | array of `{file, filename?, mime_type?}` | no | `file` = ref-id → multipart `attachment` |
-| `inline` | array of `{file, filename?, content_id}` | no | Inline CID images (`file` ref-id) |
-| `tags` | array of string | no | `o:tag` (max per account plan) |
-| `user_variables` | object | no | `v:` custom vars echoed on webhooks |
-| `testmode` | boolean | no | `o:testmode` |
-| `require_tls` | boolean | no | `o:require-tls` |
+event
+Event filter for get-event / list-events. Example: delivered.
+This field is optional.
+Allowed values: any text.
 
-Send options (`o:`, `h:`, `v:`, `t:`) total **≤ 16 KB**.
+cc
+Cc, comma-separated. Official cc. send-email.
+This field is optional.
+Allowed values: any text.
 
-### `operation = get-event`
+bcc
+Bcc, comma-separated. Official bcc. send-email.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | one of message_id / event_id | Mailgun id from send (`id` in send response) |
-| `event_id` | string | one of | Log item id if known |
-| `start` / `end` | string | no | RFC 2822 window (default last 24h) |
-| `duration` | string | no | e.g. `1d`, `2h` — if set, overwrites start |
+recipient
+Recipient filter for get-event.
+This field is optional.
+Allowed values: any text.
 
-### `operation = list-events`
+limit
+Page size for get-event / list-events. Example: 50.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `start` / `end` | string | no | RFC 2822 |
-| `duration` | string | no | e.g. `1d` |
-| `events` | array of string | no | e.g. `delivered`, `failed`, `complained` |
-| `recipient` | string | no | Filter |
-| `limit` | number | no | Page size (default 50) |
-| `page_token` | string | no | Logs pagination token |
+begin
+Start RFC-2822 or Unix timestamp for list-events.
+This field is optional.
+Allowed values: any text.
 
-### `operation = listen`
+end
+End timestamp for list-events.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `event_types` | array of string | no | Domain webhook names: `accepted`, `delivered`, `permanent_fail`, `temporary_fail`, `opened`, `clicked`, `unsubscribed`, `complained`. Default: delivered + fails + complained. |
-| `payload` | object | inbound | Body `{ signature, event-data }` |
+reply_to
+Reply-To. Wired to multipart field h:Reply-To on send-email.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+o:tag
+Mailgun o:tag for send-email. Example: welcome.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `id` | string | send-email | Mailgun message id (`<…@domain>`) |
-| `message` | string | send-email | Provider queued text |
-| `event` | object | get-event | First matching log item |
-| `events` | array | list-events / listen | Log or webhook `event-data` objects |
-| `next_page_token` | string | list-events | Pagination |
-| `error` | string | failure | Never secrets |
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Inbound
+webhook events (:listen) emit normalized event data on output. Secrets never appear.
+Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED,
+RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-## Legal
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
 
-- [Mailgun Terms of Service](https://www.mailgun.com/legal/terms/) and [Acceptable Use](https://www.mailgun.com/legal/aup/)
-- **EU vs US:** pick `base_url` to match domain region. Message bodies, events, suppressions stay in-region ([overview](https://documentation.mailgun.com/docs/mailgun/api-reference/api-overview)).
-- Recipients and event payloads are personal data. Honor complaints (`complained`) and unsubscribes; keep sending to complained addresses is AUP/CAN-SPAM risk.
-- Rate limits: `X-RateLimit-Limit` / `Remaining` / `Reset`. HTTP 429 → wait until Reset.
-- Official-API-first: JDK HTTP to the configured Mailgun host only.
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-## Implementation notes
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-- JDK HTTP only. No Mailgun SDK.
-- Auth: `Authorization: Basic base64("api:" + api_key)`.
-- Send: `multipart/form-data` (not JSON). Resolve `file` refs into parts named `attachment` / `inline`.
-- Logs: JSON POST `/v1/analytics/logs`. Always include a domain filter matching config `domain`.
-- **Webhook verify:** HMAC-SHA256 of `timestamp` concatenated with `token` (no separator), key = `webhook_signing_key`, hex compare to `signature.signature` (constant-time). Reject if timestamp skew > 15 minutes. Cache `token` to drop replays. Subaccount payloads may include `parent-signature`.
-- `listen` same node; StudioQuack message-event ingress. Register domain webhooks with POST `/v3/domains/{domain}/webhooks` (`id` = event name, `url`). Changes can take up to 10 minutes.
-- Retry 429/5xx with jitter, max 3. Map 401/403 to `{ error }` (wrong region or sending-only key used for logs).
-- Errors never throw past dispatch.
+Settings
 
-### Example
+Operation
+Default operation when INPUT omits operation. EXACT: send-email, get-event, list-events,
+listen. Selecting listen (:listen role) reveals webhook_key ($webhookKeyRef), blocks the
+canvas INPUT port, and compiles as a webhook-triggered Message Start or Activity MESSAGE
+Boundary Event.
+This setting is required. The default is send-email.
+Allowed values: send-email (Send Email), get-event (Get Event), list-events (List
+Events), or listen (Listen (Incoming)), which waits for an inbound event.
 
-Send success: `{ "status": "ok", "id": "<msg@mg.example.com>", "message": "Queued. Thank you." }`.
+API key
+Stored name: api_key. Mailgun private API key. HTTP Basic api:KEY. StudioQuack secret.
+Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
+
+Auth username
+Stored name: api_user. Username / account id for HTTP Basic (api_user). Paired with the
+password secret. Mailgun EXACT value: api.
+This setting is required. The default is api.
+Allowed values: any text.
+
+domain
+Sending domain (e.g. mg.example.com). Path {domain}.
+This setting is required.
+Allowed values: any text.
+
+Region
+Mailgun API host for the account's region, without scheme; substituted into baseUrl
+https://{region}. EXACT: api.mailgun.net (US, default), api.eu.mailgun.net (EU),
+api.au.mailgun.net (AU). A domain only works on the region it was created in. Example:
+api.eu.mailgun.net.
+This setting is required. The default is api.mailgun.net.
+Allowed values: api.mailgun.net, api.eu.mailgun.net, or api.au.mailgun.net.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
+
+Webhook Key
+Stored name: webhook_key. Engine Webhook API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node. Keep it as a secret. Do not put it on the input.
+This setting is optional.
+Allowed values: a webhook key from this product.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

@@ -1,54 +1,75 @@
-# Summarize
+Summarize
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/summarize/`
-- **Researched:** 2026-08-20
-- **Official API:** IEEE 754 + RFC 8259 (in-process — no third-party network API)
-- **Docs:** https://www.rfc-editor.org/rfc/rfc8259
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `OfficialApiNode` via `api_spec.json` (`SQ_TEMPLATE_ID_SUMMARIZE`)
+What this node is for
 
-## Scope
+In-process sum/count/avg/min/max/concat over listed fields. No network.
 
-Computes aggregations (sum, count, avg, min, max, concat) on `items` for `fields`.
-Each `items` element may be a JSON object, a JSON array (positional columns), or a string
-row: CSV (`a,b` header then `2,2`), `field=value`, `field:value`, tab/newline-separated
-values, or a scalar when exactly one field is configured.
-Without `fields`, only whole-batch `count` is supported.
+How it works
 
+Set the settings, then send one object on the input port. If the input includes operation, that value overrides the setting. The node returns one object on the output port. Operation names: summarize.
 
-## Operations (`operation` config values)
+Input port: input
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `summarize` | in-process | IEEE 754 | Stats over fields |
+This port is required. Send one object. One Summarize operation. Set operation (or rely on config). Secrets stay in settings. Example operation: 'summarize'.
 
-## Configuration parameters
+items
+Rows to summarize. Required.
+Required.
+Allowed values: a list.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | summarize | no | Verb |
-| `fields` | string | no | | no | Columns |
-| `aggregations` | string | no | ["count"] | no | Fns |
-| `timeout_seconds` | number | no | 25 | no | Run budget |
+fields
+Field names. Required for aggregations other than whole-batch count.
+Optional.
+Allowed values: a list.
 
-## Ports
+aggregations
+sum or count or avg or min or max or concat.
+Optional.
+Allowed values: a list.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+Output port: output
 
-FUNCTION ports: none.
+You receive one object on this port when the node finishes. Result as JSON (status/data). Secrets redacted. File-producing ops also set file (type file). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status error, REQUEST_FAILED); secrets are redacted.
 
-## Legal
+status
+Present on success.
+Optional.
+Allowed values: ok.
 
-- No third-party API.
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional.
+Allowed values: an object.
 
-## Implementation notes
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional.
+Allowed values: a number.
 
-- Division by zero → error object. Concat size-capped.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+Settings
+
+Operation
+Which capability to run. Required. Example: 'summarize'.
+Required.
+Default: summarize.
+Allowed values: summarize.
+
+Fields
+JSON array of field names. Example: '["amount"]'.
+Optional.
+Allowed values: text.
+
+Aggregations
+JSON array from sum or count or avg or min or max or concat. Default '["count"]'.
+Optional.
+Allowed values: text.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or below the sandbox request budget. Example: 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+This work runs in the engine and does not call a remote service. INVALID_INPUT means the object you sent is missing a field or has the wrong shape. REQUEST_FAILED means the work did not finish, including a timeout. The error does not include secrets. http_status is absent because there is no HTTP call.

@@ -1,64 +1,254 @@
-# Moonshot Kimi
+MOONSHOT KIMI
 
-Official Kimi Open Platform node (`templateId` from `node_definition.json` `_id`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
 
-## Official API
+This node calls Kimi for chat, image analysis, and the model list. The international host and
+the China host use different keys.
 
-- **Name / version:** Kimi Open Platform HTTP API (OpenAI-compatible Chat Completions). OpenAPI `info.version` 1.0.0
-- **Origin (intl):** `https://api.moonshot.ai/v1`
-- **Origin (China):** `https://api.moonshot.cn/v1`
-- **Docs:** [API overview](https://platform.kimi.ai/docs/api/overview) · [Create chat completion](https://platform.kimi.ai/docs/api/chat) · [List models](https://platform.kimi.ai/docs/api/list-models) · [Vision](https://platform.kimi.ai/docs/guide/use-kimi-vision-model) · [Upload file](https://platform.kimi.ai/docs/api/files-upload) · [Models](https://platform.kimi.ai/docs/models)
-- **Auth:** StudioQuack secret `api_key` → `Authorization: Bearer`. Never on INPUT. Never logged.
+How it works
 
-## Scope
+Intl host api.moonshot.ai vs China api.moonshot.cn, keys are not interchangeable.
+File/image/video use type file. The node sends api_key on the Authorization header, using the
+prefix Bearer. You set the service address on the node. The catalog leaves the host blank or
+fills it from settings. Choose the operation in settings, or send operation on the input to
+override it for one run. Fill the fields that operation needs. Secrets stay in settings. Do not
+put them on the input.
 
-One node for Moonshot AI’s Kimi Open Platform. Chat and vision share `POST /v1/chat/completions`. Catalog `analyze_image` is **not** a separate RPC — it is the same path with multimodal `image_url` / `video_url` parts. Sits on the AI Agent `model` FUNCTION port via `llm_input` → `llm_output`. **No extra FUNCTION ports.**
+Operations
 
-International keys (`platform.kimi.ai`) and China keys (`platform.kimi.com`) are **not interchangeable**. Match `base_url` to the console that issued the key.
+chat
+The call is POST /chat/completions. Required on this operation: messages. The body is built from
+the input fields for this operation.
 
-Do not scrape kimi.com / kimi.ai chat. Do not call Batch, Balance, or Token-estimate in this node.
+analyze_image
+The call is POST /chat/completions. Required on this operation: messages. Body fields: model,
+messages, max_completion_tokens, stream, thinking, reasoning_effort.
 
-## Operations
+list_models
+The call is GET /models. This operation does not mark an extra required field beyond the
+credential and the operation name.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `chat` | POST | `/chat/completions` | Text / tools / thinking / JSON |
-| `analyze_image` | POST | `/chat/completions` | Image or video understanding (same RPC) |
-| `list_models` | GET | `/models` | Discover ids and `supports_image_in` / `supports_video_in` / `supports_reasoning` |
+Input port: llm_input
 
-## Ports
+This port is required. Send one object. v2 LLM request so this node can sit on the AI Agent
+model FUNCTION port. Shape: {messages, tools?, stream?, model?, file?}. Moonshot does not fetch
+public HTTPS image URLs, use data URI or ms://file_id after Files upload. Image/video use type
+file (platform ref-id). Do not put api_key here.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | `llm_input` | `{messages, tools?, file?}`. Public HTTPS image URLs are **not** supported — `data:` or `ms://<file_id>` only. |
-| `llm_output` | OUTPUT | `llm_output` | May include `reasoning_content`. |
+operation
+Which official call to run. Accepted values: chat or analyze_image or list_models. Example:
+chat.
+Optional. Text. The stored default is chat.
+Allowed values: chat or analyze_image or list_models.
 
-## Configuration parameters
+messages
+Conversation for chat / analyze_image. content may be string or {type:text or image_url or
+video_url}. Keep reasoning_content on historical assistant turns when thinking is on. Example:
+[{"role":"user","content":"Hello"}].
+Optional. An object.
+Allowed values: an object, as described above.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Verb above. Default `chat`. |
-| `api_key` | password | **yes** | Bearer token. |
-| `model` | string | no | Default `kimi-k3`. |
-| `base_url` | string | no | Intl `https://api.moonshot.ai/v1` or China `https://api.moonshot.cn/v1`. |
-| `timeout_seconds` | number | no | Default `300`. |
+tools
+Optional function tools for chat. Omit or [] sends no tools.
+Optional. A list.
+Allowed values: a list, as described above.
 
-## Legal
+file
+Platform file ref-id for analyze_image (jpeg/png/gif/webp/bmp/heic/heif; video
+mp4/mpeg/mov/avi/webm). Never inline bytes. Public HTTPS image URLs are not supported by
+Moonshot.
+Optional. A file.
+Allowed values: a file, as described above.
 
-- [Terms of Service for Kimi OpenPlatform](https://platform.kimi.ai/docs/agreement/modeluse) · [Privacy](https://platform.kimi.ai/docs/agreement/userprivacy)
-- Rate limits are user-level (not key-level), shared across models. HTTP 429. Do not retry 429 in the generic handler.
-- Prompts, images, and videos leave the host to Moonshot (PRC and/or the international cluster depending on `base_url`). Customer is controller. Do not send PHI. Files: max 1,000 files / 100 MB each / 10 GB total (platform docs).
-- Official-API-first: `api.moonshot.ai` or `api.moonshot.cn` only.
+inputFiles
+user-uploaded files and voice clips for the model
+Optional. A file.
+Allowed values: a file, as described above.
 
-## Implementation notes
+kind
+This is part of inputFiles. File kind: image, document, audio, or video.
+Optional. A choice.
+Allowed values: image, document, audio, video.
 
-- JDK HTTP via `OfficialApiNode`. Auth type `bearer`.
-- `OfficialApiNode` interpolates config `base_url` as `api_spec.json` `baseUrl`. Default intl `https://api.moonshot.ai/v1`; China `https://api.moonshot.cn/v1`.
-- Large video / reuse: official `POST /v1/files` (`purpose=image` or `video`) then `ms://<file_id>`. The generic handler does **not** upload first — put a data URI or existing `ms://` id on `messages`. Multipart may JSON-encode `file` until a later multipart path.
-- Temperature official range is **0–1** (not 0–2). `max_tokens` is deprecated on this API — prefer `max_completion_tokens`.
-- Never log `api_key`.
+mime_type
+This is part of inputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+Optional. Text.
+Allowed values: text, as described above.
 
-## Unverified
+source
+This is part of inputFiles. How the payload is carried: base64 or url.
+Optional. A choice. The stored default is base64.
+Allowed values: base64, url.
 
-- Exact post-August-2026 rate-limit tier numbers (platform announced a table update).
-- Whether `GET /v1/models` still returns sunset V1 ids for legacy accounts.
+data
+This is part of inputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+Optional. Text.
+Allowed values: text, as described above.
+
+name
+This is part of inputFiles. Original filename, surfaced as the upload name
+Optional. Text.
+Allowed values: text, as described above.
+
+tool_choice
+Request-body parameter tool_choice for operation: chat.
+Optional. Text.
+Allowed values: text, as described above.
+
+temperature
+Request-body parameter temperature for operation: chat.
+Optional. Text.
+Allowed values: text, as described above.
+
+top_p
+Request-body parameter top_p for operation: chat.
+Optional. Text.
+Allowed values: text, as described above.
+
+n
+Request-body parameter n for operation: chat.
+Optional. Text.
+Allowed values: text, as described above.
+
+max_completion_tokens
+Request-body parameter max_completion_tokens for operations: chat, analyze_image.
+Optional. Text.
+Allowed values: text, as described above.
+
+presence_penalty
+Request-body parameter presence_penalty for operation: chat.
+Optional. Text.
+Allowed values: text, as described above.
+
+frequency_penalty
+Request-body parameter frequency_penalty for operation: chat.
+Optional. Text.
+Allowed values: text, as described above.
+
+stop
+Request-body parameter stop for operation: chat.
+Optional. A number.
+Allowed values: a number, as described above.
+
+response_format
+Request-body parameter response_format for operation: chat.
+Optional. Text.
+Allowed values: text, as described above.
+
+thinking
+Request-body parameter thinking for operations: chat, analyze_image.
+Optional. An object.
+Allowed values: an object, as described above.
+
+reasoning_effort
+Request-body parameter reasoning_effort for operations: chat, analyze_image.
+Optional. Text.
+Allowed values: text, as described above.
+
+Output port: llm_output
+
+You receive one object on this port. v2 LLM response envelope. Success includes status/data from
+this node. A failed call raises an error the workflow can catch on an error boundary.
+
+status
+ok on HTTP 2xx. Absent on failure.
+Optional. Text.
+Allowed values: text, as described above.
+
+data
+Parsed Kimi JSON (chat message with optional reasoning_content, or models list).
+Optional. An object.
+Allowed values: an object, as described above.
+
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+Optional. An object.
+Allowed values: an object, as described above.
+
+outputFiles
+files produced by the model, e.g. generated images/audio
+Optional. A file.
+Allowed values: a file, as described above.
+
+kind
+This is part of outputFiles. File kind: image, document, audio, or video.
+Optional. A choice.
+Allowed values: image, document, audio, video.
+
+mime_type
+This is part of outputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+Optional. Text.
+Allowed values: text, as described above.
+
+source
+This is part of outputFiles. How the payload is carried: base64 or url.
+Optional. A choice. The stored default is base64.
+Allowed values: base64, url.
+
+data
+This is part of outputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+Optional. Text.
+Allowed values: text, as described above.
+
+name
+This is part of outputFiles. Original filename, surfaced as the upload name
+Optional. Text.
+Allowed values: text, as described above.
+
+Settings
+
+Operation
+The stored name is operation. Official Kimi verb. Accepted values: chat or analyze_image or
+list_models. chat and analyze_image share POST /v1/chat/completions.
+Required. A choice. The stored default is chat.
+Allowed values: chat, analyze_image, list_models.
+
+API Key
+The stored name is api_key. Kimi Open Platform API key. Sent as Authorization: Bearer. Intl
+(platform.kimi.ai) and China (platform.kimi.com) keys are not interchangeable. a secret stored
+on the node binding only. Never logged.
+Required. A secret.
+Allowed values: a secret, as described above.
+This is a secret. Keep it in settings. Do not send it on the input, and do not expect it in the
+output.
+
+Model
+The stored name is model. Default kimi-k3 (current flagship). Other current ids: kimi-k2.7-code,
+kimi-k2.7-code-highspeed, kimi-k2.6, kimi-k2.5. moonshot-v1- sunsets 2026-08-31 for new users.
+kimi-k2 series discontinued 2026-05-25. https://platform.moonshot.ai/docs/models.
+Optional. Text. The stored default is kimi-k3.
+Allowed values: kimi-k3, kimi-k2.7-code, kimi-k2.7-code-highspeed, kimi-k2.6, kimi-k2.5.
+
+Base URL
+The stored name is base_url. HTTPS. Intl default https://api.moonshot.ai/v1. China:
+https://api.moonshot.cn/v1. Match the console that issued the key. This value is the service
+address.
+Optional. Text. The stored default is https://api.moonshot.ai/v1.
+Allowed values: text, as described above.
+
+Timeout (seconds)
+The stored name is timeout_seconds. HTTP timeout. Default 300. Floor 1.
+Optional. A number. The stored default is 300.
+Allowed values: a number, as described above.
+
+Stream
+The stored name is stream. Canonical flag. Accepted: select true or false. Default: true.
+Invalid/blank to true. Example: true.
+Optional. A choice. The stored default is true.
+Allowed values: true, false.
+
+When the call fails
+
+On success, status is ok. data is the payload when the operation returns one. http_status is
+present when the call used HTTP, and it is absent for work that stays inside the workflow.
+Generated files are returned on outputFiles when the service sends any. A failed call raises an
+error the workflow can catch on an error boundary. Look for INVALID_INPUT when a required field
+is missing or a value is not allowed, AUTH_FAILED when the credential was rejected, RATE_LIMITED
+when the service is throttling, HTTP_ followed by the status when the service returned an error
+status, REQUEST_FAILED when the call could not be completed. The error does not include secrets.
+Check the operation, the required fields for that operation, the credential, and the identifiers
+the call needs, such as an id or a host. If the service returns a message inside data, read that
+message before you retry. If the status is unauthorized or forbidden, replace the credential in
+settings. Do not paste it into the input.

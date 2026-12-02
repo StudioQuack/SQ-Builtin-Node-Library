@@ -1,174 +1,257 @@
-# Google Ads
+GOOGLE ADS
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/google-ads/`
-- **Researched:** 2026-08-20
-- **Official API:** Google Ads API **v25** (v25.0 2026-07-22; **v25.1** 2026-08-19, REST prefix still `/v25/`)
-- **Docs:** https://developers.google.com/google-ads/api/docs/start — REST auth https://developers.google.com/google-ads/api/rest/auth — GAQL https://developers.google.com/google-ads/api/docs/query/overview — mutate https://developers.google.com/google-ads/api/rest/common/mutate — release notes https://developers.google.com/google-ads/api/docs/release-notes
-- **Auth:** OAuth2 (`https://www.googleapis.com/auth/adwords`) **plus** developer token — secrets: `clientSecret`, `refreshToken`, `developerToken`
+What this node is for
 
-## Scope
+Official Google Ads API v25 REST at https://googleads.googleapis.com/v25. Auth: OAuth
+access token as Bearer (customer supplies a current token). extraHeaders send
+developer-token from config developerToken and login-customer-id from config
+loginCustomerId (blank MCC id omitted). Reads use GAQL via GoogleAdsService.Search and
+SearchStream.
 
-One node for the Google Ads API REST interface at `https://googleads.googleapis.com/v25`. Every call needs **OAuth access token**, **`developer-token`**, and — when a manager (MCC) acts on a client — **`login-customer-id`** (10-digit, no dashes). Reads use **GAQL** via `GoogleAdsService.Search` / `SearchStream`. Writes use resource `:mutate`. Conversion upload uses `ConversionUploadService`. **There is no official push webhook** for campaign changes; catalog `trigger.listen` is **omitted**. Test-only developer tokens cannot touch production accounts. **Customer owns the Google Ads / MCC accounts.** JDK HTTP only — no Google Ads client library.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `customer.list` | GET | `/v25/customers:listAccessibleCustomers` | List customer resource names the token can access |
-| `campaign.get` | POST | `/v25/customers/{customerId}/googleAds:search` | One campaign via GAQL |
-| `campaign.list` | POST | `/v25/customers/{customerId}/googleAds:search` | Campaigns via GAQL |
-| `campaign.mutate` | POST | `/v25/customers/{customerId}/campaigns:mutate` | Create/update/remove campaigns |
-| `adGroup.list` | POST | `…/googleAds:search` | Ad groups via GAQL |
-| `ad.list` | POST | `…/googleAds:search` | Ads via GAQL |
-| `report.query` | POST | `…/googleAds:searchStream` | Reporting GAQL (metrics) |
-| `conversion.upload` | POST | `/v25/customers/{customerId}:uploadClickConversions` | Offline click conversions |
-| `audience.mutate` | POST | `/v25/customers/{customerId}/userLists:mutate` | User list create/update/remove |
+The node sends the OAuth access token on the Authorization header, with the prefix
+Bearer.
 
-## Configuration parameters
+Calls go to https://googleads.googleapis.com/v25.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `campaign.list` | no | Chooses the row above |
-| `clientId` | string | yes | | no | Google Cloud OAuth client |
-| `clientSecret` | password | yes | | yes | OAuth secret |
-| `refreshToken` | password | yes | | yes | Offline refresh token |
-| `developerToken` | password | yes | | yes | API Center token (22-char) |
-| `loginCustomerId` | string | MCC | | no | Manager customer id header |
-| `customerId` | string | most ops | | no | Target 10-digit customer id |
-| `apiVersion` | string | no | `v25` | no | Path version |
+Every call also sends developer-token from the Developer token setting and
+login-customer-id from the Login customer id setting.
 
-## Ports
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 60
+seconds.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo tokens |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-FUNCTION ports: none.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Input fields (by operation)
+Operations
 
-### `customer.list`
+customer.list
+List customer resource names the token can access. The node calls GET
+https://googleads.googleapis.com/v25/customers:listAccessibleCustomers.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none)* | | | Uses config OAuth + developer token |
+campaign.get
+One campaign via GAQL. The node calls POST
+https://googleads.googleapis.com/v25/customers/{customerId}/googleAds:search. Text in
+braces is filled from the setting or the input field with that name. Required:
+customerId and query. The body also includes pageSize and pageToken when those values
+are set.
 
-### `campaign.get`
+campaign.list
+Campaigns via GAQL. The node calls POST
+https://googleads.googleapis.com/v25/customers/{customerId}/googleAds:search. Text in
+braces is filled from the setting or the input field with that name. Required:
+customerId and query. The body also includes pageSize and pageToken when those values
+are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customerId` | string | yes | 10-digit id |
-| `campaignId` | string | yes | Numeric campaign id |
+campaign.mutate
+Create/update/remove campaigns. The node calls POST
+https://googleads.googleapis.com/v25/customers/{customerId}/campaigns:mutate. Text in
+braces is filled from the setting or the input field with that name. Required:
+customerId and operations. The body also includes partialFailure and validateOnly when
+those values are set.
 
-Handler GAQL (fixed, not free-form): `SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.resource_name FROM campaign WHERE campaign.id = {id}`.
+adGroup.list
+Ad groups via GAQL. The node calls POST
+https://googleads.googleapis.com/v25/customers/{customerId}/googleAds:search. Text in
+braces is filled from the setting or the input field with that name. Required:
+customerId and query. The body also includes pageSize and pageToken when those values
+are set.
 
-### `campaign.list`
+ad.list
+Ads via GAQL. The node calls POST
+https://googleads.googleapis.com/v25/customers/{customerId}/googleAds:search. Text in
+braces is filled from the setting or the input field with that name. Required:
+customerId and query. The body also includes pageSize and pageToken when those values
+are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customerId` | string | yes | Target account |
-| `pageSize` | number | no | Search page size |
-| `pageToken` | string | no | Next page |
-| `statusFilter` | string | no | Map to `campaign.status` enum in a **fixed** WHERE clause (`ENABLED` / `PAUSED` / `REMOVED`) |
+report.query
+Reporting GAQL (metrics). The node calls POST
+https://googleads.googleapis.com/v25/customers/{customerId}/googleAds:searchStream. Text
+in braces is filled from the setting or the input field with that name. Required:
+customerId and query. The body also includes pageSize when those values are set.
 
-### `campaign.mutate`
+conversion.upload
+Offline click conversions. The node calls POST
+https://googleads.googleapis.com/v25/customers/{customerId}:uploadClickConversions. Text
+in braces is filled from the setting or the input field with that name. Required:
+customerId and conversions. The body also includes partialFailure and validateOnly when
+those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customerId` | string | yes | Target account |
-| `operations` | object[] | yes | `{ create \| update \| remove }` per REST mutate; updates need `updateMask` |
-| `partialFailure` | boolean | no | Allow mixed success |
+audience.mutate
+User list create/update/remove. The node calls POST
+https://googleads.googleapis.com/v25/customers/{customerId}/userLists:mutate. Text in
+braces is filled from the setting or the input field with that name. Required:
+customerId and operations. The body also includes partialFailure when those values are
+set.
 
-Cap `operations.length` (e.g. 100). Reject unknown resource fields.
+Input port: input
 
-### `adGroup.list` / `ad.list`
+This port is required. Send one object.
+Per-operation fields. Search ops require GAQL in query (allowlist FROM campaign,
+ad_group, ad_group_ad, customer).
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customerId` | string | yes | Target account |
-| `campaignId` | string | no | Restrict GAQL WHERE |
-| `pageToken` | string | no | Pagination |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: customer.list, campaign.get, campaign.list, campaign.mutate,
+adGroup.list, ad.list, report.query, conversion.upload, audience.mutate. Default is
+customer.list.
 
-Use fixed SELECT lists from the GAQL cookbook (campaign / ad_group / ad_group_ad). Do not accept arbitrary GAQL from INPUT (injection / quota).
+customerId
+Target 10-digit customer id (no dashes). Required on all ops except customer.list. Falls
+back to config. Required for campaign.get, campaign.list, campaign.mutate, adGroup.list,
+ad.list, report.query, conversion.upload, and audience.mutate.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `report.query`
+campaignId
+Campaign resource id for campaign.get (Google Ads has no Get RPC; use to build GAQL
+WHERE campaign.id =.). Example: 1234567890.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customerId` | string | yes | Target account |
-| `query` | string | yes | GAQL string; **allowlist resources** (`campaign`, `ad_group`, `ad_group_ad`, `customer`, `metrics` segments). Reject other FROM clauses |
-| `pageSize` | number | no | Search page size (SearchStream may ignore) |
+query
+GAQL for campaign.get/list, adGroup.list, ad.list, report.query. Google Ads has no Get
+RPC, so campaign.get must filter by id in the query. Example (list): SELECT campaign.id,
+campaign.name FROM campaign. Example (get): SELECT campaign.id, campaign.name,
+campaign.status FROM campaign WHERE campaign.id = 1234567890. Required for campaign.get,
+campaign.list, adGroup.list, ad.list, and report.query.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `conversion.upload`
+operations
+Google Ads mutate operations list (campaign.mutate, audience.mutate). Official
+operations[]. Required for campaign.mutate and audience.mutate.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customerId` | string | yes | Account that owns the conversion action |
-| `conversions` | object[] | yes | `gclid` or `gbraid`/`wbraid`, `conversionAction`, `conversionDateTime`, `conversionValue`, `currencyCode` |
-| `partialFailure` | boolean | no | Recommended `true` |
+conversions
+uploadClickConversions conversions [{gclid, conversionAction, conversionDateTime,
+conversionValue, currencyCode}]. Required for conversion.upload.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-### `audience.mutate`
+partialFailure
+Allow mixed success on mutate and conversion.upload. Recommended true for uploads. Used
+when the operation is campaign.mutate, conversion.upload, and audience.mutate.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customerId` | string | yes | Target account |
-| `operations` | object[] | yes | UserList mutate operations |
+pageSize
+Search page size. SearchStream may ignore. Search page size (SearchStream may ignore).
+Used when the operation is campaign.get, campaign.list, adGroup.list, ad.list, and
+report.query.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-## Output fields (by operation)
+pageToken
+Search next-page token. Next page. Pagination. Used when the operation is campaign.get,
+campaign.list, adGroup.list, and ad.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `customer.list`
+validateOnly
+When true, campaign.mutate and conversion.upload and audience.mutate validate without
+executing. Used when the operation is campaign.mutate and conversion.upload.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `resourceNames` | string[] | success | `customers/{id}` |
-| `error` | object | failure | `{ status, code, message }` |
+Output port: output
 
-### `campaign.get` / `campaign.list` / `adGroup.list` / `ad.list` / `report.query`
+You receive one object. Success: status=ok, http_status, data (GoogleAdsRow JSON).
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `results` | object[] | success | `GoogleAdsRow` JSON (camelCase) |
-| `nextPageToken` | string | when present | Pagination |
-| `error` | object | failure | Ads error object summary (no tokens) |
+status
+HTTP status.
+Returned with the result. The value is text.
+Allowed values: text.
 
-### `campaign.mutate` / `audience.mutate`
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `results` | object[] | success | `resourceName` per op |
-| `partialFailureError` | object | mixed | Partial-failure details |
-| `error` | object | failure | `{ status, code, message }` |
+data
+Provider JSON (camelCase GoogleAdsRow and mutate results).
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-### `conversion.upload`
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `partialFailureError` | object | when set | Per-conversion errors |
-| `results` | object[] | success | Upload results |
-| `error` | object | failure | `{ status, code, message }` |
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-## Legal
+Operation
+Default operation when input.operation is blank. No trigger.listen (Google Ads has no
+official campaign webhook).
+Required. The value is one of the listed choices.
+Allowed values: customer.list, campaign.get, campaign.list, campaign.mutate,
+adGroup.list, ad.list, report.query, conversion.upload, audience.mutate. Default is
+campaign.list.
 
-- Google Ads API Terms: https://developers.google.com/google-ads/api/docs/api-policy/terms
-- API policies / RMF: https://support.google.com/adspolicy/answer/6169371
-- Google APIs ToS: https://developers.google.com/terms
-- Google Ads program terms bind the **advertiser**. Permissible use: campaign creation/management/reporting only.
-- Access levels: Test (15k ops, test accounts), Basic (15k/day production), Standard (higher). Conversion upload needs production access.
-- PII: customer match / user lists / conversion identifiers (GCLID) are sensitive. Never log `developer-token`, OAuth secrets, emails, or GCLIDs.
-- Official-API-first: `googleads.googleapis.com` + `oauth2.googleapis.com` token endpoint only.
+OAuth access token
+Stored as access_token. Google OAuth access token. Scope
+https://www.googleapis.com/auth/adwords. Sent as Authorization: Bearer. Customer
+supplies a current token (engine does not refresh). Do not put it on the input. This is
+a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
 
-## Implementation notes
+Developer token
+Stored as developerToken. Google Ads API Center developer-token (22-char). Sent as
+header developer-token on every call. Optional after the 2026-09-09 sunset (servers
+ignore it); still accepted. Test tokens cannot touch production accounts. This is a
+secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
 
-- JDK `HttpClient` only. Headers: `Authorization: Bearer`, `developer-token`, `login-customer-id` (MCC), `Content-Type: application/json`.
-- Refresh OAuth with `grant_type=refresh_token`; cache access token in memory for the dispatch only.
-- Timeouts: connect 10s, read 60s (`searchStream`). Body cap 4 MiB.
-- Retry: `429` / `UNAVAILABLE` with jitter; honor Ads retry guidance; max 3. Do not retry successful mutates.
-- Strip dashes from customer ids. Errors → `{ error }` on OUTPUT.
-- **DO NOT BUILD** in this task.
+Login customer id
+Stored as loginCustomerId. MCC manager id for header login-customer-id (10-digit, no
+dashes). Sent when set; omitted when blank.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Customer id
+Stored as customerId. Default 10-digit target customer id when INPUT omits customerId.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Campaign Id
+Stored as campaignId. Default campaign id for campaign.get when INPUT omits campaignId.
+Example: 1234567890.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 60
+(searchStream).
+Optional. The value is a number.
+Allowed values: a number. Default is 60.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

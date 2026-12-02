@@ -1,98 +1,90 @@
-# Crossref
+CROSSREF
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/crossref/`
-- **Researched:** 2026-08-20
-- **Official API:** Crossref REST API (current docs + Swagger; default route = latest)
-- **Docs:** https://www.crossref.org/documentation/retrieve-metadata/rest-api/ — try-it: https://api.crossref.org/ — tips: https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/
-- **Auth:** none for public pool (polite `User-Agent` + `mailto`). Optional Plus token — secret binding: `token`
+What this node is for
+This node searches scholarly works, reads one work by DOI, and searches funders in the Crossref REST API. No sign-up is required for the public metadata. Some abstracts may still be copyrighted by the publisher or the author. This node does not send a Crossref Plus token.
 
-## Scope
+How it works
+Calls go to https://api.crossref.org/v1. The public docs also show the unversioned host https://api.crossref.org/. This node uses the versioned host.
 
-One node for Crossref **metadata** (works, funders). GitHub `CrossRef/rest-api-doc` is **deprecated** (Solr-era) — do not implement from it. Current search is Elasticsearch-backed; Swagger at `https://api.crossref.org/` is authoritative.
+Search works is GET /works. One work is GET /works/ and the DOI. The docs list that path, and they also show an example that inserts /doi/ before the DOI. This node does not insert /doi/. Funders is GET /funders.
 
-This is metadata, not full-text. Do not scrape publisher sites.
+There is no API key. Put a contact email in mailto so the call is in the polite pool. The docs show mailto on the works query for that reason. The mailto setting is used when you store it on the node. The input mailto is also sent when you set it.
 
-## Operations (`operation` config values)
+Search can take query, rows, offset, filter, and mailto. The operation list also names a cursor query, but this node has no cursor field, so you cannot send one.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `works_search` | GET | `/works` | Search / filter works. |
-| `work_get` | GET | `/works/{doi}` | One work by DOI. |
-| `funders` | GET | `/funders` | Funder search. Optional `/funders/{id}` when `funder_id` set. |
+There is no webhook listener.
 
-Prefer versioned base `https://api.crossref.org/v1` per Crossref tips page (examples omit host and use `/v1`). Default unversioned `https://api.crossref.org` redirects to latest — pin `v1` in `base_url` unless Plus docs say otherwise.
+If the input leaves operation blank, the operation setting is used. The setting default is works_search. The input default text is the word first, which is not a real operation. Set works_search, work_get, or funders.
 
-## Configuration parameters
+Input port: input
+This port is required. Send one object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `works_search` | no | Chooses the row above |
-| `mailto` | string | yes | empty | no | Polite-pool contact. Sent in `User-Agent` and/or `mailto` query. Blank → `{ error }` no HTTP. |
-| `token` | password | no | empty | yes | Crossref **Plus** token if the operator has a Plus licence. Header per current Plus docs (⚠️ verify header name at build: historically `Crossref-Plus-API-Token`). |
-| `timeout_seconds` | number | no | `25` | no | `<= 0` → 25. |
-| `base_url` | string | no | `https://api.crossref.org/v1` | no | Pin major version. |
+operation
+Which call to make. Optional here. A blank value uses the operation setting. Do not leave the word first in place.
+Allowed values: works_search, work_get, funders.
 
-## Ports
+doi
+The DOI to read. Optional on the port. Required for work_get. It is placed in the path.
+Allowed values: a DOI, such as 10.1128/mbio.01735-25. A DOI contains a slash. Send the DOI itself, not a web address.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Query / DOI |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Metadata only |
+filter
+A works filter. Optional. Sent on works_search.
+Allowed values: text the works endpoint accepts as filter. Leave it empty to skip it.
 
-FUNCTION ports: none.
+mailto
+A contact email for the polite pool. Optional. Sent on works_search, work_get, and funders.
+Allowed values: an email address. The docs use this so Crossref can recognize a polite caller.
 
-## Input fields (by operation)
+offset
+How many rows to skip. Optional. Sent on works_search and funders. The port type is text.
+Allowed values: a number written as text. Leave it empty to start at the beginning.
 
-### `operation = works_search`
+query
+The search text. Optional. Sent on works_search and funders.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | no | Wire `query`. |
-| `filter` | string | no | Crossref `filter=` clauses. |
-| `select` | string | no | Comma fields to return. |
-| `rows` | number | no | Page size (cap 1000; default 20). |
-| `offset` | number | no | Offset. Prefer `cursor` when present. |
-| `cursor` | string | no | Deep paging cursor if documented. |
-| `sort` | string | no | Sort field. |
-| `order` | string | no | `asc` \| `desc`. |
+rows
+How many rows to return. Optional. Sent on works_search and funders. The port type is text. The docs show rows 10 as a small page and rows 0 when you only want the polite-pool form.
+Allowed values: a number written as text.
 
-### `operation = work_get`
+Output port: output
+You receive this object when the call succeeds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `doi` | string | yes | DOI (`10.xxxx/…`). Strip `https://doi.org/` prefix. Encode path. |
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Crossref returns a status from 200 to 299.
 
-### `operation = funders`
+http_status
+The status code from Crossref.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | no | Funder search. |
-| `funder_id` | string | no | If set, GET `/funders/{id}` instead of list. |
-| `rows` | number | no | List page size. |
+data
+The parsed body. A search returns a list of works. A single DOI returns one record.
+Allowed values: an object.
 
-## Output fields (by operation)
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `message_type` | string | success | Provider `message-type`. |
-| `total_results` | number | list | `message.total-results`. |
-| `items` | array | list | `message.items` (works or funders). |
-| `work` | object | `work_get` | `message` work. |
-| `error` | string | failure | Actionable. |
+Operation
+Required. The call used when input operation is blank. Default works_search.
+Allowed values: works_search, work_get, funders.
 
-## Legal
+Mailto
+Optional. A contact email sent as mailto. Recommended so the call stays in the polite pool.
+Allowed values: an email address, or empty.
 
-- Crossref REST exposes **member-deposited metadata**. Full-text licence is **per work** (`license` URLs on the record) — not granted by this API.
-- Public REST is not a substitute for **Plus** if the operator needs a commercial SLA / higher volume. Plus has a separate licence.
-- Identify mailto; abusive clients get blocked (Crossref tips page).
-- Official-API-first: `api.crossref.org` only.
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25.
+Allowed values: a number of seconds.
 
-## Implementation notes
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch.
 
-- JDK `HttpClient` only. No Crossref SDK.
-- `User-Agent: StudioQuack/1.0 (mailto:{mailto}; https://studioquack.com)`.
-- HTTPS only. Body cap ~8 MiB.
-- Failures on OUTPUT `{ error }`. Never throw past dispatch.
+INVALID_INPUT means work_get is missing a DOI, or rows or offset is not a number.
+
+AUTH_FAILED is uncommon because this node sends no key. A Plus token is not wired here. If you expected Plus access, this node will not send it.
+
+RATE_LIMITED means Crossref asked you to slow down. Add mailto and lower rows.
+
+A name that starts with HTTP_ and a status number means Crossref returned an error status. A 404 usually means the DOI is not a Crossref DOI, or the slash in the DOI was not sent as part of the path.
+
+REQUEST_FAILED means the call did not finish, such as a timeout. A large rows value makes that more likely.

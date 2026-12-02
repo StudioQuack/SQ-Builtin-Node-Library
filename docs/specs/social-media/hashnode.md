@@ -1,140 +1,122 @@
-# Hashnode
+Hashnode
 
-- **Status:** done
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/hashnode/`
-- **Researched:** 2026-08-20
-- **Official API:** Hashnode Public GraphQL API (unversioned schema; POST-only). Canonical host on apidocs: `https://gql.hashnode.com`. Writes and publication-scoped reads require **Hashnode Pro** on the target publication (changelog 2026-05-13).
-- **Docs:** https://apidocs.hashnode.com/ — PAT: https://hashnode.com/settings/developer — Pro gate: https://hashnode.com/changelog/2026-05-13-graphql-api-paid-access
-- **Auth:** api_key (Personal Access Token) — secret binding: `personal_access_token`
+What this node is for
 
-## Scope
+Hashnode Public GraphQL API. Official Hashnode GraphQL at https://gql.hashnode.com via the engine. POST entire input JSON (query + variables).
 
-One node for Hashnode. Calls the official GraphQL endpoint with JDK HTTP (`POST` JSON `{ query, variables }`). Catalog ops map to schema fields: `publishPost`, `post`, `createDraft`, `publication`. Host cover images first and pass `coverImageOptions.coverImageURL` inside `variables` — there is no typed INPUT `cover_image`.
+How it works
 
-**Do not** use retired `https://api.hashnode.com` (returns HTTP 502; officially discontinued). **Do not** scrape hashnode.com or hashnode.dev HTML.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting personal_access_token is sent as Authorization Bearer. The service address starts at https://gql.hashnode.com. Every call also sends Accept set to application/json. Bearer personal_access_token. As of 2026-05-13, GraphQL queries and mutations against a publication require Hashnode Pro (https://hashnode.com/changelog/2026-05-13-graphql-api-paid-access). Hashnode's public API page shows the personal access token as the whole Authorization value. This node sends Authorization Bearer and then the token. Publication queries and mutations require Hashnode Pro.
 
-Endpoint choice (verify at implement time with introspection):
+The calls you can run
 
-| Source (2026-08-20) | URL |
-|---|---|
-| Canonical public docs (`apidocs.hashnode.com`) | `https://gql.hashnode.com` — **default** |
-| Official Hashnode GraphQL agent skill (`hashnode/gql-skill`) | `https://gql-beta.hashnode.com` |
+post_publish
+Post publish. Method POST. Path /. The call requires query. Body fields: query, variables, publicationId, title, contentMarkdown, subtitle, slug, and tags.
 
-Ship default `graphql_url` = `https://gql.hashnode.com`. Allow config override only to Hashnode-owned hosts (`gql.hashnode.com`, `gql-beta.hashnode.com`). Introspect before calling `createImageUploadURL` (documented on the skill / beta schema; **not** present in the apidocs.hashnode.com schema dump fetched 2026-08-20).
+post_get
+Post get. Method POST. Path /. The call requires query. Body fields: query, variables, id, host, and slug.
 
-Pro: target **publication** must be on Pro for writes and for `publication` / drafts. Public `post(id:)` is not Pro-gated. On `FORBIDDEN` + Pro-plan message: map to `{ error }`, do not retry.
+draft_create
+Draft create. Method POST. Path /. The call requires query. Body fields: query, variables, publicationId, title, contentMarkdown, subtitle, slug, and tags.
 
-## Operations (`operation` config values)
+publication_get
+Publication get. Method POST. Path /. The call requires query. Body fields: query, variables, host, and id.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `post_publish` | POST | GraphQL `publishPost(input: PublishPostInput!)` | Publish a post now |
-| `post_get` | POST | GraphQL `post(id: ID!)` | Fetch a post by id (public; PAT optional) |
-| `draft_create` | POST | GraphQL `createDraft(input: CreateDraftInput!)` | Save unpublished draft |
-| `publication_get` | POST | GraphQL `publication(id: ObjectId, host: String)` | Publication metadata (**Pro** as of 2026-05-13) |
+Input port: input
 
-Do not expose retired legacy mutations (`createPublicationStory`, `createStory`). Optional schema mutations (`updatePost`, `publishDraft`, `createImageUploadURL`) are implementation helpers, not extra catalog ops — use them only as described under cover images.
+This port is required. Send one object. Hashnode GraphQL POST. Send query plus publicationId/title/contentMarkdown (mapped into variables.input) or a variables object. Do not put personal_access_token here. Example: {"operation":"post_publish","query":"mutation …","publicationId":"…","title":"Hi","contentMarkdown":" Hi"}.
 
-## Configuration parameters
+operation
+When this is not empty, it overrides the setting. Accepted values: post_publish, post_get, draft_create, publication_get. Same HTTP path for all.
+Optional.
+Allowed values: post_publish, post_get, draft_create, or publication_get. Default is post_publish.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `post_publish` | no | Chooses the row above |
-| `personal_access_token` | password | yes for writes, drafts, `publication_get`; no for public `post_get` | | yes | PAT from Account Settings → Developer. Header (see notes). |
-| `publication_id` | — | — | — | — | Not a node config. Put `publicationId` inside the GraphQL `variables` object on INPUT (empty bodyFrom POSTs the whole JSON). |
-| `graphql_url` | string | no | `https://gql.hashnode.com` | no | Official GraphQL origin only |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout |
+query
+Non-empty GraphQL document (query / mutation / subscription). Optional variables object may ride alongside mapped fields fields. Cover images: set coverImageOptions inside variables (no cover_image INPUT field). Example: query { __typename }.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Ports
+publicationId
+PublishPostInput / CreateDraftInput publicationId (ObjectId). post_publish / draft_create. Example: 65a8e6b1c2d3e4f5a6b7c8d9.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — GraphQL `{ query, variables }` | Host cover images first; pass `coverImageOptions.coverImageURL` inside `variables` |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Failures never include the PAT |
+title
+Post or draft title. post_publish / draft_create. Example: Shipping GraphQL in production.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-FUNCTION ports: none.
+contentMarkdown
+Post body as Markdown (contentMarkdown). post_publish / draft_create.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Input fields (by operation)
+subtitle
+Optional subtitle / brief. post_publish / draft_create.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = post_publish`
+slug
+URL slug. post_publish / draft_create / post_get. Generated from title when omitted on publish.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | `PublishPostInput.title` |
-| `content_markdown` | string | yes | `PublishPostInput.contentMarkdown` |
-| `publicationId` | string | no | Inside GraphQL `variables` (not a typed INPUT / config field) |
-| `subtitle` | string | no | Subtitle |
-| `slug` | string | no | Slug; API generates from title if omitted |
-| `tags` | array | no | List of tag slugs (max 15). Map to `[{ slug }]` |
-| `canonical_url` | string | no | `originalArticleURL` |
-| `disable_comments` | boolean | no | `disableComments` |
-| `coverImageOptions.coverImageURL` | string | no | Already-hosted cover URL inside GraphQL `variables` (no typed INPUT `cover_image`) |
-| `published_at` | string | no | ISO-8601 `publishedAt` (backdate) |
-| `series_id` | string | no | `seriesId` |
-| `co_author_ids` | array | no | `coAuthors` ObjectIds |
-| `meta_title` | string | no | `metaTags.title` |
-| `meta_description` | string | no | `metaTags.description` |
+tags
+PublishPostInput.tags, list of {slug, name?} (max 15). post_publish / draft_create. Example: [{"slug":"graphql","name":"GraphQL"}].
+Optional.
+Allowed values: a list. Default is an empty list.
 
-Empty `title` or `content_markdown` → `{ error }`, no HTTP.
+id
+GraphQL id for post_get (variables.id) or publication_get (variables.id).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = post_get`
+host
+Publication host without scheme. post_get / publication_get. Example: blog.example.com.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `post_id` | string | yes | GraphQL `post(id:)` |
+Output port: output
 
-### `operation = draft_create`
+This port is required. You receive one object. Success: status=ok, http_status, data (GraphQL JSON). A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `publicationId` | string | no | Inside GraphQL `variables`; required to create a draft |
-| `title` | string | no | Draft title |
-| `content_markdown` | string | no | Markdown body |
-| `subtitle` | string | no | Subtitle |
-| `slug` | string | no | Slug |
-| `tags` | array | no | Tag slugs |
-| `coverImageOptions.coverImageURL` | string | no | Already-hosted cover URL inside GraphQL `variables` |
-| `canonical_url` | string | no | `originalArticleURL` |
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = publication_get`
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `publicationId` | string | no | Inside GraphQL `variables` as `publication(id:)` — one of id or host required |
-| `host` | string | no | `publication(host:)` e.g. `blog.example.com` or `name.hashnode.dev` |
+data
+Provider JSON. Secrets never included.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-## Output fields (by operation)
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | GraphQL success with data and no blocking errors | `ok` |
-| `post_id` | string | publish / get | `post.id` |
-| `draft_id` | string | draft | `draft.id` |
-| `publication_id` | string | publication / publish | Publication id |
-| `title` | string | 2xx data | Title |
-| `slug` | string | post | Slug |
-| `url` | string | post | Public post URL |
-| `canonical_url` | string | post | Canonical URL if set |
-| `cover_image_url` | string | post/draft | Resolved cover URL |
-| `host` | string | publication | Publication host |
-| `error` | string | failure | Provider or validation message; never the PAT |
+operation
+Catalog verb. All four POST / on gql.hashnode.com.
+Required.
+Allowed values: post_publish, post_get, draft_create, or publication_get. Default is post_publish.
 
-Always request `id` on queried objects (Hashnode cache guidance).
+Personal access token
+Hashnode PAT. Sent as Authorization: Bearer. Never log or place on INPUT.
+Required.
+Allowed values: the secret value.
 
-## Legal
+Default publication id
+Default Hashnode publication ObjectId when INPUT publicationId is empty. Used by post_publish / draft_create.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- Terms of Use (API §8): https://hashnode.com/terms — no harvest of publications you do not own/authorize; no reselling API access; no rate-limit bypass; no scrape/crawl beyond reasonable use.
-- Pro access: https://hashnode.com/changelog/2026-05-13-graphql-api-paid-access and https://hashnode.com/changelog/2026-06-11-introducing-hashnode-pro
-- Rate limits (apidocs, 2026-08-20): queries **20 000/min**, mutations **500/min**. Depth cap ~10; connection `first` typically max 100.
-- PII: drafts, emails, and `unsubscribeCode` are restricted; do not log them.
-- Official-API-first: GraphQL only. No HTML scrape, no unofficial third-party wrappers.
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 30.
+Optional.
+Allowed values: a number. Default is 30.
 
-## Implementation notes
+When the call fails
 
-- JDK `HttpClient` only. No Hashnode SDK.
-- `Content-Type: application/json`. TLS verify. Body cap 2 MiB JSON; cover file cap **8 MB**, `image/*`, **no SVG** (skill constraints).
-- Timeout default 30 s. No inner retry except the one-shot Authorization fallback below. HTTP 429 / 5xx → `{ error }` with status code. GraphQL HTTP 200 with `errors[]` → `{ error }` from `extensions.code` + `message` (`UNAUTHENTICATED`, `FORBIDDEN`, `BAD_USER_INPUT`, `NOT_FOUND`, `GRAPHQL_VALIDATION_FAILED`).
-- **Authorization:** send `Authorization: Bearer {personal_access_token}` (2026 official skill). Apidocs still describe the header value as the raw PAT. If the first call returns `UNAUTHENTICATED`, retry **once** with `Authorization: {personal_access_token}` (no scheme). Never log the header.
-- **Cover `file`:** (1) Introspect `Mutation.createImageUploadURL`. (2) If present: `createImageUploadURL(input: { contentType })` → multipart POST to `presignedPost.url` with every `presignedPost.fields` entry then `file` last → CDN URL `https://cdn.hashnode.com/{fields.key}` (not the S3 object URL) → `coverImageOptions.coverImageURL`. (3) If absent: require `cover_image_url`; if only `cover_image` was provided, `{ error }` that upload is unavailable on this endpoint. Do not invent an unofficial upload host.
-- Never throw past dispatch.
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error. Also read data, because an HTTP success can still carry an error inside the body.

@@ -1,87 +1,185 @@
-# QuestDB
+QUESTDB
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/questdb/`
-- **Researched:** 2026-08-20
-- **Official API:** ILP (Influx Line Protocol) for ingest + PostgreSQL wire / HTTP SQL for query
-- **Docs:** https://questdb.com/docs/ingestion/influxdb-line-protocol/ · https://questdb.com/docs/develop/query-data/
-- **Auth:** userPass / none — secret binding: `password` when enabled
+What this node is for
 
-## Scope
+This node is for QuestDB. QuestDB REST, /exec and /imp.
+Official QuestDB REST.
+GET /exec?query= and POST /imp.
+HTTP Basic user+password (documented for OSS when enabled and for Cloud).
+import.csv POSTs multipart/form-data field data (CSV) as /imp requires (https://questdb.com/docs/query/rest-api/).
+password is never logged or returned.
 
-One node for **customer-owned** QuestDB. Keep separate from PostgreSQL: **ILP insert** is a distinct protocol (`ilpPort`, often 9009). SQL query may use HTTP `/exec` or PG wire (`pgPort` 8812). Default installs often expose **unauthenticated HTTP** — the node must document lock-down; prefer auth + TLS in production.
+How it works
 
-No host filesystem (`COPY FROM` local files forbidden).
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+HTTP Basic uses the setting user as the username and password as the password.
+The base address is http://localhost:9000.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `execute.sql` | GET/POST | `/exec` (`?query=`) or PG wire | Parameterized SQL where supported |
-| `row.insert` | TCP/HTTP | ILP | High-volume ingest |
+execute.sql
+GET http://localhost:9000/exec
+Required fields: query.
+Query fields: query, limit, nm, count, timings.
 
-## Configuration parameters
+import.csv
+POST http://localhost:9000/imp
+Required fields: data.
+Query fields: name, timestamp, partitionBy, overwrite, atomicity, delimiter, fmt, forceHeader, skipLev, o3MaxLag, maxUncommittedRows.
+Body fields: data, schema.
+The body is multipart form data.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `execute.sql` | no | |
-| `host` | string | yes | empty | no | |
-| `http_port` | number | no | `9000` | no | REST |
-| `pg_port` | number | no | `8812` | no | PG wire if used |
-| `ilp_port` | number | no | `9009` | no | ILP TCP |
-| `ilp_http` | boolean | no | `true` | no | Prefer ILP over HTTP if documented for the version |
-| `user` | string | no | empty | no | |
-| `password` | password | no | empty | yes | |
-| `ssl` | boolean | no | `true` | no | |
-| `timeout_seconds` | number | no | `30` | no | |
-| `row_limit` | number | no | `10000` | no | |
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+execute.sql requires query.
 
-FUNCTION ports: none.
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: execute.sql or import.csv.
 
-## Input fields (by operation)
+query
+Optional. Text. SQL for execute.sql GET /exec?query=. Example: SELECT every column FROM sensors LIMIT 10.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is execute.sql.
 
-### `execute.sql`
+name
+Optional. Text. import.csv table name query param. Defaults to the uploaded filename. Example: sensors.
+Allowed values: text. Leave it empty to omit it.
+Also sent on import.csv as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | SQL. Bind via HTTP `bind` / PG `$1` when available |
-| `params` | array | no | |
+timestamp
+Optional. Text. import.csv designated timestamp column name. Example: ts.
+Allowed values: text. Leave it empty to omit it.
+Also sent on import.csv as query.
 
-### `row.insert`
+partitionBy
+Optional. Text. import.csv partition. Default NONE (DAY if timestamp is set). Example: DAY.
+Allowed values: NONE, HOUR, DAY, WEEK, MONTH, or YEAR.
+Also sent on import.csv as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Measurement / table |
-| `rows` | array | yes | `{ symbols?, fields, timestamp? }` max 5000. Serialized as ILP |
+overwrite
+Optional. Yes or no. import.csv. true drops and recreates the table. Default false.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on import.csv as query.
 
-## Output fields (by operation)
+data
+Optional. Text. import.csv official multipart part name data (curl -F data=@file.csv). CSV/TAB/pipe text, a platform file ContentBlock {mime_type, source, data, name}, or a file list. Example: ts,temp\n2026-01-01T00:00:00.000000Z,21.5.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is import.csv.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `dataset` | array | query | QuestDB JSON dataset |
-| `count` | number | insert | Lines accepted |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
+atomicity
+Optional. Text. import.csv error mode. Default skipCol. Example: skipRow.
+Allowed values: abort, skipRow, or skipCol.
+Also sent on import.csv as query.
 
-## Legal
+delimiter
+Optional. Text. import.csv delimiter when auto-detect is not enough. URL-encoded char. Example:, or %3B.
+Allowed values: text. Leave it empty to omit it.
+Also sent on import.csv as query.
 
-- Apache 2.0 / QuestDB Cloud ToS: https://questdb.com
-- Open HTTP by default is an operator security issue — require TLS+auth in production notes
-- Customer-owned DB
-- Official ILP + SQL APIs only
+fmt
+Optional. Text. import.csv response format. Example: json.
+Allowed values: tabular or json.
+Also sent on import.csv as query.
 
-## Implementation notes
+forceHeader
+Optional. Yes or no. import.csv. true treats the first line as the header. Default false.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on import.csv as query.
 
-- Prefer JDK HTTP for `/exec` and ILP-over-HTTP. TCP ILP if HTTP ILP unavailable (**Unverified per deploy**).
-- Never enable `allow_http` assumptions; if 401, fail with auth guidance.
-- Timeouts 30 s. Retry idempotent SELECT only.
-- Errors → `{ error }` on OUTPUT.
+skipLev
+Optional. Yes or no. import.csv. true ignores rows with extra columns. Default false.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on import.csv as query.
+
+o3MaxLag
+Optional. Text. import.csv out-of-order lag for the created table. Example: 10s.
+Allowed values: text. Leave it empty to omit it.
+Also sent on import.csv as query.
+
+maxUncommittedRows
+Optional. A number. import.csv max uncommitted rows before commit. Example: 10000.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on import.csv as query.
+
+schema
+Optional. Text. import.csv optional multipart schema part: JSON array of {name, type, pattern}. Example: [{"name":"ts","type":"TIMESTAMP"}].
+Allowed values: text. Leave it empty to omit it.
+Also sent on import.csv as body.
+
+limit
+Optional. A number. execute.sql /exec row cap. Example: 1000.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on execute.sql as query.
+
+nm
+Optional. Yes or no. execute.sql. true skips metadata in the JSON response.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on execute.sql as query.
+
+count
+Optional. Yes or no. execute.sql. true includes a count field.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on execute.sql as query.
+
+timings
+Optional. Yes or no. execute.sql. true includes server timings.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on execute.sql as query.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (dataset JSON).
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Provider JSON (columns, dataset, count, timings).
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values: execute.sql or import.csv.
+Default: execute.sql.
+
+User
+Required. Text. HTTP Basic username. Required by the handler. If OSS has auth disabled, still set a non-empty user; the server typically ignores Authorization.
+Allowed values: text, unless the description above names a tighter set.
+Default: admin.
+
+Password
+Required. Secret text. HTTP Basic password (StudioQuack secret). Never log or place on INPUT. Must be non-empty. Cloud: real password.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

@@ -1,52 +1,81 @@
-# Sort
+Sort
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/sort/`
-- **Researched:** 2026-08-20
-- **Official API:** RFC 8259 JSON (in-process — no third-party network API)
-- **Docs:** https://www.rfc-editor.org/rfc/rfc8259
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `SortNode` (`TransformHandlers`, template `SQ_TEMPLATE_ID_SORT`)
+What this node is for
 
-## Scope
+In-process sort of a JSON array by keys. Type=random uses CSPRNG. Type=code is a sandbox expression (entitlement), not a host eval.
 
-Sorts `items` by `keys` (simple), CSPRNG shuffle (random), or a sandbox compare expression (code). Not a Filter/IF node.
+How it works
 
+Set the settings, then send one object on the input port. If the input includes operation, that value overrides the setting. The node returns one object on the output port. Operation names: sort.
 
-## Operations (`operation` config values)
+Input port: input
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `sort` | in-process | RFC 8259 | Order items |
+This port is required. Send one object. One Sort operation. Set operation (or rely on config). Secrets stay in settings. Example operation: 'sort'.
 
-## Configuration parameters
+items
+Array to sort. Required.
+Required.
+Allowed values: a list.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | sort | no | Verb |
-| `keys` | string | no | | no | Sort keys |
-| `type` | select | no | simple | no | simple/random/code |
-| `timeout_seconds` | number | no | 25 | no | Run budget |
+keys
+Sort keys. Ignored when type=random.
+Optional.
+Allowed values: a list.
 
-## Ports
+code
+Sandbox sort expression required when type=code. Example: 'a.score - b.score'.
+Optional.
+Allowed values: text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+Output port: output
 
-FUNCTION ports: none.
+You receive one object on this port when the node finishes. Result as JSON (status/data). Secrets redacted. File-producing ops also set file (type file). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status error, REQUEST_FAILED); secrets are redacted.
 
-## Legal
+status
+Present on success.
+Optional.
+Allowed values: ok.
 
-- No third-party API. `code` compare is entitlement-gated sandbox-only.
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional.
+Allowed values: an object.
 
-## Implementation notes
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional.
+Allowed values: a number.
 
-- **AI Agent tools:** Map DuckTape `request` → INPUT (`items`, optional `keys`). Nested `args`/`request` envelopes are flattened. If the agent sends `items` as a one-element list holding a JSON array **string**, it is parsed before sort.
-- INPUT `items` must be a JSON array (or `[...]` string). Plain strings are rejected with `INVALID_INPUT`.
-- Cap item count. random = SecureRandom shuffle. No host eval.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+Settings
+
+Operation
+Which capability to run. Required. Example: 'sort'.
+Required.
+Default: sort.
+Allowed values: sort.
+
+Keys
+JSON array of {path, direction}. Example: '[{"path":"name","direction":"asc"}]'.
+Optional.
+Allowed values: text.
+
+Type
+simple or random or code. Default simple.
+Optional.
+Default: simple.
+Allowed values: simple, random, or code.
+
+Code
+Sandbox sort expression required when type=code. Example: 'a.score - b.score'.
+Optional.
+Allowed values: text.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or below the sandbox request budget. Example: 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+This work runs in the engine and does not call a remote service. INVALID_INPUT means the object you sent is missing a field or has the wrong shape. REQUEST_FAILED means the work did not finish, including a timeout. The error does not include secrets. http_status is absent because there is no HTTP call.

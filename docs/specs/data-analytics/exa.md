@@ -1,120 +1,176 @@
-# Exa
+EXA
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md`
-- **Folder when built:** `nodes/exa/`
-- **Researched:** 2026-08-20
-- **Official API:** Exa Search API (`https://api.exa.ai`)
-- **Docs:** https://docs.exa.ai/reference/search
-- **Auth:** api_key — secret binding: `api_key` (header `x-api-key` or `Authorization: Bearer`)
+What this node is for
 
-## Scope
+This node is for Exa. Exa.
+Operations: search, find_similar, contents, answer.
+Docs: https://docs.exa.ai/reference/search.
+Exa API terms.
+Bearer or x-api-key.
+Retrieved page text is third-party content.
+Exa documents search types auto, lite, deep-lite, and deep, and a result count from 1 to 100. This node only sends the fields in its definition.
 
-Neural/keyword web search for agents. Official REST: `POST /search`, `POST /findSimilar`, `POST /contents`, `POST /answer`. Prefer header `x-api-key` as shown in current curl examples. Force `stream=false`. Omit deprecated body fields (`startCrawlDate`, `endCrawlDate`, `context`).
+How it works
 
-Do not scrape the open web as a fallback. `contents` fetches pages **Exa already indexed / was asked to retrieve**, not a robots bypass the operator can aim at arbitrary paywalls without Exa’s own fetching rules.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the x-api-key header.
+The base address is https://api.exa.ai.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `search` | POST | `/search` | Query → ranked URLs (+ optional contents) |
-| `find_similar` | POST | `/findSimilar` | URL → similar URLs |
-| `contents` | POST | `/contents` | Fetch text for result ids/URLs |
-| `answer` | POST | `/answer` | Grounded short answer (if the live OpenAPI still lists `/answer`; drop if removed) |
+search
+POST https://api.exa.ai/search
+Required fields: query.
+Body fields: query, numResults, type, category, includeDomains, excludeDomains, startPublishedDate, endPublishedDate, contents.
 
-Base: `https://api.exa.ai`. Confirm `/answer` on https://docs.exa.ai at implement time.
+find_similar
+POST https://api.exa.ai/findSimilar
+Required fields: url.
+Body fields: url, numResults, excludeSourceDomain.
 
-## Configuration parameters
+contents
+POST https://api.exa.ai/contents
+Required fields: ids.
+Body fields: ids, text, highlights, summary.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | |
-| `api_key` | password | yes | empty | yes | `x-api-key`. Never on INPUT. |
-| `timeout_seconds` | number | no | `45` | no | `deep` / `deep-reasoning` need more time |
-| `default_num_results` | number | no | `10` | no | 1–100 (public max 100) |
-| `default_type` | select | no | `auto` | no | `instant` \| `fast` \| `auto` \| `deep-lite` \| `deep` \| `deep-reasoning` |
+answer
+POST https://api.exa.ai/answer
+Required fields: query.
+Body fields: query, text.
 
-## Ports
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No key |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Do not put secrets on this port.
+One Exa request.
+Set operation plus the fields that operation requires.
 
-## Input fields (by operation)
+operation
+Optional. Text. Which official HTTP operation to run. Default: first listed or instance operation. Example: 'search'.
+Allowed values: search, find_similar, contents, or answer.
+Leave this blank to use the Operation setting.
 
-### `operation = search`
+category
+Optional. Text. A category to focus on. Exa also accepts other words as hints.
+Allowed values: company, publication, news, personal site, financial report, or people.
+Also sent on search as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Search query (min length 1) |
-| `num_results` | number | no | 1–100 |
-| `type` | string | no | Search mode (see config) |
-| `category` | string | no | `company` \| `publication` \| `news` \| `personal site` \| `financial report` \| `people` |
-| `include_domains` | array | no | Max 1200 host/path filters |
-| `exclude_domains` | array | no | Same |
-| `start_published_date` | string | no | ISO-8601; **not** for `company`/`people` (400) |
-| `end_published_date` | string | no | Same |
-| `user_location` | string | no | ISO country (`US`) |
-| `include_text` | boolean | no | If true, set `contents.text=true` |
-| `include_highlights` | boolean | no | `contents.highlights=true` |
-| `moderation` | boolean | no | Filter unsafe content |
+excludeDomains
+Optional. A list. Domain names to leave out.
+Allowed values: A list of domain names.
+Stored default: an empty list.
+Also sent on search as body.
 
-Do not send `stream=true`. Do not send deprecated crawl-date fields.
+excludeSourceDomain
+Optional. Text. Whether find similar should leave out the source domain. This node sends the value as text.
+Allowed values: The text Exa expects for this flag.
+Also sent on find_similar as body.
 
-### `operation = find_similar`
+ids
+Optional. A list. contents document ids (required).
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Required when the operation is contents.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `url` | string | yes | Source URL (`http`/`https` only) |
-| `num_results` | number | no | |
-| `exclude_source_domain` | boolean | no | As documented |
-| `include_text` | boolean | no | Contents on similar hits |
+includeDomains
+Optional. A list. Domain names to keep.
+Allowed values: A list of domain names.
+Stored default: an empty list.
+Also sent on search as body.
 
-### `operation = contents`
+numResults
+Optional. A number. search / find_similar page size. Official numResults.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on search as body, find_similar as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ids` | array | yes | Document ids from a prior search (strings). Some docs also accept URLs — follow live `/contents` schema. |
-| `include_text` | boolean | no | |
-| `include_highlights` | boolean | no | |
+query
+Optional. Text. The question to search or answer. Required for search and answer.
+Allowed values: Any text.
+Required when the operation is search or answer.
 
-### `operation = answer`
+type
+Optional. Text. Which search mode to use. Exa's own default is auto. This node sends the value you set.
+Allowed values: auto, lite, deep-lite, or deep.
+Also sent on search as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Question |
-| `stream` | boolean | no | Force `false` |
+url
+Optional. Text. A page address. Required for find similar.
+Allowed values: A page URL.
+Required when the operation is find_similar.
 
-## Output fields (by operation)
+startPublishedDate
+Optional. Text. search startPublishedDate ISO-8601.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `request_id` | string | 2xx | Exa `requestId` |
-| `results` | array | search/similar/contents | `{ id, title, url, published_date, author, text?, highlights? }` |
-| `answer` | string | `answer` | Answer text |
-| `citations` | array | `answer` | URLs if present |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | |
+endPublishedDate
+Optional. Text. search endPublishedDate ISO-8601.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-Do not log `costDollars` as a billing source of truth; optional pass-through is fine. Strip API key if echoed.
+contents
+Optional. An object. search contents {text, highlights, summary} extras.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on search as body.
 
-## Legal
+text
+Optional. Yes or no. answer / contents include text.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on contents as body, answer as body.
 
-- https://docs.exa.ai/reference/search
-- OpenAPI: https://exa.mintlify.app/search-api/openapi-specification
-- Operator accepts Exa terms. Retrieved page text is third-party content.
-- `compliance=hipaa` is enterprise-only; do not expose unless the operator’s Exa contract includes it (omit from v1).
+highlights
+Optional. Yes or no. contents highlights.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on contents as body.
 
-## Implementation notes
+summary
+Optional. An object. contents summary {query}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on contents as body.
 
-- POST JSON. Headers: `x-api-key`, `Content-Type: application/json`, `User-Agent: StudioQuack/1.0`.
-- `deep` / `deep-reasoning`: timeout default 120 s, still under sandbox cap.
-- Body cap 2 MiB for contents-heavy responses.
-- SSRF: `find_similar` `url` must be `http`/`https`; daemon egress still applies.
-- No vendor SDK.
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', http_status, data}.
+Secrets never echoed.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default operation when input.operation is omitted.
+Allowed values: search, find_similar, contents, or answer.
+Default: search.
+
+Api Key
+Required. Secret text. Provider secret. Bind a StudioQuack secret. Never log, never put on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Connect+read timeout seconds. Default 45. Keep under the daemon sandbox request budget.
+Allowed values: a number.
+Default: 45.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

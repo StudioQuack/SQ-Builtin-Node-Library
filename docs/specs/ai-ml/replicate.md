@@ -1,130 +1,163 @@
-# Replicate
+REPLICATE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/replicate/`
-- **Researched:** 2026-08-20
-- **Official API:** Replicate HTTP API **v1** (`https://api.replicate.com/v1`)
-- **Docs:** [HTTP API reference](https://replicate.com/docs/reference/http), [OpenAPI](https://replicate.com/docs/reference/openapi), [Create a prediction](https://replicate.com/docs/topics/predictions/create-a-prediction), [Prediction lifecycle](https://replicate.com/docs/topics/predictions/lifecycle), [API tokens](https://replicate.com/docs/topics/security/api-tokens)
-- **Auth:** api_key — secret binding: `api_token`
+What this node is for
+Official Replicate HTTP API v1 prediction runner (INPUT input → OUTPUT output). Not an
+Agent chat model, do not attach to the AI Agent model FUNCTION port.
 
-## Scope
+How it works
+operation selects run (POST /v1/models/{owner}/{name}/predictions), predict (POST
+/v1/predictions), get_prediction, cancel, or list_models. Auth is StudioQuack secret
+api_token (r8_…) sent as Authorization Bearer. Docs:
+https://replicate.com/docs/reference/http. Terms: https://replicate.com/terms. Never log
+api_token. The usual host is https://api.replicate.com. The api_token setting is sent in
+the Authorization header as a bearer token. If timeout_seconds is empty, the call waits
+60 seconds. Each operation does one call. The public Replicate HTTP reference creates a
+prediction and lets you poll it. This node runs, predicts, reads, cancels, and lists
+models with a bearer token at https://api.replicate.com.
 
-One node for Replicate, Inc. This is a **prediction runner**, not an Agent chat model. Ports are **`input` / `output`** (catalog). Do not attach this node to the AI Agent `model` FUNCTION port. No FUNCTION ports.
+run
+Sends POST https://api.replicate.com/v1/models/{owner}/{name}/predictions. This call
+needs owner, name, input.
 
-Every run is a **prediction**: create → (optional wait) → get → optional cancel. Official models use `POST /v1/models/{owner}/{name}/predictions`; community models use `POST /v1/predictions` with a version id.
+predict
+Sends POST https://api.replicate.com/v1/predictions. This call needs version, input.
 
-Catalog `run` and `predict` both map to create: `run` waits (sync/`Prefer: wait` + poll); `predict` returns the in-flight prediction. `list_models` is `GET /v1/models` (paginated public models), not “list my predictions”.
+get_prediction
+Sends GET https://api.replicate.com/v1/predictions/{prediction_id}. This call needs
+prediction_id.
 
-Do not implement trainings, deployments, or model create/delete in v1. Webhooks: optional URL on create only if the operator supplies an **HTTPS URL they control**; StudioQuack must not register a global webhook. Prefer poll.
+cancel
+Sends POST https://api.replicate.com/v1/predictions/{prediction_id}/cancel. This call
+needs prediction_id.
 
-## Operations (`operation` config values)
+list_models
+Sends GET https://api.replicate.com/v1/models. This call has no required input fields of
+its own.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `run` | POST (+ GET poll) | Official: `/v1/models/{owner}/{name}/predictions`. Community: `/v1/predictions` | Create and wait until `succeeded`/`failed`/`canceled`/`aborted` |
-| `predict` | POST | same as `run` | Create only; return `id` + `status` (often `starting`) |
-| `get_prediction` | GET | `/v1/predictions/{prediction_id}` | Poll / fetch output |
-| `cancel` | POST | `/v1/predictions/{prediction_id}/cancel` | Cancel pending/running |
-| `list_models` | GET | `/v1/models` | Paginated public model list |
+Input port: input
+This port is required. Per-operation fields. run needs owner, name, and nested input
+object. predict needs version (official owner/name or community version id) and nested
+input. get_prediction/cancel need prediction_id. list_models accepts cursor. Do not put
+api_token here.
 
-## Configuration parameters
+owner
+Model owner for operation=run (official path /v1/models/{owner}/{name}/predictions).
+Example: stability-ai.
+This field is optional.
+Allowed values: any text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `run` | no | Row above |
-| `api_token` | password | yes | — | **yes** | `Authorization: Bearer`. Tokens start with `r8_`. Never on INPUT. Never log. |
-| `version` | string | community `run`/`predict` | empty | no | 64-char version id or `owner/name:version` |
-| `wait` | boolean | no | true for `run` | no | Send `Prefer: wait` (Replicate waits up to **60s**; then poll) |
-| `cancel_after` | string | no | empty | no | Header `Cancel-After` (`30s`, `1m`, `1h`; min 5s, max 24h) |
-| `poll_timeout_seconds` | number | no | `300` | no | Extra wait after the 60s sync window |
-| `timeout_seconds` | number | no | `60` | no | Single HTTP call timeout (create/get/cancel) |
-| `webhook` | string | no | empty | no | Optional prediction webhook URL (operator-owned HTTPS) |
+name
+Model name for operation=run. Example: sdxl.
+This field is optional.
+Allowed values: any text.
 
-## Ports
+version
+64-hex version id (or owner/name:hex) for operation=predict (POST /v1/predictions).
+Required by that path.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Model `input` object + ids. **No token.** |
-| `output` | OUTPUT | object `{ status, … }` or `{ error }` | JSON object (not a string). Secrets redacted. |
+input
+Model-specific prediction payload (the version openapi_schema). Nested object named
+input, not the port name. Example: {"prompt":"a red cube"}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-FUNCTION ports: none.
+stream
+predict. true requests SSE streaming when the model supports it.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-Replicate model inputs often take URI strings; put HTTPS URLs Replicate can fetch in the nested `input` object, or follow that model’s file upload docs. Never inline multi-MB base64 unless the model schema requires it and size is capped.
+prediction_id
+Prediction id from create (e.g. gm3qorzd…) for get_prediction and cancel.
+This field is optional.
+Allowed values: any text.
 
-## Input fields (by operation)
+cursor
+Pagination cursor for list_models (from previous next URL).
+This field is optional.
+Allowed values: any text.
 
-### `operation = run` | `predict`
+webhook
+Request-body parameter webhook for operations: run, predict.
+This field is optional.
+Allowed values: any text.
 
-Create body ([predictions.create](https://replicate.com/docs/reference/http#predictions.create)):
+webhook_events_filter
+Request-body parameter webhook_events_filter for operations: run, predict.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `version` | string | community yes | Version id formats: `{owner}/{name}` (official), `{owner}/{name}:{64hex}`, or `{64hex}` |
-| `input` | object | **yes** | Model-specific JSON. Schema is the version `openapi_schema`. Pass through from port field `input` (the prediction payload), not the port name. |
-| `stream` | boolean | no | If the version supports streaming, response may include `urls.stream` |
-| `webhook` | string | no | HTTPS callback |
-| `webhook_events_filter` | string[] | no | e.g. `["completed"]` |
+_omit
+Request-body parameter _omit for operation: cancel.
+This field is optional.
+Allowed values: any text.
 
-Headers: `Prefer: wait` on `run`; `Cancel-After` from config. Official path does not need `version` in the body if the URL has owner/name.
+sort_by
+Query-string parameter sort_by for operation: list_models.
+This field is optional.
+Allowed values: any text.
 
-If the port sends a flat `{prompt: "..."}` and no nested `input`, wrap as `{input: <object>}`.
+sort_direction
+Query-string parameter sort_direction for operation: list_models.
+This field is optional.
+Allowed values: any text.
 
-### `operation = get_prediction`
+Output port: output
+This port is required. Prediction or model-list JSON. Success:
+{status,http_status,data}. Secrets redacted. this node does not poll, run returns the
+create response (often starting). Errors raise a BPMN error for the error boundary event
+(INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are
+redacted.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `prediction_id` | string | yes | Id from create (`gm3qorzd…`) |
+status
+ok on HTTP 2xx. Absent on failure. Prediction object also has its own status: starting,
+processing, succeeded, failed, canceled, aborted.
+This field is optional.
+Allowed values: any text.
 
-### `operation = cancel`
+http_status
+Upstream HTTP status.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `prediction_id` | string | yes | |
+data
+Parsed Replicate JSON (prediction object or paginated models list).
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### `operation = list_models`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `cursor` | string | no | Pagination cursor from previous `next` URL |
-| `query` | string | no | If set, use documented search (`QUERY /v1/models` is listed as beta — **do not call QUERY in v1** unless the HTTP reference still marks it stable). Stick to `GET /v1/models`. |
+Operation
+Official Replicate verb. EXACT values: run, predict, get_prediction, cancel,
+list_models. Default run = POST /v1/models/{owner}/{name}/predictions. predict = POST
+/v1/predictions (community version id).
+This setting is required. The default is run.
+Allowed values: run, predict, get_prediction, cancel, or list_models.
 
-## Output fields (by operation)
+API Token
+Stored name: api_token. Replicate API token (starts with r8_). Sent as Authorization:
+Bearer. StudioQuack secret binding only. Never logged. Empty → error 'api_token is
+required'.
+This setting is required.
+Allowed values: a secret value.
 
-Prediction object (create/get/cancel/`run`):
+Version
+Community version id, {owner}/{name}:{version_id}, or official {owner}/{name} (POST
+/v1/predictions accepts all three since 2025-08-05). Also send on INPUT so this node
+includes it in the JSON body.
+https://replicate.com/docs/reference/httppredictions.create
+This setting is optional.
+Allowed values: any text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success path | Node `ok` plus prediction `status`: `starting` \| `processing` \| `succeeded` \| `failed` \| `canceled` \| `aborted` |
-| `id` | string | always on prediction | |
-| `model` / `version` | string | | |
-| `input` | object | | Echo of sent input (may be **stripped after ~1 hour** — `data_removed`) |
-| `output` | any | succeeded | Model-specific (string, URL list, object). Download URL assets to `file` refs when they are media URLs. |
-| `error` | string | failed **or** node failure | Prediction error **or** `{error}` only object on handler failure |
-| `logs` | string | | Truncate to 32 KiB on output; do not log full logs |
-| `metrics` | object | | `predict_time`, `total_time` |
-| `urls` | object | | `get`, `cancel`, `web`, optional `stream` |
-| `created_at` / `started_at` / `completed_at` | string | | ISO timestamps |
-| `data_removed` | boolean | | True after retention window |
+Timeout (seconds)
+Stored name: timeout_seconds. Single HTTP call timeout (create/get/cancel). Default 60.
+Floor 1. this node does not poll after Prefer wait.
+This setting is optional. The default is 60.
+Allowed values: a number.
 
-`run` must poll `urls.get` until terminal or `poll_timeout_seconds`. `predict` returns immediately (after optional 60s wait if `Prefer: wait` still used — **do not** send Prefer on `predict`).
-
-`list_models`: `{ status:"ok", results: [...], next? }` with model summaries (`url`, `owner`, `name`, `description`, `visibility`, `run_count`, `cover_image_url`, `latest_version?`).
-
-## Legal
-
-- ToS: [Replicate Terms of Service](https://replicate.com/terms).
-- Model licenses: each model page / weights license applies (some **non-commercial**, some FLUX/API extra terms). Customer must read the model card before production use.
-- Rate limits: account credits; HTTP 401/402 (payment)/429. No 429 retry storm. Cold boots can make `starting` last seconds to minutes.
-- PII: `input` is stored and visible on the Replicate dashboard; **API predictions delete input/output/logs after about one hour** by default (`data_removed`). Still a transfer to Replicate. Customer is controller. Do not send PHI.
-- Official-API-first: `api.replicate.com` only. No Discord bots.
-
-## Implementation notes
-
-- JDK HTTP only. Auth: `Authorization: Bearer r8_…` (docs now say Bearer, not `Token`).
-- Create: if still `starting`/`processing` after Prefer wait, poll GET every 1s then backoff to 5s. Bound by `poll_timeout_seconds`.
-- File outputs: if `output` is a URL or list of URLs, fetch with size cap (e.g. 50 MiB) into platform `file` refs; do not put megabytes on the edge.
-- Errors: never throw past dispatch. `{error:"Replicate API error: HTTP …"}` with redacted token (`r8_` substrings).
-- Empty `api_token` → `Missing api_token configuration.`
-- Egress: `api.replicate.com:443` plus `replicate.delivery` / model output CDNs when downloading files.
-- Do not log `input` prompt bodies or `api_token`.
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

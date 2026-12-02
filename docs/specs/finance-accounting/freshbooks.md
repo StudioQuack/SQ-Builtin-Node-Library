@@ -1,128 +1,158 @@
-# FreshBooks
+FRESHBOOKS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/finance-accounting.md`
-- **Folder when built:** `nodes/freshbooks/`
-- **Researched:** 2026-08-20
-- **Official API:** FreshBooks REST (`api.freshbooks.com`)
-- **Docs:** https://www.freshbooks.com/api/start
-- **Auth:** oauth2 — secret bindings: `client_id`, `client_secret`, `refresh_token` (never on INPUT)
+What this node is for
+This node creates a client, creates and reads invoices, lists invoices, records a payment, and creates an expense in FreshBooks. Payments record an amount. They do not take a card number.
 
-## Scope
+How it works
+Calls go to https://api.freshbooks.com. The access token is sent as a bearer token. Mint it with OAuth at auth.freshbooks.com, outside this node. Every path includes /accounting/account/ and the account id.
 
-One node for FreshBooks **accounting** clients, invoices, expenses, payments, and webhook callbacks (`trigger`). Accounting resources live under `/accounting/account/{accountid}/`. Identity vs accounting: `accountid` is required for this node (not `businessId` time-tracking). OAuth 2: authorize `https://auth.freshbooks.com/oauth/authorize/`, token `POST https://api.freshbooks.com/auth/oauth/token`. Access tokens expire; refresh tokens are **rotating and one-at-a-time** — persist every new refresh.
+Client create is POST /users/clients. The email, first name, last name, and organization you send are nested under client. You can also send a client object for any other client fields.
 
-**Do not build:** PAN / gateway card numbers; time-tracking/projects as extra nodes; OAuth refresh on INPUT.
+Invoice create is POST /invoices/invoices. customerid, create_date, currency_code, and lines are nested under invoice. The invoices page uses those same names. customerid and create_date are required by the node description. create_date is a date in year-month-day form. One invoice is GET /invoices/invoices/ and the id. The list is GET on that collection with page and per_page.
 
-## Operations (`operation` config values)
+Payment create is POST /payments/payments. invoiceid, amount, date, and type are nested under payment. Expense create is POST /expenses/expenses. amount, categoryid, staffid, and date are nested under expense. The node description says categoryid and staffid are required for an expense.
 
-Base: `https://api.freshbooks.com`.
+If you choose trigger, the node does not call FreshBooks. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `client_create` | POST | `/accounting/account/{accountid}/users/clients` | Create client |
-| `invoice_create` | POST | `/accounting/account/{accountid}/invoices/invoices` | Create invoice |
-| `invoice_get` | GET | `/accounting/account/{accountid}/invoices/invoices/{id}` | Read invoice |
-| `invoice_list` | GET | `/accounting/account/{accountid}/invoices/invoices` | List invoices (max **100**/page) |
-| `payment_create` | POST | `/accounting/account/{accountid}/payments/payments` | Record payment (amount + type; **no PAN**) |
-| `expense_create` | POST | `/accounting/account/{accountid}/expenses/expenses` | Create expense |
-| `trigger` | inbound | FreshBooks callback POST | Event notify; handshake `verifier` |
+If the input leaves operation blank, the operation setting is used.
 
-Webhooks: https://www.freshbooks.com/api/webhooks — `POST /events/account/{accountid}/events/callbacks`.
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token on this port.
 
-## Configuration parameters
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: client_create, invoice_create, invoice_get, invoice_list, payment_create, expense_create, trigger.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `invoice_get` | no | Chooses the row above |
-| `client_id` | password | yes | empty | yes | OAuth app id |
-| `client_secret` | password | yes | empty | yes | OAuth app secret |
-| `refresh_token` | password | yes | empty | yes | Rotating refresh. Never INPUT |
-| `account_id` | string | yes | empty | no | Accounting `accountid` |
-| `timeout_seconds` | number | no | `25` | no | Connect + read timeout |
+id
+The invoice id. Optional on the port. Required for invoice_get.
+Allowed values: the invoice id.
 
-## Ports
+client
+Extra client fields. Optional. Sent on client_create. The named fields below are merged into this object.
+Allowed values: an object. An example extra field is p_city.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | No secrets, no PAN |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No tokens |
+invoice
+Extra invoice fields. Optional. Sent on invoice_create. The named fields below are merged into this object.
+Allowed values: an object. An example extra field is notes.
 
-FUNCTION ports: none.
+page
+Which page of invoices. Optional. Sent on invoice_list.
+Allowed values: a number.
 
-## Input fields (by operation)
+per_page
+How many invoices on a page. Optional. Sent on invoice_list.
+Allowed values: a number.
 
-### `operation = client_create`
+payment
+Extra payment fields. Optional. Sent on payment_create. The named fields below are merged into this object.
+Allowed values: an object. An example extra field is note.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `client` | object | yes | `{ fname, lname, email, organization, … }` per Clients API |
+expense
+Extra expense fields. Optional. Sent on expense_create. The named fields below are merged into this object.
+Allowed values: an object. An example extra field is vendor.
 
-### `operation = invoice_create`
+email
+The client email. Optional. Nested as client.email on client_create. This is personal data. Do not log it.
+Allowed values: an email address.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `invoice` | object | yes | Invoice JSON (`lines`, `customerid`, amounts). No card numbers |
+fname
+The client first name. Optional. Nested as client.fname on client_create.
+Allowed values: text.
 
-### `operation = invoice_get`
+lname
+The client last name. Optional. Nested as client.lname on client_create.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `invoice_id` | number | yes | Invoice id |
+organization
+The client organization. Optional. Nested as client.organization on client_create.
+Allowed values: text.
 
-### `operation = invoice_list`
+customerid
+The client the invoice is for. Optional on the port. The node description says it is required for invoice_create. Nested as invoice.customerid. The stored default is 0.
+Allowed values: a number, the client id. The invoices page filters and stores this same id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page (per_page ignored above 100 by FreshBooks) |
-| `search` | object | no | Documented search query params only |
+create_date
+The invoice date. Optional on the port. The node description says it is required for invoice_create. Nested as invoice.create_date.
+Allowed values: a date in year-month-day form, such as 2026-11-01. The invoices page uses that form for create_date.
 
-### `operation = payment_create`
+currency_code
+The invoice currency. Optional. Nested as invoice.currency_code.
+Allowed values: an ISO 4217 code, such as USD.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `payment` | object | yes | `{ invoiceid, amount, date, type, note }`. `note` may hold a **processor reference**, never PAN. `type` e.g. Check/Credit/Cash as documented |
+lines
+The invoice lines. Optional. Nested as invoice.lines. The invoices page says lines decide the invoice amount.
+Allowed values: a list. Each line can include a name, a qty, and a unit_cost object with amount and code.
 
-### `operation = expense_create`
+invoiceid
+The invoice a payment applies to. Optional. Nested as payment.invoiceid. The stored default is 0.
+Allowed values: a number, the invoice id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `expense` | object | yes | `{ amount, date, categoryid, staffid, notes, … }` |
+amount
+The money on a payment or an expense. Optional. Nested as payment.amount or expense.amount.
+Allowed values: an object with amount and code, such as amount 39.99 and code USD. This is not a card number.
 
-### `operation = trigger`
+date
+The payment date or the expense date. Optional. Nested as payment.date or expense.date.
+Allowed values: a date in year-month-day form, such as 2026-11-01.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `raw_body` | string | yes | Form-urlencoded or JSON as received |
-| `headers` | object | no | Content-Type |
-| `form` | object | no | Parsed fields: `event`, `object_id`, `user_id`, `account_id`, `verifier`, `callback_id` |
+type
+The payment type. Optional. Nested as payment.type.
+Allowed values: Check, Credit, Cash, Bank Transfer, PayPal, or Credit Card. Those are the common values named on the node.
 
-Handshake: if `verifier` present, handler must `PUT /events/account/{accountid}/events/callbacks/{callback_id}` with `{ callback: { verifier } }` using OAuth, then `{ status: "verified" }`. Event payloads are **not** HMAC-signed in official docs — treat as untrusted until the operator’s callback URI is the StudioQuack ingress URL only.
+categoryid
+The expense category. Optional on the port. The node description says it is required for expense_create. Nested as expense.categoryid. The stored default is 0.
+Allowed values: a number.
 
-## Output fields (by operation)
+staffid
+The staff member on the expense. Optional on the port. The node description says it is required for expense_create. Nested as expense.staffid. The stored default is 0.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` or `verified` |
-| `response` | object | accounting ops | FreshBooks `response` envelope (`result`) |
-| `event` | object | `trigger` | Normalized `{ event, object_id, account_id, user_id }` |
-| `error` | string | failure | No tokens |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 | Honor `Retry-After` if present; else 60 |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-## Legal
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when FreshBooks returns a status from 200 to 299.
 
-- Intro: https://www.freshbooks.com/api/start
-- Auth: https://www.freshbooks.com/api/authentication
-- Webhooks: https://www.freshbooks.com/api/webhooks
-- Payments: https://www.freshbooks.com/api/payments
-- Limits: https://www.freshbooks.com/api/limits — **no published daily cap**; short-window throttle → 429; list max **100** rows regardless of `per_page`.
-- App store / unique app name. Accounting PII. No PAN.
+http_status
+The status code from FreshBooks.
+Allowed values: a number. The stored default before a call is 0.
 
-## Implementation notes
+data
+The parsed body, or the webhook event. Clients and invoices contain personal data. Do not write those values to a log.
+Allowed values: an object.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. `Authorization: Bearer`, `Content-Type: application/json`, `User-Agent: StudioQuack/1.0`.
-- Token POST `grant_type=refresh_token` to `/auth/oauth/token`. **Always** store the new refresh; old one is invalid.
-- Create bodies wrap resource: `{ "invoice": {…} }`, `{ "expense": {…} }`, `{ "payment": {…} }`, `{ "client": {…} }`.
-- Body cap **1_000_000**. Timeout 25 s. 429 → `{ error }` + retry_after. Other 4xx → `{ error }` 240 chars.
-- Logs: operation, account_id, status — never tokens or verifier codes.
+Settings
+
+Operation
+Required. The call used when input operation is blank. Default client_create.
+Allowed values: client_create, invoice_create, invoice_get, invoice_list, payment_create, expense_create, trigger.
+
+Access Token
+Required. An OAuth access token minted outside this node. Sent as a bearer token. Never log it.
+Allowed values: the FreshBooks access token.
+
+Account Id
+Required. The account id in every path.
+Allowed values: the FreshBooks account id.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means the account id is missing, invoice get is missing id, an invoice is missing customerid or create_date, or an expense is missing categoryid or staffid. A stored 0 is not a real id.
+
+AUTH_FAILED means the token was rejected or it cannot access that account id.
+
+RATE_LIMITED means FreshBooks asked you to slow down.
+
+A name that starts with HTTP_ and a status number means FreshBooks returned an error status. Read http_status.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

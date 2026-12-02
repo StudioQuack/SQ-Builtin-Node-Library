@@ -1,48 +1,147 @@
-# Calendly
+CALENDLY
 
-In-process StudioQuack builtin (`templateId` `24bb1620-0697-5b78-9a7a-4ab5e59ea159`, override with `SQ_TEMPLATE_ID_CALENDLY`). Handler: `OfficialApiNode` + `api_spec.json`.
+What this node is for
 
-## Overview
+Calendly via the official Calendly API v2. Base https://api.calendly.com.
 
-Calls the **official Calendly API v2** at `https://api.calendly.com`. Auth: `bearer` via `access_token`.
+How it works
 
-**`list-event-types` and `list-events`:** the API requires a `user` **or** `organization` query parameter (see OpenAPI). If you omit both, the node resolves your user URI with **GET `/users/me`** once per access token and sends `user=` automatically. Override by passing `user` or `organization` on INPUT.
+Use it for Calendly. Calendly API v2. Calls go to https://api.calendly.com. The node sends an Authorization Bearer header using the access_token setting. Store that value as a secret. It is never logged. Pick an operation, then send the fields that operation needs. listen does not call the service. It waits for a workflow message on a message start, catch, or boundary event. A successful call returns the output fields below. A failed call raises a workflow error you can catch with an error boundary event.
 
-Provider docs: [https://developer.calendly.com/api-docs](https://developer.calendly.com/api-docs)
+Operations
 
-Terms: [https://calendly.com/legal/api-terms](https://calendly.com/legal/api-terms)
+list-event-types
+GET /event_types. Query fields: user, organization, count, and page_token.
 
-Webhooks fire only for Calendly-managed bookings. Invitees are personal data. listen = webhook signing as BPMN message events.
+get-event
+GET /scheduled_events/{uuid}. Requires uuid.
 
-`jobType` is `custom-script-executor`. Needs outbound HTTPS to the provider host.
+list-events
+GET /scheduled_events. Query fields: user, organization, status, min_start_time, max_start_time, and count.
 
-## Ports
+cancel-event
+POST /scheduled_events/{uuid}/cancellation. Requires uuid. Also sends reason.
 
-| Port | Direction | Type | Required | Data flow |
-| --- | --- | --- | --- | --- |
-| `input` | INPUT | object | yes | `operation` plus per-verb fields. Secrets are not on this port. Attachments are `file`. |
-| `output` | OUTPUT | object | yes | `{status,http_status,data}` . Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted. |
+list-invitees
+GET /scheduled_events/{uuid}/invitees. Requires uuid. Query fields: count and page_token.
 
-FUNCTION ports: none.
+create-invitee-no-show
+POST /invitee_no_shows. Requires invitee.
 
-## Operations
+listen
+This does not call the service. It waits for a workflow message. Use a message start event, a message catch event, or a message boundary event.
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `list-event-types` | GET | `/event_types` | Official HTTP |
-| `get-event` | GET | `/scheduled_events/{uuid}` | Official HTTP |
-| `list-events` | GET | `/scheduled_events` | Official HTTP |
-| `cancel-event` | POST | `/scheduled_events/{uuid}/cancellation` | Official HTTP |
-| `list-invitees` | GET | `/scheduled_events/{uuid}/invitees` | Official HTTP |
-| `create-invitee-no-show` | POST | `/invitee_no_shows` | Official HTTP |
-| `listen` | ingress | — | BPMN message event; OfficialApiNode does not open a socket |
+Input port: input
 
-## Configuration parameters
+This port is required. Send one object. One Calendly operation. Set operation plus the fields that operation needs.
 
-`operation` (select), `access_token` (password secret unless auth is none), `timeout_seconds` (default 25), plus provider ids listed on the definition.
+operation
+Which official call to run. EXACT values: list-event-types, get-event, list-events, cancel-event, list-invitees, create-invitee-no-show, listen. Example: first verb.
+Required.
+Allowed values: text.
 
-## Security & legal
+uuid
+Scheduled event uuid. Purpose: operation input. Omit when unused.
+Optional on the form. Required for get-event, cancel-event, and list-invitees.
+Allowed values: text.
 
-Official API only. Webhooks fire only for Calendly-managed bookings. Invitees are personal data. listen = webhook signing as BPMN message events. Do not scrape unofficial clients. Never log tokens, message bodies, or file bytes. PHI/PII in messages leaves the sandbox toward the provider; the operator is the data controller.
+user
+User URI (https://api.calendly.com/users/…). list-event-types and list-events require user= or organization=; omit both and the node fills user from GET /users/me. Example: leave blank for “my” lists.
+Optional.
+Also sent on list-event-types and list-events.
+Allowed values: text.
 
-listen / send-and-wait: use a BPMN message start, intermediate catch, or boundary message event. Inbound events are delivered through the StudioQuack engine's message-event ingress. This node is not a Webhook node.
+organization
+Organization URI. list-event-types and list-events require user= or organization=; use this for org-wide lists, or omit with user also omitted to default to current user via /users/me.
+Optional.
+Also sent on list-event-types and list-events.
+Allowed values: text.
+
+invitee
+Invitee URI for no-show. Purpose: operation input. Omit when unused.
+Optional on the form. Required for create-invitee-no-show.
+Allowed values: text.
+
+reason
+Cancel reason. Purpose: operation input. Omit when unused.
+Optional.
+Also sent on cancel-event.
+Allowed values: text.
+
+count
+count goes on the query string for list-event-types, list-events, list-invitees.
+Optional.
+Also sent on list-event-types, list-events, and list-invitees.
+Allowed values: a number.
+
+page_token
+page_token goes on the query string for list-event-types, list-invitees.
+Optional.
+Also sent on list-event-types and list-invitees.
+Allowed values: text.
+
+status
+status goes on the query string for list-events.
+Optional.
+Also sent on list-events.
+Allowed values: text.
+
+min_start_time
+min_start_time goes on the query string for list-events.
+Optional.
+Also sent on list-events.
+Allowed values: text.
+
+max_start_time
+max_start_time goes on the query string for list-events.
+Optional.
+Also sent on list-events.
+Allowed values: text.
+
+Output port: output
+
+You receive this object when the call succeeds. Result object. Success: {status:'ok', http_status, data}.
+
+status
+Present on HTTP success. EXACT: ok.
+Optional.
+Also sent on list-events.
+Allowed values: text.
+
+http_status
+Upstream HTTP status. Example: 200.
+Optional.
+Allowed values: a number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+Optional.
+Allowed values: an object.
+
+Settings
+
+Operation
+Default operation when INPUT omits operation. EXACT: list-event-types, get-event, list-events, cancel-event, list-invitees, create-invitee-no-show, listen.
+Required.
+Default: list-event-types.
+Allowed values: list-event-types:List Event Types, get-event:Get Event, list-events:List Events, cancel-event:Cancel Event, list-invitees:List Invitees, create-invitee-no-show:Create Invitee No Show, listen:Listen (Incoming):listen.
+
+Personal access token
+Calendly PAT or OAuth access token. Header Authorization: Bearer. StudioQuack secret.
+Required.
+Allowed values: a secret value. It is never logged.
+
+Timeout (seconds)
+Connect+read timeout for each official HTTPS call. Positive integer. Default 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+Webhook Key
+A setting for this node.
+Optional.
+Allowed values: text.
+
+When the call fails
+
+The workflow raises an error for an error boundary event. The code is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ plus the status code, or REQUEST_FAILED. Secrets are removed from the message. Check the credential in the settings and every field that operation requires. A 401 or 403 means the credential is missing, expired, or not allowed to call that action. A 404 means the id or path does not match a record. A 429 means the vendor is limiting the call. Retry later. The message operation does not use HTTP, so an HTTP status does not apply to it.

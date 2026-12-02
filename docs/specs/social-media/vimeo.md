@@ -1,141 +1,130 @@
-# Vimeo
+Vimeo
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/vimeo/`
-- **Researched:** 2026-08-20
-- **Official API:** Vimeo REST API **3.4** (changelog latest patch **3.4.10**, 2023-10-26; 3.4 remains the current version header)
-- **Docs:** https://developer.vimeo.com/api/guides/start · https://developer.vimeo.com/api/reference · https://developer.vimeo.com/api/changelog
-- **Auth:** oauth2 — secret bindings: `client_secret`, `access_token` (`client_id` is not a secret)
+What this node is for
 
-## Scope
+Vimeo API 3.4. Official Vimeo REST API 3.4 via the engine. Base https://api.vimeo.com. extra headers send Accept: application/vnd.vimeo.+json;version=3.4 (https://developer.vimeo.com/api/common-formats).
 
-One node for Vimeo video hosting. The designer picks `operation`; the handler calls `https://api.vimeo.com` with `Authorization: bearer {access_token}` and `Accept: application/vnd.vimeo.*+json;version=3.4`. Upload uses the documented **tus** (resumable) approach, with optional **pull** when the source is already a public URL. Folders are the same resource the API still paths as `projects`. `trigger` registers **app webhooks** (documented under API Apps).
+How it works
 
-Do not scrape vimeo.com HTML. Do not call unofficial “complete upload” shims — after tus, completeness is `Upload-Offset == Upload-Length` on `HEAD` to `upload.upload_link`. Official PHP/Python/Node SDKs are not used (JDK HTTP only).
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://api.vimeo.com. Every call also sends Accept set to application/vnd.vimeo.+json;version=3.4. Operations: video_get, video_list, video_upload (placeholder POST /me/videos only, tus binary is out of band), folder_list (/me/projects), trigger. Auth secret access_token is instance config only.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `video_get` | GET | `/videos/{video_id}` | One video (clip representation) |
-| `video_list` | GET | `/me/videos` | Authenticated user’s videos (paginated) |
-| `video_upload` | POST then PATCH | `/me/videos` then `{upload.upload_link}` | Create placeholder + tus binary upload |
-| `folder_list` | GET | `/me/projects` | List folders (projects) owned by the token user |
-| `trigger` | POST / GET / DELETE | App webhooks (`/webhooks` — confirm live path on [API Apps](https://developer.vimeo.com/api/reference/api-apps)) | Register, list, or delete an app webhook; inbound POST is the listen path |
+video_get
+Video Get. Method GET. Path /videos/{video_id}. The call requires video_id. Query fields: fields.
 
-Base origin: `https://api.vimeo.com`. OAuth token URL: `https://api.vimeo.com/oauth/access_token` (authorization code / client credentials / device — see authentication guide). Prefer `fields=` query filtering; Vimeo **doubles** the per-minute quota when `fields` is present.
+video_list
+Video List. Method GET. Path /me/videos. Query fields: page, per_page, query, fields, sort, and direction.
 
-Retired: pre-3.4 `type` / `link` / `redirect_url` on POST `/me/videos` (replaced by `upload.approach`). Unofficial site scrapers omitted.
+video_upload
+Video Upload. Method POST. Path /me/videos. The call requires name. Body fields: name, description, and upload.
 
-## Configuration parameters
+folder_list
+Folder List. Method GET. Path /me/projects. Query fields: page, per_page, and fields.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `video_get` | no | Chooses the row above |
-| `client_id` | string | yes | empty | no | OAuth client identifier. Not a secret. |
-| `client_secret` | password | yes | empty | yes | OAuth client secret. Never on INPUT. |
-| `access_token` | password | yes | empty | yes | Bearer token (`upload`+`edit` for uploads; `private` for private videos). Never on INPUT. |
-| `timeout_seconds` | number | no | `60` | no | Connect + request timeout. Floor 1 s. Upload PATCH may use `upload_timeout_seconds`. |
-| `upload_timeout_seconds` | number | no | `300` | no | tus PATCH timeout. Floor 30 s. |
-| `page_size` | number | no | `25` | no | Default `per_page` for list ops (Vimeo max 100). |
-| `webhook_secret` | password | no | empty | yes | Shared secret if the live webhook API documents HMAC; otherwise unused. Never logged. |
+trigger
+Trigger (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+This port is required. Send one object. Per-operation fields. video_get needs video_id. video_list/folder_list accept page, per_page. video_upload accepts name, description. the engine does not stream tus bytes. Do not put access_token here. Example: {"operation":"video_get","video_id":"258684937"}.
 
-FUNCTION ports: none.
+operation
+When this is not empty, it overrides the setting. Accepted values: 'video_get', 'video_list', 'video_upload', 'folder_list', 'trigger'. trigger (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port). Example: 'video_get'.
+Optional.
+Allowed values: video_get (Video Get), video_list (Video List), video_upload (Video Upload), folder_list (Folder List), or trigger (Trigger (Incoming)). Default is video_get.
 
-## Input fields (by operation)
+video_id
+Numeric Vimeo clip id or URI tail for video_get (path /videos/{video_id}). Strip a leading /videos/ if present. Required for video_get. Example: '258684937'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = video_get`
+page
+1-based page for video_list and folder_list. Omit = provider default. Example: 1.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `video_id` | string | yes | Numeric id or URI tail (`258684937`). Strip `/videos/` prefix if present. |
-| `fields` | string | no | Comma-separated field filter (e.g. `name,uri,status`). |
+per_page
+Page size for video_list and folder_list. Vimeo max 100. Example: 25.
+Optional.
+Allowed values: a number. Default is 0.
 
-### `operation = video_list`
+name
+Video title. video_upload. Example: Launch recap.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | 1-based page |
-| `per_page` | number | no | Else config `page_size`. Clamp 1–100 |
-| `query` | string | no | Search within the user’s videos |
-| `fields` | string | no | Field filter |
-| `sort` | string | no | As documented (`date`, `alphabetical`, …) |
-| `direction` | string | no | `asc` \| `desc` |
+description
+Video description. video_upload.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = video_upload`
+fields
+Query-string parameter fields for operations: video_get, video_list, folder_list.
+Optional.
+Allowed values: an object. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pull_url` | string | no | If set, use `upload.approach=pull` + `upload.link` instead of tus. |
-| `name` | string | no | Video title |
-| `description` | string | no | Description |
-| `privacy_view` | string | no | `privacy.view` (`anybody`, `nobody`, `password`, `disable`, … as documented) |
-| `folder_id` | string | no | Move into folder after create if the live folders API documents it |
+query
+Query-string parameter query for operation: video_list.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-tus steps the handler must perform: POST `/me/videos` with `{ "upload": { "approach": "tus", "size": <bytes> } }` → PATCH the file bytes to `upload.upload_link` with `Tus-Resumable: 1.0.0`, `Upload-Offset: 0`, `Content-Type: application/offset+octet-stream` → HEAD until `Upload-Offset` equals `Upload-Length`. Max file size **300 GB**, duration **24 h** (provider). Cap handler read of the file ref at a daemon-configured max (recommend 4 GiB default unless the operator raises it).
+sort
+Query-string parameter sort for operation: video_list.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = folder_list`
+direction
+Query-string parameter direction for operation: video_list.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | 1-based page |
-| `per_page` | number | no | Clamp 1–100 |
-| `fields` | string | no | Field filter |
-| `project_id` | string | no | If set, GET `/me/projects/{project_id}` (one folder) instead of the collection |
+upload
+Vimeo upload object for video_upload POST /me/videos. Official tus approach: {"approach":"tus","size":12345}. The actual tus bytes go to upload.upload_link (second step, not this HTTP call). https://developer.vimeo.com/api/upload/videos
+Optional.
+Allowed values: an object. Default is an empty object.
 
-### `operation = trigger`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | string | yes | `subscribe` \| `unsubscribe` \| `list` \| `ingest` |
-| `callback_url` | string | `subscribe` | HTTPS URL of StudioQuack message-event ingress |
-| `webhook_id` | string | `unsubscribe` | Provider webhook id |
-| `events` | array | `subscribe` | Event names as documented on API Apps / app-webhooks (e.g. video transcode complete). Empty → `{ error }` no HTTP. |
-| `payload` | object | `ingest` | Raw JSON body of an inbound Vimeo POST |
+This port is required. You receive one object. Success {status:ok, http_status, data}. Inbound webhook events () emit normalized event data on output. Never includes access_token. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-## Output fields (by operation)
+status
+Exact ok on HTTP 2xx. Absent on failure.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `video_id` | string | get / upload | Numeric id parsed from `uri` |
-| `uri` | string | get / upload | e.g. `/videos/123` |
-| `name` | string | get / upload | Title |
-| `link` | string | get / upload | Public page URL when present |
-| `upload_status` | string | upload | `upload.status` after HEAD complete |
-| `videos` | array | `video_list` | Normalized `{ video_id, name, uri, link }` |
-| `folders` | array | `folder_list` | Normalized `{ project_id, name, uri }` |
-| `folder` | object | `folder_list` + `project_id` | Single folder |
-| `webhooks` | array | `trigger` list | Provider webhook rows |
-| `event` | object | `trigger` ingest | `{ type, video_id, raw }` — `raw` capped, no tokens |
-| `page` | number | list | Echo |
-| `total` | number | list | `total` from Vimeo paging |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `X-RateLimit-Reset` / `Retry-After` when present; else 60 on 429, 30 on 5xx/timeout |
+http_status
+Provider HTTP status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-## Legal
+data
+Parsed Vimeo JSON (clip, paging list, or project list).
+Optional.
+Allowed values: an object. Default is an empty object.
 
-- Developer addendum / API: https://developer.vimeo.com/guidelines/terms (confirm live) · [Authentication](https://developer.vimeo.com/api/authentication) · [Rate limits](https://developer.vimeo.com/guidelines/rate-limiting) · [Uploads](https://developer.vimeo.com/api/upload/videos) · [Folders](https://developer.vimeo.com/api/guides/folders) · [App webhooks](https://developer.vimeo.com/api/app-webhooks)
-- Operator must have a Vimeo developer app. Free accounts need **approved API upload access**.
-- Rate limits (authenticated token, **without** `fields`): Free 25 / Starter 125 / Standard 250 / Advanced 750 / Studio 1500 / Enterprise 2500 requests per user per minute. Headers: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`. Over-quota → HTTP **429**, error code **9000**. Vimeo forbids scraping; this node never fetches vimeo.com HTML.
-- Uploaded videos and webhook payloads may contain personal names, faces, and private media. Minimize fields; do not log descriptions or file bytes.
-- Scopes used: `public`, `private`, `upload`, `edit`, `create`, `delete`, `interact` as required per op.
+Settings
 
-## Implementation notes
+operation
+Official Vimeo verb. Accepted values: video_get, video_list, video_upload, folder_list, trigger. Default video_get. Selecting trigger (incoming webhook) reveals webhook_key (the webhook key), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: video_get (Video Get), video_list (Video List), video_upload (Video Upload), folder_list (Folder List), or trigger (Trigger (Incoming)). Default is video_get.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Headers on every API call: `Authorization: bearer {access_token}`, `Accept: application/vnd.vimeo.*+json;version=3.4`, `User-Agent: StudioQuack/1.0`. JSON bodies: `Content-Type: application/json`.
-- Empty `access_token` → `{ error: "Missing Vimeo access token. Bind access_token in node parameters." }` — no HTTP.
-- Response body cap **1_000_000** bytes (JSON). tus PATCH streams the file ref; do not buffer the whole video in heap. JSON timeout default 60 s.
-- 429 → `{ error, http_status: 429, retry_after_seconds }` from `X-RateLimit-Reset` when parseable. Do not auto-retry inside the handler.
-- Logs: operation, status, video_id, byte sizes — never `access_token`, `client_secret`, or file bytes.
-- **Unverified at fetch time:** exact POST path and body for “Add a webhook for an app” (the [API Apps](https://developer.vimeo.com/api/reference/api-apps) Try-it panel did not serialize in the fetch). Implementer must copy method/path from that page before shipping `trigger` subscribe. Inbound listen still requires HTTPS ingress (StudioQuack webhook relay / Pro daemon).
+Access token
+Vimeo OAuth access token. Sent as Authorization: Bearer (StudioQuack secret). Never on INPUT, never logged. Empty to error. Upload/private clips need matching scopes (upload, edit, private).
+Required.
+Allowed values: the secret value.
+
+Timeout (seconds)
+Connect + read timeout. Default 60. Floor 1. Keep at or below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 60.
+
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional. The form shows this when the operation is trigger.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

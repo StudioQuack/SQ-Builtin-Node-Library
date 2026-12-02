@@ -1,136 +1,148 @@
-# Mastodon
+Mastodon
 
-- **Status:** done
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/mastodon/`
-- **Researched:** 2026-08-20
-- **Official API:** Mastodon REST API (`/api/v1`, search `/api/v2`) + Streaming API
-- **Docs:** https://docs.joinmastodon.org/methods/statuses/ — Timelines: https://docs.joinmastodon.org/methods/timelines/ — Streaming: https://docs.joinmastodon.org/methods/streaming/
-- **Auth:** api_key (user access token) — secret binding: `access_token`
+What this node is for
 
-## Scope
+Mastodon REST, statuses, home timeline, search. Official Mastodon REST on a fixed instance origin (api_spec baseUrl https://mastodon.social). the engine: POST /api/v1/statuses, GET /api/v1/statuses/{status_id}, GET /api/v1/timelines/home, GET /api/v2/search, GET /api/v1/accounts/verify_credentials. Customer owns the instance account.
 
-One node for a **single Mastodon (or Mastodon-compatible) instance**. Config `base_url` + user `access_token`. Publish/read statuses, timelines, v2 search, and accounts. Media uses `POST /api/v2/media` (async) then `media_ids[]` on create. **`trigger`** uses the Streaming API (SSE `GET /api/v1/streaming/…`) when the instance is reachable from the daemon; **since Mastodon 4.2**, public/local/hashtag/list/direct streams require a **user token** (app/public tokens removed). There is no generic “new status” HTTP webhook; Web Push (`POST /api/v1/push/subscription`) is a different browser-push protocol — do not treat it as workflow ingress unless the operator already runs a Web Push receiver. Otherwise poll `timeline_get` / `GET /api/v1/timelines/home`.
+How it works
 
-Do not scrape instance HTML. Honor that instance’s ToS and published rate limits (`GET /api/v2/instance`). Direct timeline (`/api/v1/timelines/direct`) is **removed** — omit. Search v1 is **removed** — use v2 only.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://{instance_host}.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `status_create` | POST | `/api/v1/statuses` (+ `/api/v2/media`) | Publish a status; optional file attachments |
-| `status_get` | GET | `/api/v1/statuses/{id}` | Fetch one status |
-| `timeline_get` | GET | `/api/v1/timelines/{home\|public\|tag/:hashtag\|list/:id}` | Home / public / hashtag / list |
-| `search` | GET | `/api/v2/search` | Accounts, statuses, hashtags |
-| `account_get` | GET | `/api/v1/accounts/verify_credentials` or `/api/v1/accounts/{id}` | Self or by id |
-| `trigger` | GET SSE or poll | `/api/v1/streaming/user` (default) | Real-time `update` events; else one poll of home timeline |
+status_create
+Status create. Method POST. Path /api/v1/statuses. Body fields: status, visibility, in_reply_to_id, spoiler_text, sensitive, language, and media_ids.
 
-## Configuration parameters
+status_get
+Status get. Method GET. Path /api/v1/statuses/{status_id}. The call requires status_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `status_create` | no | Chooses the row above |
-| `base_url` | string | yes | empty | no | Instance origin, e.g. `https://mastodon.social`. HTTPS only. No path suffix. SSRF: private/link-local blocked |
-| `access_token` | password | yes | empty | yes | User token. Header `Authorization: Bearer`. Never on INPUT. |
-| `timeout_seconds` | number | no | `25` | no | REST timeout. Floor 1 s. Streaming read idle 60 s |
-| `max_status_chars` | number | no | `500` | no | Clamp; prefer instance `configuration.statuses.max_characters` when fetched |
+timeline_get
+Timeline get. Method GET. Path /api/v1/timelines/home. Query fields: max_id and limit.
 
-## Ports
+search
+Search. Method GET. Path /api/v2/search. The call requires q. Query fields: q, type, and limit.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+account_get
+Account get. Method GET. Path /api/v1/accounts/verify_credentials.
 
-FUNCTION ports: none.
+trigger
+Trigger. This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-## Input fields (by operation)
+Input port: input
 
-### `operation = status_create`
+This port is required. Send one object. Per-operation fields. No secrets. media is type file (platform ref-id). Example: {"status":"Hello","visibility":"public"}.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `status` | string | yes unless `media` | Status text |
-| `media` | file | no | One or more files (type `file`) → `POST /api/v2/media` then `media_ids[]` |
-| `in_reply_to_id` | string | no | Reply |
-| `sensitive` | boolean | no | Sensitive flag |
-| `spoiler_text` | string | no | CW |
-| `visibility` | string | no | `public` \| `unlisted` \| `private` \| `direct` |
-| `language` | string | no | ISO 639-1 |
-| `scheduled_at` | string | no | ISO-8601; ≥5 minutes ahead → ScheduledStatus |
-| `idempotency_key` | string | no | Header `Idempotency-Key` (≤1 h server-side) |
+operation
+When this is not empty, it overrides the setting. Accepted values: status_create, status_get, timeline_get, search, account_get, trigger.
+Optional.
+Allowed values: status_create, status_get, timeline_get, search, account_get, or trigger. Default is status_create.
 
-### `operation = status_get`
+instance_host
+Mastodon instance hostname only (no scheme). Interpolated as https://{instance_host}. Example: mastodon.social.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Status id |
+status
+Status text for status_create. Official status. Max 500 chars on default servers.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = timeline_get`
+visibility
+Status_create visibility.
+Optional.
+Allowed values: public, unlisted, private, or direct. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `timeline` | string | yes | `home` \| `public` \| `tag` \| `list` |
-| `hashtag` | string | if tag | Without `#` |
-| `list_id` | string | if list | List id |
-| `local` / `remote` / `only_media` | boolean | no | Public/tag filters |
-| `max_id` / `since_id` / `min_id` | string | no | Link paging |
-| `limit` | number | no | Default 20, max **40** |
+in_reply_to_id
+Reply-to status id for status_create.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = search`
+status_id
+Status id path for status_get.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `q` | string | yes | Query |
-| `type` | string | no | `accounts` \| `hashtags` \| `statuses` |
-| `resolve` | boolean | no | WebFinger / URL resolve (user token) |
-| `limit` | number | no | Default 20, max 40 per type |
-| `offset` | number | no | Requires `type` |
+max_id
+Timeline_get pagination max_id.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = account_get`
+limit
+Timeline_get / search page size.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | no | Omit → `verify_credentials` (self) |
+q
+Search query for search. Official q.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = trigger`
+type
+Search type.
+Optional.
+Allowed values: accounts, hashtags, or statuses. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `stream` (default) \| `poll` |
-| `stream` | string | no | `user` (default) \| `public` \| `public:local` \| `hashtag` \| `list` |
-| `tag` / `list` | string | if stream needs it | Query params |
-| `limit` | number | poll | Home timeline page |
+spoiler_text
+Content warning for status_create. Official spoiler_text.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Output fields (by operation)
+sensitive
+Mark media sensitive on status_create.
+Optional.
+Allowed values: yes or no. Default is no.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `toot` | object | create/get | Status or ScheduledStatus (capped HTML `content`) |
-| `statuses` | array | timeline / poll trigger | Status list |
-| `accounts` / `hashtags` | array | `search` | Search buckets |
-| `account` | object | `account_get` | Account entity |
-| `event` | object | stream trigger | Parsed SSE `event` + `payload` (`update`, `delete`, `notification`, …) |
-| `error` | string | failure | Instance `error` string; no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx | Honor `Retry-After` |
+language
+ISO 639 language for status_create. Example: en.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Legal
+media_ids
+Attachment ids for status_create. Official media_ids.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-- Statuses: https://docs.joinmastodon.org/methods/statuses/
-- Media v2: https://docs.joinmastodon.org/methods/media/
-- Timelines: https://docs.joinmastodon.org/methods/timelines/
-- Search v2: https://docs.joinmastodon.org/methods/search/
-- Accounts: https://docs.joinmastodon.org/methods/accounts/
-- Streaming (user token since **4.2.0**): https://docs.joinmastodon.org/methods/streaming/
-- Operator must comply with **that instance’s** terms, local laws, and copyright. Rate limits are **per instance** (often 300 req/5 min — verify `GET /api/v1/instance` / v2 configuration). Statuses, accounts, and media descriptions are personal data; do not log HTML bodies. `direct` visibility is a private mention — treat as PII. Do not federate-crawl via undocumented endpoints. Public timeline may be disabled (`401` without token).
+Output port: output
 
-## Implementation notes
+This port is required. You receive one object. Success: status=ok, http_status, data (provider JSON). trigger returns an ingress instruction, not HTTP. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. Allow only the configured `base_url` host (and its documented streaming host if separate). Block RFC1918/link-local/`base_url` tricks.
-- Empty `base_url` or `access_token` → `{ error }` no HTTP. HTTPS required.
-- Media: multipart `file` from daemon ref to `/api/v2/media`; poll `GET /api/v1/media/{id}` while `202`/`206`/`url=null`; then POST statuses. Cap attachment count/size from instance config.
-- JSON/HTML body cap **1_000_000** bytes. REST timeout 25 s. Streaming: one event then complete the node (BPMN loop for continuous listen) — do not hold a workflow token unbounded; idle timeout 60 s → `{ error, retry_after_seconds }` or fall back to `poll`.
-- 429 → honor `Retry-After`; **no unbounded retry**. 422 validation → `{ error }` no retry.
-- HTTP 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch. Logs: operation, instance host, status ids, sizes — never tokens or status HTML.
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+Provider JSON (status, timeline array, search buckets, or account).
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation when input.operation is blank. Accepted values: status_create, status_get, timeline_get, search, account_get, trigger.
+Required.
+Allowed values: status_create, status_get, timeline_get, search, account_get, or trigger. Default is status_create.
+
+Access token
+Mastodon user access token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT. Empty to no HTTP.
+Required.
+Allowed values: the secret value.
+
+Instance Host
+Mastodon instance hostname only (no scheme). Default mastodon.social. Example: mastodon.social.
+Required.
+Allowed values: any text. Default is mastodon.social.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 25. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

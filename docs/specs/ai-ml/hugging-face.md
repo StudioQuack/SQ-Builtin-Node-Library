@@ -1,157 +1,458 @@
-# Hugging Face
+HUGGING FACE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/hugging-face/`
-- **Researched:** 2026-08-20
-- **Official API:** Hugging Face **Inference Providers** (router) + **Hub API**. The legacy Serverless “Inference API” host `api-inference.huggingface.co` is **replaced** — do not call it.
-- **Docs:** [Inference Providers](https://huggingface.co/docs/inference-providers/en/index), [Chat completion task](https://huggingface.co/docs/inference-providers/tasks/chat-completion), [Feature extraction](https://huggingface.co/docs/inference-providers/tasks/feature-extraction), [Hub API](https://huggingface.co/docs/hub/en/api) (OpenAPI: [huggingface.co/.well-known/openapi.md](https://huggingface.co/.well-known/openapi.md)), [Gated models](https://huggingface.co/docs/hub/en/models-gated), [Pricing](https://huggingface.co/docs/inference-providers/en/pricing)
-- **Auth:** api_key — secret binding: `api_token`
+What this node is for
+Official Hugging Face Inference Providers (router) + Hub search on the v2 agent model
+contract (INPUT llm_input → OUTPUT llm_output). operation selects chat (POST router
+/v1/chat/completions), embeddings, inference, models_search, or datasets_search.
 
-## Scope
+How it works
+Auth is StudioQuack secret api_token (hf_…) sent as Bearer. Respect gated model cards.
+Docs: https://huggingface.co/docs/inference-providers/en/index. Terms:
+https://huggingface.co/terms-of-service. Never log api_token. The usual host is
+https://router.huggingface.co. The api_token setting is sent in the Authorization header
+as a bearer token. If timeout_seconds is empty, the call waits 300 seconds. Each
+operation does one call.
 
-One node for Hugging Face, Inc. Two official surfaces:
+chat
+Sends POST https://router.huggingface.co/v1/chat/completions. This call needs messages.
 
-1. **Inference Providers** — routed inference. OpenAI-compatible **chat only** at `https://router.huggingface.co/v1/chat/completions`. Other tasks (embeddings, classification, …) use the router + `provider`, not the OpenAI `/v1` chat path.
-2. **Hub REST** — `https://huggingface.co/api/models` and `/api/datasets` for search. This is metadata, not weights download.
+embeddings
+Sends POST https://router.huggingface.co/{provider}/models/{model}. This call needs
+model.
 
-`chat` uses `llm_input` / `llm_output` (Agent model port). Hub search uses the same ports (results in `result`). No FUNCTION ports.
+inference
+Sends POST https://router.huggingface.co/{provider}/models/{model}. This call needs
+model.
 
-Respect **gated** model cards: HTTP 403 until the token’s user has accepted the license **in the Hub UI**. The node must not scrape or auto-accept licenses.
+models_search
+Sends GET https://router.huggingface.co/api/models. This call has no required input
+fields of its own.
 
-## Operations (`operation` config values)
+datasets_search
+Sends GET https://router.huggingface.co/api/datasets. This call has no required input
+fields of its own.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `chat` | POST | `https://router.huggingface.co/v1/chat/completions` | Conversational LLMs / VLMs |
-| `embeddings` | POST | `https://router.huggingface.co/{provider}/models/{model}` (feature-extraction) or `https://router.huggingface.co/hf-inference/models/{model}/pipeline/feature-extraction` when `provider=hf-inference` | Vectors |
-| `inference` | POST | `https://router.huggingface.co/{provider}/models/{model}` | Generic task (`inputs` JSON) when not chat/embeddings |
-| `models_search` | GET | `https://huggingface.co/api/models` | Hub model search |
-| `datasets_search` | GET | `https://huggingface.co/api/datasets` | Hub dataset search |
+Input port: llm_input
+This port is required. v2 LLM request so this node can sit on the AI Agent model
+FUNCTION port. Shape: {messages, tools?, stream?, model?, inputs?, search?, file?}.
+Media use type file (platform ref-id). Do not put api_token here.
 
-`GET https://router.huggingface.co/v1/models` lists chat-routable models (pricing/context). Not a catalog verb — may be used internally for picker, not required in v1.
+messages
+Conversation for operation=chat. List of {role, content}. VLMs may include image_url
+parts. Image sources use type file. Example: [{"role":"user","content":"Hello"}].
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Configuration parameters
+inputs
+Feature-extraction / generic inference payload (string, string[], or task JSON). Used by
+embeddings and inference.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `chat` | no | Row above |
-| `api_token` | password | yes | — | **yes** | User Access Token (`hf_…`) with **Inference Providers** permission for router calls. Hub search works with the same token (or anonymously with lower rate limits). Never on INPUT. Never log. |
-| `model` | string | inference ops | empty | no | Hub id `org/name`. Chat may append routing suffix `:fastest` / `:cheapest` / `:providerName` (official). |
-| `provider` | select | no | `auto` | no | Inference Providers id: `auto` (router fastest/cheapest policy) or explicit: `hf-inference`, `together`, `fireworks-ai`, `groq`, `replicate`, `fal-ai`, `cerebras`, `cohere`, `novita`, `nscale`, `openai`, `sambanova`, `scaleway`, `nebius`, `hyperbolic`, `deepinfra`, `featherless-ai`, `publicai`, `ovhcloud`, `baseten`, `wavespeed`, `zai-org` (list from InferenceClient docs as of research — **verify** against live providers page before hard-coding the dropdown). For chat, prefer model suffix over a separate header when both exist. |
-| `task` | string | `inference` | empty | no | Hub pipeline tag, e.g. `text-classification`, `summarization`, `automatic-speech-recognition`. |
-| `bill_to` | string | no | empty | no | Header `X-HF-Bill-To` (org name) for org billing |
-| `temperature` / `top_p` / `max_tokens` / `frequency_penalty` / `presence_penalty` | number | no | omit | no | Chat body |
-| `stream` | select | no | `true` for `chat` | no | SSE |
-| `timeout_seconds` | number | no | `300` | no | Cold models on `hf-inference` can 503/504 while loading |
+search
+Hub substring for models_search / datasets_search.
+This field is optional.
+Allowed values: any text.
 
-## Ports
+file
+Platform file ref-id for VL chat or inference image tasks. Never inline bytes.
+This field is optional.
+Allowed values: a file.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | object | Chat messages; embeddings `inputs`; search query params |
-| `llm_output` | OUTPUT | `{ result: … }` | |
+inputFiles
+user-uploaded files and voice clips for the model
+This field is optional.
+Allowed values: a file.
 
-FUNCTION ports: none. Media: type `file`.
+kind
+Part of inputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-## Input fields (by operation)
+mime_type
+Part of inputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-### `operation = chat`
+source
+Part of inputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-OpenAI-compatible body ([task spec](https://huggingface.co/docs/inference-providers/tasks/chat-completion)):
+data
+Part of inputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `model` | string | yes | `org/name` or `org/name:fastest` |
-| `messages` | list | **yes** | Chat + optional `image_url` parts for VLMs |
-| `tools` / `tool_choice` | list / any | no | Function tools when the provider supports them |
-| `temperature` | number | no | −2–2 on some providers; typically 0–2 |
-| `frequency_penalty` / `presence_penalty` | number | no | −2–2 |
-| `max_tokens` | integer | no | |
-| `top_p` / `top_k` | number | no | |
-| `stream` | boolean | no | |
-| `stream_options.include_usage` | boolean | no | |
-| `logprobs` / `top_logprobs` | bool / int | no | |
-| `response_format` | object | no | JSON / schema when supported |
-| `seed` | integer | no | |
-| `stop` | string[] | no | |
+name
+Part of inputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
 
-Header: `Authorization: Bearer hf_…`. Optional `X-HF-Bill-To`.
+tools
+Request-body parameter tools for operation: chat.
+This field is optional.
+Allowed values: a list.
 
-### `operation = embeddings`
+tool_choice
+Request-body parameter tool_choice for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-Feature-extraction payload:
+temperature
+Request-body parameter temperature for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `inputs` | string \| string[] | **yes** | Last user text if omitted |
-| `normalize` | boolean | no | |
-| `prompt_name` | string | no | sentence-transformers prompt key |
-| `truncate` | boolean | no | |
-| `truncation_direction` | string | no | `left` \| `right` |
+top_p
+Request-body parameter top_p for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-Path uses `provider` (default `hf-inference` for classic embedding models). Response: array of floats or array of arrays.
+max_tokens
+Request-body parameter max_tokens for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-### `operation = inference`
+frequency_penalty
+Request-body parameter frequency_penalty for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `inputs` | any | **yes** | Task-specific: string, string[], or `{image: url}` etc. Files via `file` ref → URL the provider accepts. |
-| `parameters` | object | no | Task parameters (max length, top_k, …) as on the model card |
+presence_penalty
+Request-body parameter presence_penalty for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-Do not use this for chat (use `chat`).
+stop
+Request-body parameter stop for operation: chat.
+This field is optional.
+Allowed values: a number.
 
-### `operation = models_search`
+seed
+Request-body parameter seed for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-GET query ([Hub API](https://huggingface.co/docs/hub/en/api)):
+response_format
+Request-body parameter response_format for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `search` | string | no | Substring on repo / username |
-| `author` | string | no | Org or user |
-| `filter` | string | no | Tag, e.g. `text-classification` |
-| `sort` | string | no | `downloads`, `author`, … |
-| `direction` | string | no | `-1` descending |
-| `limit` | integer | no | Cap at 50 default, max 100 |
-| `full` | boolean | no | Heavy payload — default false |
-| `config` | boolean | no | Include config.json |
+logprobs
+Request-body parameter logprobs for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-Paginate via `Link` header if present; v1 returns first page only.
+top_logprobs
+Request-body parameter top_logprobs for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-### `operation = datasets_search`
+input
+Request-body parameter input for operation: embeddings.
+This field is optional.
+Allowed values: any text.
 
-Same query params against `/api/datasets`.
+normalize
+Request-body parameter normalize for operation: embeddings.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+prompt_name
+Request-body parameter prompt_name for operation: embeddings.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `role` | string | always | `"assistant"` |
-| `content` | list | chat / inference text | |
-| `tool_calls` | list | chat | |
-| `finish_reason` | string | chat | |
-| `usage` | object | chat | When provider returns it |
-| `embeddings` | list | embeddings | Vectors |
-| `raw` | any | `inference` | Task JSON (classification scores, etc.) — size-capped |
-| `models` / `datasets` | list | search | Hub cards: `id`, `sha`, `downloads`, `likes`, `tags`, `pipeline_tag`, `gated`, `private`, … |
-| `gated` | boolean | search/inference error | Hint that the card needs UI accept |
-| `error` | string | failure | Map 403 gated to `Gated model: accept the license on huggingface.co/<id> then retry.` Never include the token. |
+truncate
+Request-body parameter truncate for operation: embeddings.
+This field is optional.
+Allowed values: a number.
 
-## Legal
+truncation_direction
+Request-body parameter truncation_direction for operation: embeddings.
+This field is optional.
+Allowed values: any text.
 
-- ToS: [Hugging Face Terms of Service](https://huggingface.co/terms-of-service) (Inference Providers is a listed service). Privacy policy on huggingface.co.
-- **Model cards / licenses:** customer must comply with each model’s license (Apache, Llama, Gemma gated, etc.). Gated access is a human accept on the model page; the token must belong to that account.
-- **Upstream providers:** routed calls (Together, Fireworks, Groq, …) are billed per [Inference Providers pricing](https://huggingface.co/docs/inference-providers/en/pricing) (HF billed, no extra HF markup as of docs) **or** BYO provider key. Customer accepts that provider’s terms too.
-- Rate limits: Hub anonymous vs authenticated; Inference Providers plan. HTTP 429 / 503 “model loading”. Retry **once** after 10s on 503 loading only; no 429 loop.
-- PII: prompts leave the host to HF and the selected provider. Customer is controller.
-- Official-API-first: `router.huggingface.co` and `huggingface.co/api`. No scrape of model pages.
+parameters
+Request-body parameter parameters for operation: inference.
+This field is optional.
+Allowed values: an object.
 
-## Implementation notes
+author
+Query-string parameter author for operations: models_search, datasets_search.
+This field is optional.
+Allowed values: any text.
 
-- JDK HTTP only. Do **not** ship `huggingface_hub`. Connect 15s; request 300s.
-- Chat path is OpenAI-compat; embeddings/inference are **not** `/v1/chat/completions`.
-- Provider routing: if `provider` is `auto` and operation is chat, send model id only (server `:fastest` policy). If explicit, append `:{provider}` to `model` **or** use the provider path — pick one scheme and stick to it (prefer official chat: `model` field with `:provider` suffix).
-- Gated 403: do not retry; tell the operator to open the model card.
-- Empty token on inference ops → `Missing api_token configuration.` Hub search may proceed without a token but should still send it when present (higher limits).
-- Egress: `router.huggingface.co:443`, `huggingface.co:443`.
-- Never log `hf_` tokens or prompt bodies. `X-HF-Bill-To` is an org slug, not a secret, but do not put API keys there.
+filter
+Query-string parameter filter for operations: models_search, datasets_search.
+This field is optional.
+Allowed values: any text.
+
+sort
+Query-string parameter sort for operations: models_search, datasets_search.
+This field is optional.
+Allowed values: any text.
+
+direction
+Query-string parameter direction for operations: models_search, datasets_search.
+This field is optional.
+Allowed values: any text.
+
+limit
+Query-string parameter limit for operations: models_search, datasets_search.
+This field is optional.
+Allowed values: a number.
+
+full
+Query-string parameter full for operations: models_search, datasets_search.
+This field is optional.
+Allowed values: any text.
+
+Output port: llm_output
+This port is required. v2 LLM response envelope. Success includes status/data from this
+node. HTTP 403 gated → accept the license on huggingface.co/ID. Errors raise a BPMN
+error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED,
+HTTP_status, REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx. Absent on failure.
+This field is optional.
+Allowed values: any text.
+
+data
+Parsed Hugging Face JSON (chat, embeddings, inference, or Hub list).
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+outputFiles
+files produced by the model, e.g. generated images/audio
+This field is optional.
+Allowed values: a file.
+
+kind
+Part of outputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
+
+mime_type
+Part of outputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
+
+source
+Part of outputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
+
+data
+Part of outputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
+
+name
+Part of outputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
+
+Settings
+
+Operation
+Official Hugging Face verb. EXACT values: chat, embeddings, inference, models_search,
+datasets_search. Default chat = POST router /v1/chat/completions.
+This setting is required. The default is chat.
+Allowed values: chat, embeddings, inference, models_search, or datasets_search.
+
+API token
+Stored name: api_token. Hugging Face user access token (hf_…) with Inference Providers
+permission. Sent as Authorization: Bearer. StudioQuack secret binding only. Never
+logged. Empty → error 'api_token is required'.
+This setting is required.
+Allowed values: a secret value.
+
+Model
+Hub id org/name. Chat may append :fastest / :cheapest / :providerName (official routing
+suffix). Options are curated examples only, the Hub catalog is unbounded. Verify at
+https://huggingface.co/docs/inference-providers . Docs:
+https://huggingface.co/docs/api-inference .
+This setting is optional.
+Allowed values: Qwen/Qwen3.5-9B, deepseek-ai/DeepSeek-V4-Pro, moonshotai/Kimi-K3,
+meta-llama/Llama-3.3-70B-Instruct, or openai/gpt-oss-120b.
+
+Provider
+Inference Providers id for embeddings/inference path /{provider}/models/{model}. Default
+hf-inference. Chat: prefer model suffix over this field. Verify live providers page
+before relying on a name.
+This setting is optional. The default is hf-inference.
+Allowed values: any text.
+
+Temperature
+Request-body parameter temperature for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Response Format
+Stored name: response_format. Request-body parameter response_format for operation:
+chat.
+This setting is optional.
+Allowed values: any text.
+
+Messages
+Conversation for operation=chat. List of {role, content}. VLMs may include image_url
+parts. Image sources use type file. Example: [{"role":"user","content":"Hello"}].
+This setting is optional.
+Allowed values: an object.
+
+Seed
+Request-body parameter seed for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Stop
+Request-body parameter stop for operation: chat.
+This setting is optional.
+Allowed values: a number.
+
+Logprobs
+Request-body parameter logprobs for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Max Tokens
+Stored name: max_tokens. Request-body parameter max_tokens for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Tool Choice
+Stored name: tool_choice. Request-body parameter tool_choice for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Frequency Penalty
+Stored name: frequency_penalty. Request-body parameter frequency_penalty for operation:
+chat.
+This setting is optional.
+Allowed values: any text.
+
+Tools
+Request-body parameter tools for operation: chat.
+This setting is optional.
+Allowed values: a list.
+
+Presence Penalty
+Stored name: presence_penalty. Request-body parameter presence_penalty for operation:
+chat.
+This setting is optional.
+Allowed values: any text.
+
+Top P
+Stored name: top_p. Request-body parameter top_p for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Top Logprobs
+Stored name: top_logprobs. Request-body parameter top_logprobs for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Input
+Request-body parameter input for operation: embeddings.
+This setting is optional.
+Allowed values: any text.
+
+Prompt Name
+Stored name: prompt_name. Request-body parameter prompt_name for operation: embeddings.
+This setting is optional.
+Allowed values: any text.
+
+Truncate
+Request-body parameter truncate for operation: embeddings.
+This setting is optional.
+Allowed values: a number.
+
+Normalize
+Request-body parameter normalize for operation: embeddings.
+This setting is optional.
+Allowed values: any text.
+
+Inputs
+Feature-extraction / generic inference payload (string, string[], or task JSON). Used by
+embeddings and inference.
+This setting is optional.
+Allowed values: an object.
+
+Truncation Direction
+Stored name: truncation_direction. Request-body parameter truncation_direction for
+operation: embeddings.
+This setting is optional.
+Allowed values: any text.
+
+Parameters
+Request-body parameter parameters for operation: inference.
+This setting is optional.
+Allowed values: an object.
+
+Direction
+Query-string parameter direction for operations: models_search, datasets_search.
+This setting is optional.
+Allowed values: any text.
+
+Full
+Query-string parameter full for operations: models_search, datasets_search.
+This setting is optional.
+Allowed values: any text.
+
+Filter
+Query-string parameter filter for operations: models_search, datasets_search.
+This setting is optional.
+Allowed values: any text.
+
+Sort
+Query-string parameter sort for operations: models_search, datasets_search.
+This setting is optional.
+Allowed values: any text.
+
+Limit
+Query-string parameter limit for operations: models_search, datasets_search.
+This setting is optional.
+Allowed values: a number.
+
+Author
+Query-string parameter author for operations: models_search, datasets_search.
+This setting is optional.
+Allowed values: any text.
+
+Search
+Hub substring for models_search / datasets_search.
+This setting is optional.
+Allowed values: any text.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 300. Floor 1. Cold hf-inference
+models can 503/504 while loading.
+This setting is optional. The default is 300.
+Allowed values: a number.
+
+Stream
+Purpose: controls whether Hugging Face requests a streamed completion and fans live
+deltas through helper emitPartial. Canonical flag. When true the node POSTs stream:true,
+parses SSE data: lines, emitPartial("thinking", delta) for reasoning/thinking and
+emitPartial("answer", delta) for content; thoughts also appear on
+llm_output.result.thoughts / thinking; finish_reason, usage and tool_calls are assembled
+at the end. Accepted: select true, false. Default: true. Invalid/blank → true. Example:
+true.
+This setting is optional. The default is true.
+Allowed values: true or false.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

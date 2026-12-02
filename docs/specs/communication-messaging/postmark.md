@@ -1,153 +1,265 @@
-# Postmark
+POSTMARK
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/postmark/`
-- **Researched:** 2026-08-20
-- **Official API:** Postmark REST API (current; base `https://api.postmarkapp.com`)
-- **Docs:** [Overview / tokens](https://postmarkapp.com/developer/api/overview) · [Email API](https://postmarkapp.com/developer/api/email-api) · [Templates](https://postmarkapp.com/developer/api/templates-api) · [Bounces](https://postmarkapp.com/developer/api/bounce-api) · [Webhooks](https://postmarkapp.com/developer/api/webhooks-api) · [Webhook security](https://postmarkapp.com/developer/webhooks/webhooks-overview)
-- **Auth:** `api_key` — secret binding: `server_token` (optional unused `account_token` is out of scope)
+What this node is for
+Postmark via the official Postmark API. Base https://api.postmarkapp.com.
 
-## Scope
+How it works
+Docs: https://postmarkapp.com/developer/api/email-api. Transactional only. this node.
+OUTPUT is {status,http_status,data}. Inbound webhooks: selecting the :listen operation
+(listen) via webhook_key ($webhookKeyRef) blocks the canvas INPUT port and compiles as a
+webhook-triggered Message Start (or binds to any Activity's MESSAGE Boundary Event). The
+usual host is https://api.postmarkapp.com. The server_token setting is sent in the
+X-Postmark-Server-Token header. If timeout_seconds is empty, the call waits 25 seconds.
+Each operation does one call. The public Postmark email API sends with the
+X-Postmark-Server-Token header, and a single send needs From, To, and either a text body
+or an HTML body. This node includes that send, the template send, and the batch send.
 
-Sends **application / transactional** email through one Postmark **Server**. All seed operations use the **Server Token** (`X-Postmark-Server-Token`). Postmark is not a list-upload marketing ESP; bulk newsletters belong on a **Broadcast Message Stream** if the operator uses streams, and this node still must not grow into campaign/list tooling. Default stream is `outbound` (transactional). `listen` is Postmark webhooks (Delivery, Bounce, SpamComplaint, plus optional Open/Click/SubscriptionChange) on the same node.
+send-email
+Sends POST https://api.postmarkapp.com/email. This call needs From, To.
 
-**Do not build:** Account-token APIs (domains, sender signatures, servers, data-removal); `POST /email/bulk` campaign Bulk API; inbound parse as a separate node; template CRUD (`/templates`) — send-with-template only.
+send-template
+Sends POST https://api.postmarkapp.com/email/withTemplate. This call needs From, To.
 
-## Operations (`operation` config values)
+send-batch
+Sends POST https://api.postmarkapp.com/email/batch. This call needs Messages.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `send-email` | POST | `/email` | One message. Max 50 recipients (To+Cc+Bcc), 10 MB payload. |
-| `send-template` | POST | `/email/withTemplate` | Server template by `TemplateId` or `TemplateAlias` + `TemplateModel`. |
-| `send-batch` | POST | `/email/batch` | Up to **500** messages, 50 MB. HTTP 200 even if some rows fail — inspect each `ErrorCode`. |
-| `get-bounce` | GET | `/bounces/{bounceid}` | Single bounce. |
-| `list-bounces` | GET | `/bounces` | Page; **`count` and `offset` required**. |
-| `listen` | POST (inbound) | Webhooks API + inbound POST | Delivery / Bounce / SpamComplaint. **No HMAC.** HTTP Basic + HTTPS. |
+get-bounce
+Sends GET https://api.postmarkapp.com/bounces/{id}. This call needs id.
 
-## Configuration parameters
+list-bounces
+Sends GET https://api.postmarkapp.com/bounces. This call needs count, offset.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-email` | no | Chooses the row above |
-| `server_token` | password | yes | — | **yes** | Server API token. Header `X-Postmark-Server-Token`. Test value `POSTMARK_API_TEST` validates without sending. |
-| `message_stream` | string | no | `outbound` | no | Stream id. Transactional default `outbound`. Do not send promo blasts on transactional streams (Postmark may pause sending). |
-| `webhook_basic_user` | string | `listen` | — | no | Basic auth user Postmark will send |
-| `webhook_basic_password` | password | `listen` | — | **yes** | Basic auth password. Compare inbound `Authorization`. |
-| `register_webhook` | boolean | no | `false` | no | If true, POST `/webhooks` with `HttpAuth` + triggers |
-| `webhook_url` | string | when registering | — | no | HTTPS ingress URL (no embedded user:pass if using `HttpAuth` object) |
-| `timeout_seconds` | number | no | `25` | no | 0 / negative / blank → 25 |
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-`account_token` / `X-Postmark-Account-Token`: **not a config param**. Seed ops do not need it.
+Input port: input
+This port is required. One Postmark operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. Example: {"operation":"send-email"}.
 
-## Ports
+operation
+Which official call to run. EXACT values: send-email, send-template, send-batch,
+get-bounce, list-bounces, listen. list-bounces requires count and offset query params
+(defaults 50 and 0 when omitted). listen (:listen role) is configured on the node via
+webhook_key ($webhookKeyRef) for inbound webhooks (blocks the canvas INPUT port).
+Example: send-email.
+This field is required. The default is send-email.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo tokens |
+From
+Sender (must be a Postmark Sender Signature). Purpose: operation input. Omit when
+unused.
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none.
+To
+Recipient(s). Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-## Input fields (by operation)
+Subject
+Subject for send-email. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = send-email`
+HtmlBody
+HTML body. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `from` | string | yes | Confirmed Sender Signature (`Name <addr@domain>`) |
-| `to` | string | yes | Comma-separated, max 50 combined with cc/bcc |
-| `cc` / `bcc` | string | no | Comma-separated |
-| `subject` | string | yes | Subject |
-| `html_body` | string | one of html/text | HTML |
-| `text_body` | string | one of html/text | Plain |
-| `reply_to` | string | no | Reply-To |
-| `tag` | string | no | Stats tag, max 1000 chars |
-| `metadata` | object | no | Correlation key/values |
-| `track_opens` | boolean | no | Open tracking |
-| `track_links` | string | no | `None` \| `HtmlAndText` \| `HtmlOnly` \| `TextOnly` |
-| `attachments` | array of `{file, filename, mime_type, content_id?}` | no | `file` = ref-id |
-| `message_stream` | string | no | Overrides config |
+TextBody
+Text body. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = send-template`
+TemplateId
+Template id for send-template. Official: TemplateId OR TemplateAlias
+(https://postmarkapp.com/developer/api/templates-api). Purpose: operation input. Omit
+when unused.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-Same addressing/attachment fields as send-email, plus:
+id
+Bounce id for get-bounce (path). Aliases: bounceID, bounce_id. Purpose: operation input.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `template_id` | number | one of id/alias | Numeric template id |
-| `template_alias` | string | one of id/alias | Alias |
-| `template_model` | object | yes | Merge model JSON |
+bounceID
+Same as id for get-bounce. Postmark API name. Purpose: operation input.
+This field is optional.
+Allowed values: any text.
 
-Do not send both a full HtmlBody and a template.
+Cc
+Request-body parameter Cc for operation: send-email.
+This field is optional.
+Allowed values: any text.
 
-### `operation = send-batch`
+Bcc
+Request-body parameter Bcc for operation: send-email.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | array | yes | 1–500 objects, each shaped like `send-email` input |
+ReplyTo
+Request-body parameter ReplyTo for operation: send-email.
+This field is optional.
+Allowed values: any text.
 
-### `operation = get-bounce`
+Tag
+Message tag: body Tag for send-email / send-template, or list-bounces filter (query
+tag). Example: welcome.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bounce_id` | number | yes | Bounce id |
+Attachments
+send-email / send-template attachments [{Name, Content, ContentType, ContentID}].
+Content is base64. Never log. Example:
+[{"Name":"a.pdf","ContentType":"application/pdf","Content":"..."}]. Keep it on the node
+as a secret. Do not put it on the input.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-### `operation = list-bounces`
+MessageStream
+Message stream ID: body for send-email / send-template, or list-bounces filter (query
+messagestream). Default outbound. Example: outbound.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `count` | number | yes | Page size, max 500 |
-| `offset` | number | yes | Skip |
-| `type` | string | no | Bounce type filter |
-| `inactive` | boolean | no | Inactive recipients |
-| `email_filter` | string | no | Address contains |
-| `tag` | string | no | Tag |
-| `message_id` | string | no | Correlate to send `MessageID` |
-| `from_date` / `to_date` | string | no | Eastern Time `YYYY-MM-DD…` |
-| `message_stream` | string | no | Default `outbound` |
+TrackOpens
+send-email. true tracks opens. Example: true.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-### `operation = listen`
+TrackLinks
+send-email. EXACT: None, HtmlAndText, HtmlOnly, TextOnly. Example: HtmlAndText.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `triggers` | object | no | Enable Delivery, Bounce (`IncludeContent` default false), SpamComplaint. Default all three. |
-| `payload` | object | inbound | JSON with `RecordType`, `MessageID`, … |
+Metadata
+send-email / send-template metadata map. Example: {"order":"1001"}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Output fields (by operation)
+Headers
+send-email custom headers [{Name, Value}].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `message_id` | string | send / template | Correlate webhooks |
-| `submitted_at` | string | send | Timestamp |
-| `results` | array | send-batch | Per-row `{ error_code, message, message_id, to }` |
-| `bounce` | object | get-bounce | Bounce record (email is PII) |
-| `bounces` | array | list-bounces | Page |
-| `total_count` | number | list-bounces | Total matching |
-| `event` | object | listen | `record_type`, `message_id`, `type`, `email`, `description` |
-| `error` | string | failure | Never tokens |
+TemplateAlias
+Request-body parameter TemplateAlias for operation: send-template.
+This field is optional.
+Allowed values: any text.
 
-Batch: HTTP 200 with mixed `ErrorCode` ≠ 0 is **partial success**. `status` is `ok` if any sent; include `results`. If all fail, `{ error }` summarizing first error plus `results`.
+TemplateModel
+Template variable values for send-template (required by the API; the node sends {} when
+omitted). Example: {"name":"Ana","product":"Acme"}.
+This field is optional.
+Allowed values: an object.
 
-## Legal
+Messages
+JSON array (1 to 500 items) for send-batch, sent as the root POST body. Alias: messages.
+Required by: send-batch.
+This field is optional.
+Allowed values: a list.
 
-- [Postmark Terms of Service](https://postmarkapp.com/terms-of-service) / [Acceptable Use](https://postmarkapp.com/acceptable-use)
-- Transactional-first product. Promotional bulk on a **transactional** stream can pause the server. This node defaults `message_stream=outbound`. Broadcast streams are allowed only when the operator sets `message_stream` to a broadcast stream id they created — still no list-upload UI.
-- Bounce and complaint handling is mandatory for reputation. Use `listen` or `list-bounces`; stop mailing inactive addresses (Error 406).
-- Recipients, bounce dumps, and webhook content are personal data. `IncludeContent` on bounce webhooks is **off** by default (bodies).
-- Official-API-first: JDK HTTP to `api.postmarkapp.com`.
+count
+Page size for list-bounces (max 500). Required on the wire; default 50 when omitted.
+This field is optional.
+Allowed values: a number.
 
-## Implementation notes
+offset
+Number of bounces to skip for list-bounces (required on the wire; the node sends 0 when
+omitted; count + offset ≤ 10,000). Example: 0.
+This field is optional.
+Allowed values: a number.
 
-- JDK HTTP only. No Postmark SDK.
-- Headers: `Accept: application/json`, `Content-Type: application/json`, `X-Postmark-Server-Token`.
-- **Webhooks are unsigned.** Protect ingress with HTTP Basic (`webhook_basic_*`) and TLS. Optionally allowlist Postmark’s published webhook IPs. Validate `RecordType` + `MessageID` before correlating. 403 stops retries; non-2xx retries.
-- `listen` same node; StudioQuack message-event ingress.
-- Attachments: resolve `file` → Base64 `Content`. Do not put bytes on INPUT.
-- Retry 429/5xx with jitter. 422 validation → `{ error }` no retry.
-- Never throw past dispatch.
+type
+list-bounces filter by bounce type. Example: HardBounce.
+This field is optional.
+Allowed values: any text.
 
-### Example
+inactive
+list-bounces filter: true = only addresses Postmark deactivated, false = only active;
+omit for both. Example: true.
+This field is optional.
+Allowed values: any text.
 
-`send-email` success: `{ "status": "ok", "message_id": "0a129aee-…", "submitted_at": "…" }`.
+email_filter
+list-bounces filter by recipient email address (query emailFilter). Example:
+ada@example.com.
+This field is optional.
+Allowed values: any text.
+
+message_id
+list-bounces filter by message ID (query messageID). Example:
+2c1b63fe-43f2-4db5-91b0-8bdfa44a9316.
+This field is optional.
+Allowed values: any text.
+
+from_date
+list-bounces start of range, inclusive, Eastern Time (query fromdate). Format
+YYYY-MM-DDTHH:MM:SS. Example: 2026-01-01T00:00:00.
+This field is optional.
+Allowed values: any text.
+
+to_date
+list-bounces end of range, inclusive, Eastern Time (query todate). Format
+YYYY-MM-DDTHH:MM:SS. Example: 2026-01-31T23:59:59.
+This field is optional.
+Allowed values: any text.
+
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Inbound
+webhook events (:listen) emit normalized event data on output. Secrets never appear.
+Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED,
+RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
+
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
+
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+Settings
+
+Operation
+Default operation when INPUT omits operation. EXACT: send-email, send-template,
+send-batch, get-bounce, list-bounces, listen. Selecting listen (:listen role) reveals
+webhook_key ($webhookKeyRef), blocks the canvas INPUT port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+This setting is required. The default is send-email.
+Allowed values: send-email (Send Email), send-template (Send Template), send-batch (Send
+Batch), get-bounce (Get Bounce), list-bounces (List Bounces), or listen (Listen
+(Incoming)), which waits for an inbound event.
+
+Server token
+Stored name: server_token. Postmark Server API token. Header X-Postmark-Server-Token.
+StudioQuack secret. Account token is not used here. Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
+
+Webhook Key
+Stored name: webhook_key. Engine Webhook API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node. Keep it as a secret. Do not put it on the input.
+This setting is optional.
+Allowed values: a webhook key from this product.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

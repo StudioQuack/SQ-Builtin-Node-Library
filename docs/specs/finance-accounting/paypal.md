@@ -1,144 +1,126 @@
-# PayPal
+PAYPAL
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/finance-accounting.md`
-- **Folder when built:** `nodes/paypal/`
-- **Researched:** 2026-08-20
-- **Official API:** REST **Orders v2** + **Payments captures** + **Payouts v1**
-- **Docs:** https://developer.paypal.com/docs/api/orders/v2/
-- **Auth:** bearer `access_token` minted outside StudioQuack (`POST /v1/oauth2/token`). No `client_id` / `client_secret` / `webhook_id` on this node.
+What this node is for
+This node creates and captures a PayPal order, refunds a capture, and creates, reads, and cancels payouts. Card numbers, card verification codes, track data, and raw bank account numbers must never be sent. Use a PayPal wallet, a vault token, or another processor token.
 
-## Scope
+How it works
+Set the host. The default is api-m.paypal.com. The sandbox host is api-m.sandbox.paypal.com. The access token is sent as a bearer token. Mint it outside this node with POST /v1/oauth2/token. This node does not mint the token.
 
-One node for PayPal Checkout (Orders v2), capture refunds, and Payouts. Token: `POST /v1/oauth2/token` (`grant_type=client_credentials`). Hosts: live `https://api-m.paypal.com`, sandbox `https://api-m.sandbox.paypal.com`. `trigger` verifies the forwarded event via `POST /v1/notifications/verify-webhook-signature`.
+Create order is POST /v2/checkout/orders. The orders page lists that create call. Capture is POST /v2/checkout/orders/ and the id /capture. Refund is POST /v2/payments/captures/ and the capture id /refund. Create payout is POST /v1/payments/payouts. Read a batch is GET /v1/payments/payouts/ and the batch id. Read one item is GET /v1/payments/payouts-item/ and the item id. Cancel one item is POST that item path /cancel.
 
-**PCI:** PayPal JS / Hosted Fields / vault tokens only (`paypal.vault_id`, order id after buyer approval). Reject PAN/CVC on INPUT. Do not send `payment_source.card` number objects.
+If you choose trigger, the node does not call PayPal. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used. The environment on the input overrides the environment setting when you set it.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `order_create` | POST | `/v2/checkout/orders` | Create an order (`intent` CAPTURE or AUTHORIZE) |
-| `order_capture` | POST | `/v2/checkout/orders/{id}/capture` | Capture after buyer approval |
-| `refund` | POST | `/v2/payments/captures/{id}/refund` | Refund a capture |
-| `payout_create` | POST | `/v1/payments/payouts` | Batch payout to recipients |
-| `payout_get` | GET | `/v1/payments/payouts/{payout_batch_id}` | Payout batch status |
-| `payout_item_get` | GET | `/v1/payments/payouts-item/{payout_item_id}` | Single payout item |
-| `payout_item_cancel` | POST | `/v1/payments/payouts-item/{payout_item_id}/cancel` | Cancel an unclaimed item |
-| `trigger` | POST | `/v1/notifications/verify-webhook-signature` | Verify then emit event ids/status |
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token or card data on this port.
 
-## Configuration parameters
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: order_create, order_capture, refund, payout_create, payout_get, payout_item_get, payout_item_cancel, trigger.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `order_create` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | OAuth access token minted outside StudioQuack |
-| `env` | select | no | `sandbox` | no | `sandbox` \| `live` (selects api-m host) |
-| `timeout_seconds` | number | no | `30` | no | HTTP timeout. Floor 1 s |
+environment
+Which PayPal host to call. Optional. Default api-m.paypal.com. The host becomes https:// and this value.
+Allowed values: api-m.paypal.com or api-m.sandbox.paypal.com.
 
-## Ports
+id
+The order id for a capture, or the capture id for a refund. Optional on the port. Required for order_capture and refund.
+Allowed values: the PayPal id for that call.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets, no PAN |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never tokens or secrets |
+intent
+What the order should do. Optional on the port. Required for order_create.
+Allowed values: CAPTURE or AUTHORIZE.
 
-FUNCTION ports: none.
+purchase_units
+What is being paid. Optional on the port. Required for order_create.
+Allowed values: a list. Each item has an amount with currency_code and value. Value is a decimal string, such as 10.00, not minor units.
 
-## Input fields (by operation)
+payer
+The payer, when you already know them. Optional. Sent on order_create.
+Allowed values: an object with name and email_address.
 
-### `operation = order_create`
+payment_source
+How the order is funded. Optional. Sent on order_create.
+Allowed values: an object such as paypal or a card token. Never a PAN.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `intent` | string | no | `CAPTURE` (default) \| `AUTHORIZE` |
-| `currency` | string | yes | ISO 4217 (e.g. `USD`) |
-| `amount` | string | yes | Decimal string (`"10.00"`) — `purchase_units[0].amount.value` |
-| `description` | string | no | Soft descriptor / description |
-| `return_url` | string | no | Application return URL |
-| `cancel_url` | string | no | Cancel URL |
-| `reference_id` | string | no | Merchant invoice / reference |
-| `paypal_request_id` | string | no | `PayPal-Request-Id` (idempotency) |
+application_context
+How the payer returns and what they see. Optional. Sent on order_create.
+Allowed values: an object. It can include return_url, cancel_url, brand_name, and user_action. user_action PAY_NOW is one value the node names.
 
-### `operation = order_capture`
+invoice_id
+Your invoice id on a refund. Optional. Sent on refund.
+Allowed values: text, such as INV-1001.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Order id |
-| `paypal_request_id` | string | no | Idempotency |
+note_to_payer
+A note on the refund. Optional. Sent on refund.
+Allowed values: text.
 
-### `operation = refund`
+amount
+A partial refund amount. Optional. Sent on refund. Leave it empty for a full refund.
+Allowed values: an object with currency_code and value, such as currency_code USD and value 5.00.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Capture id |
-| `amount` | string | no | Partial refund value |
-| `currency` | string | if amount | Currency |
-| `note` | string | no | Note to payer |
-| `paypal_request_id` | string | no | Idempotency |
+sender_batch_header
+The batch header for a payout. Optional. Sent on payout_create. The port type is text.
+Allowed values: text that carries the sender batch header PayPal expects, including your sender_batch_id.
 
-### `operation = payout_create`
+items
+The payout lines. Optional. Sent on payout_create.
+Allowed values: a list of payout items.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sender_batch_id` | string | yes | Unique batch id |
-| `email_subject` | string | no | Email subject to recipients |
-| `items` | array | yes | `{ receiver, amount, currency, note?, sender_item_id? }`. Receiver = PayPal email or `payer_id`, never a card |
+payout_batch_id
+The batch to read. Optional on the port. Required for payout_get.
+Allowed values: the payout batch id.
 
-### `operation = payout_get`
+payout_item_id
+The payout item. Optional on the port. Required for payout_item_get and payout_item_cancel.
+Allowed values: the payout item id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `payout_batch_id` | string | yes | Batch id |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. The token and card data are never included.
 
-### `operation = payout_item_get` | `payout_item_cancel`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when PayPal returns a status from 200 to 299. An order can still need the payer to approve it. Read the order status in data.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `payout_item_id` | string | yes | Item id |
+http_status
+The status code from PayPal.
+Allowed values: a number. The stored default before a call is 0.
 
-### `operation = trigger`
+data
+The parsed body, or the webhook event.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `raw_body` | string | yes | Forwarded JSON body |
-| `paypal_auth_algo` | string | yes | `PAYPAL-AUTH-ALGO` |
-| `paypal_cert_url` | string | yes | `PAYPAL-CERT-URL` (must be `api*.paypal.com` cert host) |
-| `paypal_transmission_id` | string | yes | `PAYPAL-TRANSMISSION-ID` |
-| `paypal_transmission_sig` | string | yes | `PAYPAL-TRANSMISSION-SIG` |
-| `paypal_transmission_time` | string | yes | `PAYPAL-TRANSMISSION-TIME` |
+Settings
 
-## Output fields (by operation)
+Operation
+Required. The call used when input operation is blank. Default order_create.
+Allowed values: order_create, order_capture, refund, payout_create, payout_get, payout_item_get, payout_item_cancel, trigger.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | orders / captures | Resource id |
-| `resource_status` | string | orders / payouts | `CREATED`, `COMPLETED`, `SUCCESS`, … |
-| `approve_url` | string | `order_create` | HATEOAS `rel=approve` (buyer redirect) |
-| `capture_id` | string | capture / refund | Capture id |
-| `payout_batch_id` | string | payout ops | Batch id |
-| `payout_item_id` | string | item ops | Item id |
-| `event_id` | string | `trigger` | Webhook event id |
-| `event_type` | string | `trigger` | e.g. `PAYMENT.CAPTURE.COMPLETED` |
-| `event_data` | object | `trigger` | Resource ids/status only |
-| `error` | string | failure | Redacted |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx | Default 60 / 30 |
+Access Token
+Required. An OAuth access token minted outside this node. Sent as a bearer token. Never log it. Use a sandbox token with the sandbox host.
+Allowed values: the access token.
 
-## Legal
+Environment
+Optional. The host. Default api-m.paypal.com.
+Allowed values: api-m.paypal.com or api-m.sandbox.paypal.com.
 
-- Developer agreement: https://www.paypal.com/us/legalhub/paypal/developer-agreement
-- Acceptable Use: https://www.paypal.com/us/legalhub/paypal/acceptableuse-full
-- Payouts: US/EU and recipient-country restrictions; sanctions screening is PayPal’s. Operator holds the PayPal Business account.
-- Rate limits: not a single public number; honor 429 + `Retry-After`. Use `PayPal-Request-Id` for captures.
-- PII: payer email, shipping, payout receiver emails leave the daemon. GDPR/CCPA on the merchant.
-- PCI: no CHD on this node. Prohibited: high-risk MCC without PayPal approval.
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
 
-## Implementation notes
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
 
-- JDK `HttpClient` only. Cache OAuth token in-memory until `expires_in - 60s`; never persist, never log.
-- Mint `access_token` outside StudioQuack (`POST /v1/oauth2/token`, Basic `client_id:client_secret`, `grant_type=client_credentials`). API calls: `Authorization: Bearer {access_token}`, `Content-Type: application/json`.
-- `trigger` is ingress (BPMN message event). Webhook signature verification is not a node config field.
-- Retry once on 429/5xx with jitter. 4xx → `{ error }`. Body cap 1_000_000. Timeout 30 s.
-- Logs: operation, HTTP status, order/payout ids — never client_secret, access_token, PAN.
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means an order is missing intent or purchase_units, a capture or refund is missing id, a payout read is missing the batch or item id, or card data was placed on the input.
+
+AUTH_FAILED means the token was rejected, it expired, or a live token was sent to the sandbox host.
+
+RATE_LIMITED means PayPal asked you to slow down.
+
+A name that starts with HTTP_ and a status number means PayPal returned an error status. Read http_status. A capture before the payer approves the order fails even when the id looks right.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

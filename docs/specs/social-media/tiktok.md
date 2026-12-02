@@ -1,155 +1,227 @@
-# TikTok
+TikTok
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/tiktok/`
-- **Researched:** 2026-08-20
-- **Official API:** TikTok Content Posting API v2 + Display API v2 + Research API v2 (`open.tiktokapis.com`)
-- **Docs:** https://developers.tiktok.com/doc/content-posting-api-get-started — Guidelines: https://developers.tiktok.com/doc/content-sharing-guidelines
-- **Auth:** oauth2 — secret binding: `access_token` (`client_key`+`client_secret` for app/research client credentials)
+What this node is for
 
-## Scope
+TikTok, Content Posting / Display / Research API v2. TikTok Content Posting API at https://open.tiktokapis.com. Docs: https://developers.tiktok.com/doc/content-posting-api-get-started. direct_post_ send official post_info + source_info (not a flat media blob). creator_info is POST with an empty body.
 
-One node for official TikTok Open API: **Content Posting** (direct video/photo, inbox upload, status), **Display** (creator video list + per-video stats), and **Research** (academic client only). Host `https://open.tiktokapis.com`. Unaudited Content Posting clients are limited to **SELF_ONLY**, private accounts at post time, and **5 publishing users / 24 h**. Research endpoints require a Research API project and a **client** token (`clt.` prefix), not a user `act.` token.
+How it works
 
-Official APIs only. No unofficial mobile/web scrapers. No watermarks/logos on creator media (Content Sharing Guidelines).
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://open.tiktokapis.com. Bearer access_token.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `creator_info` | POST | `/v2/post/publish/creator_info/query/` | Required before direct post (privacy options, max duration) |
-| `direct_post_video` | POST (+ PUT) | `/v2/post/publish/video/init/` then `upload_url` | Direct-post video (`video.publish`). `FILE_UPLOAD` or `PULL_FROM_URL` |
-| `direct_post_photo` | POST | `/v2/post/publish/content/init/` | Photo carousel. Official path requires `PULL_FROM_URL` + verified domain; node `media` still type `file` |
-| `upload_inbox` | POST (+ PUT) | `/v2/post/publish/inbox/video/init/` | Draft to creator inbox (`video.upload`) |
-| `publish_status` | POST | `/v2/post/publish/status/fetch/` | Poll by `publish_id` |
-| `video_list` | POST | `/v2/video/list/` | Display API list (`video.list`) |
-| `insights_get` | POST | `/v2/video/query/` | Display stats: `like_count`, `comment_count`, `share_count`, `view_count` |
-| `research_query` | POST | `/v2/research/video/query/` | Academic Research API only |
-| `trigger` | inbound webhook | App-configured Content Posting webhooks | `post.publish.complete` / `failed` / `inbox_delivered` / `publicly_available` |
+creator_info
+Creator Info. Method POST. Path /v2/post/publish/creator_info/query/. The body is sent as application/json.
 
-Photo `content/init` requires `post_mode=DIRECT_POST` and `media_type=PHOTO`. Do not use inbox video init for photos.
+direct_post_video
+Direct Post Video. Method POST. Path /v2/post/publish/video/init/. Body fields: title, privacy_level, video_url, media, source, video_size, chunk_size, and total_chunk_count. The body is sent as application/json.
 
-## Configuration parameters
+direct_post_photo
+Direct Post Photo. Method POST. Path /v2/post/publish/content/init/. Body fields: title, privacy_level, media, source, post_mode, media_type, and photo_cover_index. The body is sent as application/json.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `creator_info` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | User token (`act.`) for posting/display; Research client token (`clt.`) for `research_query`. Never on INPUT. |
-| `client_key` | string | no | empty | no | App key (audit/UX metadata only; not sent on user calls) |
-| `client_secret` | password | no | empty | yes | App secret; never log. Needed if the handler exchanges tokens (not for per-run user calls) |
-| `timeout_seconds` | number | no | `30` | no | JSON timeout. Floor 1 s. Uploads 120 s. |
+upload_inbox
+Upload Inbox. Method POST. Path /v2/post/publish/inbox/video/init/. Body fields: title, video_url, media, source, video_size, chunk_size, and total_chunk_count. The body is sent as application/json.
 
-## Ports
+publish_status
+Publish Status. Method POST. Path /v2/post/publish/status/fetch/. The call requires publish_id. Body fields: publish_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+video_list
+Video List. Method POST. Path /v2/video/list/. Query fields: fields. Body fields: max_count and cursor. The body is sent as application/json.
 
-FUNCTION ports: none.
+insights_get
+Insights Get. Method POST. Path /v2/video/query/. Query fields: fields. Body fields: video_ids. The body is sent as application/json.
 
-## Input fields (by operation)
+research_query
+Research Query. Method POST. Path /v2/research/video/query/. The call requires query, start_date, and end_date. Body fields: query, start_date, end_date, and max_count.
 
-### `operation = creator_info`
+trigger
+Trigger (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-No body fields. POST empty JSON with Bearer token.
+Input port: input
 
-### `operation = direct_post_video` | `upload_inbox`
+This port is required. Send one object. Per-operation fields. Do not put access_token here. Example: {"operation":"creator_info"}.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `media` | file | yes unless `video_url` | Local/daemon file → `FILE_UPLOAD` (type `file`) |
-| `video_url` | string | yes unless `media` | `PULL_FROM_URL`; URL prefix must be verified in TT4D |
-| `title` | string | no | Caption; max 2200 UTF-16 runes |
-| `privacy_level` | string | yes (direct post) | Must be one of `privacy_level_options` from `creator_info`. Unaudited → effectively `SELF_ONLY` |
-| `disable_comment` / `disable_duet` / `disable_stitch` | boolean | no | Honor creator_info disabled flags |
-| `is_aigc` | boolean | no | AI-generated disclosure |
-| `brand_content_toggle` / `brand_organic_toggle` | boolean | no | Commercial disclosure |
+operation
+When this is not empty, it overrides the setting. Accepted values: creator_info, direct_post_video, direct_post_photo, upload_inbox, publish_status, video_list, insights_get, research_query, trigger. trigger (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port).
+Optional.
+Allowed values: creator_info (Creator Info), direct_post_video (Direct Post Video), direct_post_photo (Direct Post Photo), upload_inbox (Upload Inbox), publish_status (Publish Status), video_list (Video List), insights_get (Insights Get), research_query (Research Query), or trigger (Trigger (Incoming)). Default is creator_info.
 
-### `operation = direct_post_photo`
+media
+Upload bytes nested as source_info.media (video) or source_info.photo_images (photo).
+Optional.
+Allowed values: a platform file, not the raw file bytes. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `media` | file | yes (1..n) | Photo file(s). Handler must publish bytes at a **verified public URL** (API has no FILE_UPLOAD for photos) or fail clearly |
-| `photo_images` | array | no | Alternate: already-verified public URLs |
-| `title` / `description` | string | no | Photo post metadata |
-| `privacy_level` | string | yes | Same rules as video |
-| `auto_add_music` | boolean | no | Photo posts |
+video_url
+HTTPS URL nested as source_info.video_url (PULL_FROM_URL) on direct_post_video / upload_inbox.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = publish_status`
+title
+Caption/title nested as post_info.title on direct_post_video / direct_post_photo / upload_inbox. Max 2200 chars.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `publish_id` | string | yes | From init |
+privacy_level
+Post_info.privacy_level on direct_post_.
+Optional.
+Allowed values: PUBLIC_TO_EVERYONE, MUTUAL_FOLLOW_FRIENDS, FOLLOWER_OF_CREATOR, or SELF_ONLY. Leave it empty when you do not need it.
 
-### `operation = video_list`
+total_chunk_count
+FILE_UPLOAD source_info.total_chunk_count. Example: 1.
+Optional.
+Allowed values: a number. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `max_count` | number | no | Default 10, max 20 |
-| `cursor` | number | no | UTC ms |
-| `fields` | string | no | Default `id,title,cover_image_url,create_time` |
+chunk_size
+FILE_UPLOAD source_info.chunk_size. Example: 10485760.
+Optional.
+Allowed values: a number. Leave it empty when you do not need it.
 
-### `operation = insights_get`
+video_size
+FILE_UPLOAD source_info.video_size bytes. Example: 10485760.
+Optional.
+Allowed values: a number. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `video_ids` | array | yes | Max 20 ids |
-| `fields` | string | no | Default `id,like_count,comment_count,share_count,view_count,title` |
+photo_cover_index
+Direct_post_photo cover image index. Example: 0.
+Optional.
+Allowed values: a number. Leave it empty when you do not need it.
 
-### `operation = research_query`
+media_type
+Direct_post_photo media_type required. Example: PHOTO.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | object | yes | Research condition tree (`and`/`or`/`not`, `EQ`/`IN`/…) |
-| `start_date` / `end_date` | string | yes | `YYYYMMDD` |
-| `max_count` | number | no | Default 10, max 100 |
-| `cursor` / `search_id` | string/number | no | Pagination |
-| `fields` | string | no | Query string `fields=` |
+post_mode
+Direct_post_photo post_mode required. Example: DIRECT_POST.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = trigger`
+source
+Source_info.source for init (PULL_FROM_URL or FILE_UPLOAD). Example: PULL_FROM_URL.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | yes | `event` (webhooks are registered in TT4D, not via this REST call) |
-| `payload` | object | yes | Webhook JSON (`publish_id`, `publish_type`, `reason`) |
+publish_id
+Publish_status body. Returned by init.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Output fields (by operation)
+fields
+Video_list query fields. Example: id,title,cover_image_url,create_time.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx and TikTok `error.code=ok` | `ok` |
-| `creator` | object | `creator_info` | username, privacy_level_options, max_video_post_duration_sec |
-| `publish_id` | string | init | Track status |
-| `upload_url` | string | FILE_UPLOAD init | PUT target (valid ~1 h). Do not log query token |
-| `post_status` | string | `publish_status` | `PROCESSING_*` / `PUBLISH_COMPLETE` / `FAILED` / `SEND_TO_USER_INBOX` |
-| `videos` | array | list/insights | Display objects |
-| `research` | object | `research_query` | videos + cursor + search_id |
-| `event` | object | `trigger` | Webhook fields |
-| `error` | string | failure | `error.message` / `error.code`; no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx | Honor `Retry-After` |
+max_count
+Video_list / research_query page size. Display max 20; Research max 100.
+Optional.
+Allowed values: a number. Default is 0.
 
-Treat TikTok JSON `error.code != ok` as failure even when HTTP is 200.
+video_ids
+Video ids nested as filters.video_ids on insights_get.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-## Legal
+query
+Research_query condition tree as a JSON string. Academic Research API only.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- Content Posting get started: https://developers.tiktok.com/doc/content-posting-api-get-started
-- Direct post: https://developers.tiktok.com/doc/content-posting-api-reference-direct-post
-- Status + webhooks: https://developers.tiktok.com/doc/content-posting-api-reference-get-video-status
-- Inbox upload: https://developers.tiktok.com/doc/content-posting-api-reference-upload-video
-- Guidelines (unaudited **5 users / 24 h**, SELF_ONLY, ~15 posts/creator/day): https://developers.tiktok.com/doc/content-sharing-guidelines
-- Display list/query: https://developers.tiktok.com/doc/tiktok-api-v2-video-list — https://developers.tiktok.com/doc/tiktok-api-v2-video-query
-- Research: https://developers.tiktok.com/doc/research-api-get-started
-- Operator must complete TT4D app, scopes (`video.publish` / `video.upload` / `video.list`), and **audit** for public posts. Unaudited public posting is not available. Research API is academic-approval only — skip with a clear error if the token is not a research client. `video.init` **6 req/min** per user token; status fetch **30 req/min**. No scraping. Do not embed `client_secret` in client-side artifacts.
+start_date
+Research_query start_date YYYYMMDD.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Implementation notes
+end_date
+Research_query end_date YYYYMMDD.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. Hosts: `open.tiktokapis.com`, `open-upload.tiktokapis.com`.
-- Headers: `Authorization: Bearer`, `Content-Type: application/json; charset=UTF-8`. FILE_UPLOAD PUT: `Content-Type` video/mp4|quicktime|webm, `Content-Range`, `Content-Length`.
-- Call `creator_info` before direct post; reject duration above `max_video_post_duration_sec`; reject privacy not in `privacy_level_options`.
-- Photos: API pull-from-URL only. Resolve `file` to bytes, then either operator-verified URL or `{ error }` explaining the verified-URL requirement — do not scrape TikTok CDN.
-- Empty token → `{ error }` no HTTP. JSON cap **1_000_000** bytes. Video max **4 GB** (media transfer guide). `upload_url` TTL 1 hour.
-- 429 `rate_limit_exceeded` → `{ error, http_status: 429, retry_after_seconds }` (default 60). Honor `Retry-After`. **No unbounded retry.** 403 `unaudited_client_can_only_post_to_private_accounts` / `spam_risk_too_many_posts` → `{ error }` no retry.
-- HTTP 4xx/5xx (and non-ok TikTok error) → `{ error }` on OUTPUT, never throw past dispatch. Logs: operation, error.code, publish_id, sizes — never tokens, captions, or file bytes.
+_
+Dummy body key for creator_info so the engine sends {} instead of the whole input. Leave blank.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+cursor
+Video_list pagination cursor (official body cursor). 0 for the first page.
+Optional.
+Allowed values: a number. Default is 0.
+
+Output port: output
+
+This port is required. You receive one object. Success: status=ok, http_status, data. Inbound webhook events () emit normalized event data on output. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+Provider JSON (creator, publish_id, videos, research). Do not log upload_url query tokens.
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation when input.operation is blank. Selecting trigger (incoming webhook) reveals webhook_key (the webhook key), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: creator_info (Creator Info), direct_post_video (Direct Post Video), direct_post_photo (Direct Post Photo), upload_inbox (Upload Inbox), publish_status (Publish Status), video_list (Video List), insights_get (Insights Get), research_query (Research Query), or trigger (Trigger (Incoming)). Default is creator_info.
+
+Access token
+User token (act.) for posting/display, or Research client token (clt.) for research_query. StudioQuack secret. Authorization: Bearer. Never log or place on INPUT.
+Required.
+Allowed values: the secret value.
+
+source
+Source_info.source for init (PULL_FROM_URL or FILE_UPLOAD). Example: PULL_FROM_URL.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Post Mode
+Direct_post_photo post_mode required. Example: DIRECT_POST.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Media Type
+Direct_post_photo media_type required. Example: PHOTO.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Photo Cover Index
+Direct_post_photo cover image index. Example: 0.
+Optional.
+Allowed values: a number. Leave it empty when you do not need it.
+
+Video Size
+FILE_UPLOAD source_info.video_size bytes. Example: 10485760.
+Optional.
+Allowed values: a number. Leave it empty when you do not need it.
+
+Chunk Size
+FILE_UPLOAD source_info.chunk_size. Example: 10485760.
+Optional.
+Allowed values: a number. Leave it empty when you do not need it.
+
+Total Chunk Count
+FILE_UPLOAD source_info.total_chunk_count. Example: 1.
+Optional.
+Allowed values: a number. Leave it empty when you do not need it.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 30. Example: 30.
+Optional.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional. The form shows this when the operation is trigger.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

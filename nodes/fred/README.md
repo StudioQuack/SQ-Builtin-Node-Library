@@ -1,49 +1,119 @@
-# FRED
+FRED
 
-Official-API node driven by `OfficialApiNode` + `api_spec.json`.
+What this node is for
+Operations: series_search, series_get, series_observations, category_get, release_get. Docs:
+https://fred.stlouisfed.org/docs/api/fred/.
 
-| | |
-|---|---|
-| Folder | `nodes/fred` |
-| `templateId` | `057c725b-0ea8-5c6b-a2fc-9d84945c76a4` |
-| Env override | `SQ_TEMPLATE_ID_FRED` |
-| Category | Data & Analytics |
-| Official docs | https://fred.stlouisfed.org/docs/api/fred/ |
-| Auth | Query parameter `api_key` from **configurationParameters** (never INPUT) |
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is
+https://api.stlouisfed.org/fred. The node sends Api Key as a query parameter. A successful call
+returns status ok, the HTTP status, and the provider body in data.
 
-## API key
+Operations
 
-Register a free key at https://fred.stlouisfed.org/docs/api/api_key.html. The value must be exactly **32 lowercase alphanumeric characters** (`[a-z0-9]{32}`). The node rejects malformed keys locally with `INVALID_INPUT` instead of a raw HTTP 400.
+series_search
+The node sends GET /series/search?file_type=json. Required: search_text.
 
-## Operations
+series_get
+The node sends GET /series?file_type=json. Required: series_id.
 
-| operation | HTTP | Path | Required INPUT |
-|---|---|---|---|
-| `series_search` | GET | `/series/search?file_type=json` | `search_text` |
-| `series_get` | GET | `/series?file_type=json` | `series_id` |
-| `series_observations` | GET | `/series/observations?file_type=json` | `series_id` |
-| `category_get` | GET | `/category?file_type=json` | — (`category_id` optional) |
-| `release_get` | GET | `/release?file_type=json` | `release_id` |
+series_observations
+The node sends GET /series/observations?file_type=json. Required: series_id.
 
-Default config operation is **`series_search`** when INPUT omits `operation`.
+category_get
+The node sends GET /category?file_type=json. No extra field is required.
 
-### `series_search` pagination
+release_get
+The node sends GET /release?file_type=json. Required: release_id.
 
-- `limit`: 1–1000 (validated locally).
-- `offset`: ≥ 0.
+Input port: input
+This port is required. Send one object.
 
-### `series_observations` filters
+operation
+Which official HTTP operation to run. Accepted values: series_search, series_get,
+series_observations, category_get, release_get. Default: first listed or instance operation.
+Example: 'series_search'.
+Optional. Text.
+Allowed values: series_search, series_get, series_observations, category_get, release_get.
 
-- `observation_start` / `observation_end`: `YYYY-MM-DD`; start must be ≤ end.
-- `units`: `lin` \| `chg` \| `ch1` \| `pch` \| `pc1` \| `pca` \| `cch` \| `cca` \| `log`.
-- `frequency`: FRED aggregation code (e.g. `d`, `m`, `q`, `a`, `bw`, …).
+category_id
+Sent with the call as category id. Used by category_get.
+Optional. Text.
 
-## Ports
+frequency
+Sent with the call as frequency. Used by series_observations.
+Optional. Text.
 
-One INPUT `input`, one OUTPUT `output`. Success: `{ status: "ok", http_status, data }`. Errors: BPMN boundary codes (`INVALID_INPUT`, `HTTP_<status>`, …).
+limit
+series_search page size (FRED max 1000). Official limit. Used by series_search.
+Optional. A number.
 
-## Legal
+observation_end
+Sent with the call as observation end. Used by series_observations.
+Optional. Text.
 
-St. Louis Fed FRED API. Free key. Attribution to FRED / source agency. `file_type=json` is baked into paths.
+observation_start
+Sent with the call as observation start. Used by series_observations.
+Optional. Text.
 
-Operator accepts the provider terms. Official HTTP only — no HTML scrape. Secrets are StudioQuack bindings; never logged.
+offset
+series_search offset. Official offset. Used by series_search.
+Optional. A number.
+
+release_id
+Sent with the call as release id. Required for release_get.
+Optional. Text.
+
+search_text
+Sent with the call as search text. Required for series_search.
+Optional. Text.
+
+series_id
+Sent with the call as series id. Required for series_get, series_observations.
+Optional. Text.
+
+units
+Sent with the call as units. Used by series_observations.
+Optional. Text.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+Exact ok on HTTP 2xx.
+Optional. Text.
+
+http_status
+Provider HTTP status code.
+Optional. A number.
+
+data
+Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Optional. An object.
+
+Settings
+
+Operation
+Default operation when input.operation is omitted. Accepted values: series_search, series_get,
+series_observations, category_get, release_get.
+Required. A choice.
+Allowed values: series_search, series_get, series_observations, category_get, release_get.
+
+Api Key
+FRED API key: exactly 32 lowercase letters and digits (register at fred.stlouisfed.org). Query
+auth only; bind a secret here, never on INPUT. Store this as a secret. Do not send it on the
+input.
+Required. A secret.
+
+Timeout Seconds
+Connect+read timeout seconds. Default 25. Keep under the engine sandbox request budget.
+Optional. A number.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

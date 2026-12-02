@@ -1,146 +1,173 @@
-# Tally
+TALLY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/tally/`
-- **Researched:** 2026-08-20
-- **Official API:** Tally REST (date-versioned; pin **`tally-version: 2025-02-01`** or the key’s default) + Webhooks API. Base `https://api.tally.so`.
-- **Docs:** https://tally.so/help/api · https://developers.tally.so/api-reference/introduction · https://developers.tally.so/api-reference/versioning · https://developers.tally.so/api-reference/endpoint/forms/list · https://developers.tally.so/api-reference/endpoint/forms/submissions/list · https://developers.tally.so/api-reference/endpoint/forms/submissions/get · https://developers.tally.so/api-reference/endpoint/webhooks/post · https://tally.so/help/webhooks · https://developers.tally.so/llms.txt
-- **Auth:** Bearer API key — secret binding: `api_key`
+What this node is for
 
-## Scope
+This node is for Tally. Tally REST, forms, submissions, webhooks.
+Official Tally REST at https://api.tally.so.
+Auth: Bearer api_key.
+webhook.create registers FORM_RESPONSE (and other eventTypes) to the StudioQuack ingress URL.
+Submissions are respondent PII.
+Customer owns the workspace.
 
-One node for Tally forms, submissions, webhook registration, and listen. API is **free on all plans** including Free. File-upload answers must use type `file` when the handler materializes attachments. Rate limit **100 req/min** — prefer webhooks over polling.
+How it works
 
-## Operations (`operation` config values)
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.tally.so.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `form.list` | GET | `/forms` | Paginated forms (`items`, `hasMore`) |
-| `form.get` | GET | `/forms/{formId}` | Full blocks + settings |
-| `submission.list` | GET | `/forms/{formId}/submissions` | Paginated submissions |
-| `submission.get` | GET | `/forms/{formId}/submissions/{submissionId}` | One submission |
-| `webhook.create` | POST | `/webhooks` | Register endpoint |
-| `trigger.listen` | POST | `/webhooks` | Same as create; event `FORM_RESPONSE` toward ingress |
+Operations
 
-Do not ship form create/PATCH in v1 unless catalog expands — those require sending the **entire** `blocks` array (partial PATCH deletes omitted blocks).
+form.list
+GET https://api.tally.so/forms
+Required fields: none.
+Query fields: page, limit.
 
-## Configuration parameters
+form.get
+GET https://api.tally.so/forms/{form_id}
+Required fields: form_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `form.list` | no | |
-| `api_key` | password | yes | empty | yes | `Authorization: Bearer`. Create at tally.so settings API keys |
-| `tally_version` | string | no | `2025-02-01` | no | Header `tally-version`. Keys are pinned at creation; this header overrides per request |
-| `timeout_seconds` | number | no | `30` | no | |
+submission.list
+GET https://api.tally.so/forms/{form_id}/submissions
+Required fields: form_id.
+Query fields: page, limit, filter, startDate, endDate, afterId.
 
-## Ports
+submission.get
+GET https://api.tally.so/forms/{form_id}/submissions/{submission_id}
+Required fields: form_id, submission_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Submission file answers → OUTPUT `file` |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo Bearer or `signingSecret` |
+webhook.create
+POST https://api.tally.so/webhooks
+Required fields: form_id, url, eventTypes.
+Body fields: form_id, url, signingSecret, httpHeaders, eventTypes, externalSubscriber.
+form_id is sent as formId.
 
-FUNCTION ports: none.
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-## Input fields (by operation)
 
-### `form.list`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Default 1 |
-| `limit` | number | no | Default 50, max **500** |
-| `workspace_ids` | array | no | Query `workspaceIds` |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-### `form.get`
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: form.list (Form List), form.get (Form Get), submission.list (Submission List), submission.get (Submission Get), webhook.create (Webhook Create), or trigger.listen (Listen (Incoming)).
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` | string | yes | Path `formId` |
+form_id
+Optional. Text. Form id for form.get, submission operations, and as path {form_id}. webhook.create uses formId.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is form.get, submission.list, submission.get, or webhook.create.
 
-### `submission.list`
+submission_id
+Optional. Text. Submission id. Required for submission.get.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is submission.get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` | string | yes | |
-| `page` | number | no | |
-| `limit` | number | no | Default 50, max **500** |
-| `filter` | string | no | `all` \| `completed` \| `partial` |
-| `start_date` | string | no | ISO 8601 `startDate` |
-| `end_date` | string | no | `endDate` |
-| `after_id` | string | no | `afterId` |
+page
+Optional. A number. List page (default 1).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on form.list as query, submission.list as query.
 
-### `submission.get`
+limit
+Optional. A number. Page size (submissions default 50, max 500).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on form.list as query, submission.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` | string | yes | |
-| `submission_id` | string | yes | |
+filter
+Optional. Text. submission.list status: all or completed or partial.
+Allowed values: text. Leave it empty to omit it.
+Also sent on submission.list as query.
 
-### `webhook.create` / `trigger.listen`
+startDate
+Optional. Text. submission.list ISO 8601 on-or-after.
+Allowed values: text. Leave it empty to omit it.
+Also sent on submission.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` | string | yes | Body `formId` |
-| `url` | string | yes | HTTPS ingress (`trigger.listen` should default to StudioQuack message-event URL when the designer wires listen) |
-| `event_types` | array | yes | Official: include `FORM_RESPONSE` |
-| `signing_secret` | password | no | Body `signingSecret`; HMAC verification of `Tally-Signature` |
-| `http_headers` | array | no | `{ name, value }[]` — do not log values |
+endDate
+Optional. Text. submission.list ISO 8601 on-or-before.
+Allowed values: text. Leave it empty to omit it.
+Also sent on submission.list as query.
 
-Webhook receiver must return **2xx within 10 seconds** (official). Retries on failure.
+afterId
+Optional. Text. submission.list cursor after a submission id.
+Allowed values: text. Leave it empty to omit it.
+Also sent on submission.list as query.
 
-## Output fields (by operation)
+url
+Optional. Text. webhook.create destination, StudioQuack message-event ingress URL.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is webhook.create.
 
-### `form.list` / `form.get`
+eventTypes
+Optional. A list. webhook.create event types. Example: ["FORM_RESPONSE"].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Required when the operation is webhook.create.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `items` | array | list | Forms (`id`, `name`, `status`, `numberOfSubmissions`, `workspaceId`) |
-| `form` | object | get | Blocks + settings (may contain PII labels) |
-| `page` / `limit` / `total` / `hasMore` | number/boolean | list | Official pagination |
-| `error` | string | 4xx/5xx | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | |
+signingSecret
+Optional. Text. Optional webhook signing secret. Prefer config/secrets; do not log.
+Allowed values: text. Leave it empty to omit it.
+Also sent on webhook.create as body.
 
-### `submission.list` / `submission.get`
+httpHeaders
+Optional. A list. Optional webhook HTTP headers [{name, value}].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on webhook.create as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `questions` | array | list | Question metadata |
-| `submissions` | array | list | `id`, `isCompleted`, `submittedAt`, `responses` (PII) |
-| `submission` | object | get | Full responses |
-| `preview_url` | string | when returned | Signed URL — treat as secret-equivalent; do not log |
-| `pdf_url` | string | when returned | Signed URL; do not log |
-| `files` | array of `file` | file-upload answers | Platform ref-ids after download; cap per file |
-| `hasMore` | boolean | list | |
-| `error` | string | failure | |
+externalSubscriber
+Optional. Text. Optional webhook external subscriber identifier.
+Allowed values: text. Leave it empty to omit it.
+Also sent on webhook.create as body.
 
-### `webhook.create` / `trigger.listen`
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 201/200 | `ok` |
-| `webhook` | object | created | Id + url; **omit** `signingSecret` from OUTPUT even if API echoes it |
-| `error` | string | failure | |
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
 
-## Legal
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-- Help + developer: https://tally.so/help/api · https://developers.tally.so/api-reference/introduction
-- Webhooks: https://tally.so/help/webhooks
-- Operator owns the Tally workspace. Submissions are **PII**. Minimize fields consumed downstream. GDPR/CCPA on the customer.
-- Signed `previewUrl` / `pdfUrl` contain access tokens with **no expiry** (official list response). Do not log; do not persist on edges longer than the run.
-- Rate limit **100/minute**. Webhook deliveries do not count against that (help docs).
-- Never log API keys, signing secrets, `Tally-Signature`, answers, or file bytes.
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-## Implementation notes
+data
+Returned when the call succeeds. An object. Provider JSON. PII may be present, do not log bodies.
+Allowed values: an object.
 
-- JDK HTTP. `Authorization: Bearer {api_key}`. Always send `tally-version: {tally_version}`.
-- Empty key → `{ error }`, no HTTP.
-- Timeout **30 s**. List `limit` cap 500. Response body cap **5_000_000** bytes.
-- Retry 429/5xx twice. Honor `Retry-After`.
-- File uploads: if `answer` is a Tally file URL, GET it with the same Bearer **only if** official docs say the URL is authenticated; otherwise treat as signed URL. Store as `file` ref-id. Cap **20_000_000** bytes per file.
-- `trigger.listen`: POST webhook with `url` set to the StudioQuack engine's message-event ingress. Verify `Tally-Signature` HMAC-SHA256 (help: SHA256 of payload) when `signing_secret` is set. Respond 2xx quickly; correlate payload onto BPMN message.
-- Version pin: `2025-01-15` returns a bare array for `/forms`; `2025-02-01` wraps `{ items, page, limit, total, hasMore }`. This node **requires** the wrapped shape — send `2025-02-01` or later.
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: form.list (Form List), form.get (Form Get), submission.list (Submission List), submission.get (Submission Get), webhook.create (Webhook Create), or trigger.listen (Listen (Incoming)).
+Default: form.list.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
+
+API key
+Required. Secret text. Tally API key (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT. Keys: https://tally.so/settings/api-keys.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

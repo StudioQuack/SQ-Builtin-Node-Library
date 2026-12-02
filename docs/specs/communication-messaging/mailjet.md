@@ -1,127 +1,184 @@
-# Mailjet
+MAILJET
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/mailjet/`
-- **Researched:** 2026-08-20
-- **Official API:** Mailjet Email Send API **v3.1** + Email REST **v3** (webhooks) + SMS API **v4**
-- **Docs:** [Versioning](https://dev.mailjet.com/email/reference/overview/versioning/) · [Send API v3.1](https://dev.mailjet.com/email/guides/send-api-v31/) · [Send emails reference](https://dev.mailjet.com/email/reference/send-emails/) · [Event callback URLs](https://dev.mailjet.com/email/reference/webhook/) · [Event tracking](https://documentation.mailjet.com/hc/en-us/articles/360043578154-Event-Tracking-API) · SMS: `POST https://api.mailjet.com/v4/sms-send`
-- **Auth:** Email = Basic (`api_key` + `secret_key`); SMS = Bearer (`sms_token`) — secret bindings: `secret_key`, `sms_token`
+What this node is for
+Mailjet via the official Mailjet Email v3.1 + SMS v4. Base https://api.mailjet.com.
 
-## Scope
+How it works
+Docs: https://dev.mailjet.com/email/reference/send-emails/ and
+https://dev.mailjet.com/sms/reference/overview/authentication/. send-email takes
+From/To/Subject/TextPart/HTMLPart nested into Messages[0] via bodyMap. Email uses Basic
+api_key:api_secret (v3.1). send-sms (POST /v4/sms-send) overrides Authorization with
+Bearer {sms_token}. this node (api_spec.json). Inbound webhooks: selecting the :listen
+operation (listen) via webhook_key ($webhookKeyRef) blocks the canvas INPUT port and
+compiles as a webhook-triggered Message Start (or binds to any Activity's MESSAGE
+Boundary Event). Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted. The usual
+host is https://api.mailjet.com. The api_key and api_secret settings are sent as HTTP
+basic authentication. If timeout_seconds is empty, the call waits 25 seconds. Each
+operation does one call. The public Mailjet send page also lists POST /v3/send. This
+node calls POST /v3.1/send.
 
-One node for Mailjet **Email** and **SMS**. Email send uses **Send API v3.1** (`POST /v3.1/send`, max 50 messages/call, detailed errors, sandbox flag). Webhooks use REST v3 ` /v3/REST/eventcallbackurl`. SMS uses **v4** with a **separate SMS Bearer token** from the SMS UI — Email API keys cannot send SMS. `listen` is Email Event API (sent, open, click, bounce, spam, blocked, unsub), same node.
+send-email
+Sends POST https://api.mailjet.com/v3.1/send. This call needs From, To.
 
-**Do not build:** Send API **v3** `/v3/send` (higher batch, weaker errors) as the default — v3.1 is current; contact/list/campaign REST (CRM category); SMS delivery webhooks as a second node (optional later on this `listen` if Mailjet documents SMS callbacks — **unverified 2026-08-20**, omit SMS from `listen` until confirmed).
+send-email-template
+Sends POST https://api.mailjet.com/v3.1/send. This call needs From, To, TemplateID.
 
-## Operations (`operation` config values)
+send-sms
+Sends POST https://api.mailjet.com/v4/sms-send. This call has no required input fields
+of its own.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `send-email` | POST | `/v3.1/send` | Inline `TextPart` / `HTMLPart` |
-| `send-email-template` | POST | `/v3.1/send` | `TemplateID` + `TemplateLanguage: true` + `Variables` |
-| `send-sms` | POST | `/v4/sms-send` | Transactional SMS. Bearer token. E.164 `To`. |
-| `listen` | POST (inbound) | `/v3/REST/eventcallbackurl` + inbound | Email events. HTTPS + HTTP Basic. **No HMAC.** |
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-## Configuration parameters
+Input port: input
+This port is required. One Mailjet operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. File payloads are type file. Example:
+{"operation":"send-email"}.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-email` | no | Chooses the row above |
-| `api_key` | password | email ops | — | **yes** | Public API key (Basic user) |
-| `secret_key` | password | email ops | — | **yes** | Secret API key (Basic password) |
-| `sms_token` | password | `send-sms` | — | **yes** | SMS Bearer from app.mailjet.com SMS section. Not the Email secret. |
-| `webhook_basic_user` | string | `listen` | — | no | Basic user on callback URL |
-| `webhook_basic_password` | password | `listen` | — | **yes** | Basic password |
-| `register_webhook` | boolean | no | `false` | no | POST eventcallbackurl |
-| `webhook_url` | string | when registering | — | no | HTTPS (not a site root) |
-| `timeout_seconds` | number | no | `25` | no | 0 / negative / blank → 25 |
+operation
+Which official call to run. EXACT values: send-email, send-email-template, send-sms,
+listen. listen (:listen role) is configured on the node via webhook_key ($webhookKeyRef)
+for inbound webhooks (blocks the canvas INPUT port). Example: first verb.
+This field is required. The default is send-email.
+Allowed values: any text.
 
-EU residency: Mailjet states customer data is stored in **EU** data centres (Sinch/Mailjet). There is **no** Mailgun-style `api.eu.mailjet.com` split; host is `https://api.mailjet.com`. Execute a DPA with Sinch/Mailjet for EEA personal data. **Unverified:** a US-only processing addendum distinct from EU hosting — cite live DPA at implement time.
+Messages
+v3.1 one-message object escape hatch merged into Messages[0]. Named
+From/To/Subject/TextPart/HTMLPart win. Example:
+{"From":{"Email":"ada@example.com"},"To":[{"Email":"bob@example.com"}],"Subject":"Hi"}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Ports
+From
+Email From.Email (send-email / send-email-template) or SMS originator (send-sms).
+Example: ada@example.com.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never keys/tokens |
+To
+Email To[0].Email (send-email / send-email-template) or SMS E.164 destination
+(send-sms). Example: bob@example.com.
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none. Attachments: `file` ref-ids → Mailjet `Attachments[].Base64Content`. Never inline bytes on the port. Official send docs show Base64; the handler encodes after resolving the ref.
+Text
+SMS body for send-sms. Official Text.
+This field is optional.
+Allowed values: any text.
 
-## Input fields (by operation)
+FromName
+send-email From.Name. Wired to Messages[0].From.Name. Example: Ada.
+This field is optional.
+Allowed values: any text.
 
-### `operation = send-email`
+ToName
+send-email To[0].Name. Wired to Messages[0].To[0].Name.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `from` | `{email, name?}` | yes | Validated sender |
-| `to` | array of `{email, name?}` | yes | Recipients |
-| `cc` / `bcc` | array | no | |
-| `subject` | string | yes | Subject |
-| `text_part` / `html_part` | string | one of | Body |
-| `attachments` | array of `{file, filename, mime_type}` | no | `file` = ref-id |
-| `inlined_attachments` | array of `{file, filename, mime_type, content_id}` | no | CID |
-| `custom_id` | string | no | Correlation (`CustomID`) |
-| `event_payload` | string | no | Echoed on webhooks |
-| `sandbox` | boolean | no | Validate only, do not send |
+cc
+send-email Cc[0].Email. Wired to Messages[0].Cc[0].Email.
+This field is optional.
+Allowed values: any text.
 
-### `operation = send-email-template`
+bcc
+send-email Bcc[0].Email. Wired to Messages[0].Bcc[0].Email.
+This field is optional.
+Allowed values: any text.
 
-Same addressing/attachment/custom_id fields, plus:
+Subject
+send-email / send-email-template subject. Wired to Messages[0].Subject.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `template_id` | number | yes | Stored template |
-| `template_language` | boolean | no | Default **true** |
-| `variables` | object | no | Template variables |
-| `subject` | string | no | Override |
+TextPart
+send-email plain body. Wired to Messages[0].TextPart.
+This field is optional.
+Allowed values: any text.
 
-Do not send `HTMLPart` together with `TemplateID`.
+HTMLPart
+send-email HTML body. Wired to Messages[0].HTMLPart.
+This field is optional.
+Allowed values: any text.
 
-### `operation = send-sms`
+TemplateID
+send-email-template Mailjet template id. Wired to Messages[0].TemplateID.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `from` | string | yes | Alphanumeric sender ID (carrier rules apply) |
-| `to` | string | yes | E.164 (`+336…`) |
-| `text` | string | yes | Body (concat/encoding limits per Mailjet SMS guide) |
+Variables
+send-email-template template variables object. Wired to Messages[0].Variables.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### `operation = listen`
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Inbound
+webhook events (:listen) emit normalized event data on output. Secrets never appear.
+Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED,
+RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `event_type` | string | when registering | `sent` \| `open` \| `click` \| `bounce` \| `spam` \| `blocked` \| `unsub`. Register once per type or use grouped Version=2. |
-| `payload` | array or object | inbound | Event object(s); grouped payloads are arrays |
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `messages` | array | send-email* | Per-message `{ status, to, message_id, … }` from v3.1 `Messages` |
-| `message_id` | string | SMS | SMS `MessageId` |
-| `sms_count` | number | SMS | Segments |
-| `event` / `events` | object / array | listen | Normalized `{ event, time, email, error, hard_bounce, … }` |
-| `error` | string | failure | Never secrets |
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-v3.1 may return HTTP 200 with per-message `Status: error`. Treat mixed results like Postmark batch: include `messages`; `{ error }` only if the HTTP call failed or every message failed.
+Settings
 
-## Legal
+Operation
+Default operation when INPUT omits operation. EXACT: send-email, send-email-template,
+send-sms, listen. Selecting listen (:listen role) reveals webhook_key ($webhookKeyRef),
+blocks the canvas INPUT port, and compiles as a webhook-triggered Message Start or
+Activity MESSAGE Boundary Event.
+This setting is required. The default is send-email.
+Allowed values: send-email (Send Email), send-email-template (Send Email Template),
+send-sms (Send SMS), or listen (Listen (Incoming)), which waits for an inbound event.
 
-- [Mailjet Terms](https://www.mailjet.com/legal/terms/) · [Privacy](https://www.mailjet.com/privacy-policy/) · Sinch/Mailjet DPA for GDPR
-- Email and SMS credentials are **separate**. SMS is telecom: sender-ID rules, TCPA/GDPR consent. Do not send SMS with Email keys.
-- Recipients and event payloads are personal data. Honor `spam` / `unsub` / bounce.
-- CAN-SPAM for commercial email.
-- Official-API-first: JDK HTTP to `api.mailjet.com`.
+API secret
+Stored name: api_secret. Mailjet Secret Key. HTTP Basic api_key:api_secret. StudioQuack
+secret. Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
 
-## Implementation notes
+API key (email Basic username)
+Stored name: api_key. Mailjet API Key used as HTTP Basic username, paired with
+api_secret. Email v3.1 only. Not the SMS Bearer token. StudioQuack secret. Never log.
+Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
 
-- JDK HTTP only. Email: `Authorization: Basic base64(api_key + ":" + secret_key)`. SMS: `Authorization: Bearer <sms_token>`.
-- Send v3.1 JSON `{ "Messages": [ { … } ] }`. This node sends **one** Messages element per invoke (workflow loops via BPMN). Do not silently pack 50 unless input is already an array named `messages` — keep input as one message to match 1-in/1-out simplicity. If `messages` array is present, cap at 50.
-- Webhooks: **no signature**. HTTPS + Basic (`https://user:pass@host/path` or ingress Basic). `Version: 2` groups events (~1/s). Non-200 retries ~30s for 24h.
-- `listen` same node; StudioQuack message-event ingress.
-- Retry 429/5xx with jitter. Never throw past dispatch.
+SMS Bearer token
+Stored name: sms_token. Mailjet SMS v4 access token from the SMS Dashboard. send-sms
+sends Authorization: Bearer {sms_token} and overrides email Basic. Required for
+send-sms; omit for email-only. StudioQuack secret. Never log. Never put on INPUT.
+This setting is optional.
+Allowed values: a secret value.
 
-### Example
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
 
-Email success (parsed): `{ "status": "ok", "messages": [{ "status": "success", "message_id": "…" }] }`.
+Webhook Key
+Stored name: webhook_key. Engine Webhook API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node. Keep it as a secret. Do not put it on the input.
+This setting is optional.
+Allowed values: a webhook key from this product.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

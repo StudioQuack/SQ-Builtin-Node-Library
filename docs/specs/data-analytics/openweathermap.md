@@ -1,100 +1,138 @@
-# OpenWeatherMap
+OPENWEATHERMAP
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md`
-- **Folder when built:** `nodes/openweathermap/`
-- **Researched:** 2026-08-20
-- **Official API:** OpenWeather Current Weather 2.5, 5-day/3-hour Forecast 2.5, Geocoding 1.0, One Call **3.0** (separate SKU). Homepage also advertises One Call **4.0** — implement 3.0 paths that are still documented; add 4.0 only if https://openweathermap.org/api lists a stable REST path at code time.
-- **Docs:** https://openweathermap.org/current · https://openweathermap.org/forecast5 · https://openweathermap.org/api/geocoding-api · https://openweathermap.org/api/one-call-3
-- **Auth:** api_key — secret binding: `api_key` (query `appid`)
+What this node is for
 
-## Scope
+This node is for OpenWeatherMap. OpenWeatherMap.
+Operations: weather_current, weather_forecast5, onecall, geo_direct.
+Docs: https://openweathermap.org/current.
+OpenWeather terms.
+One Call 3.0 is a separate SKU.
+Do not use retired /data/2.5/onecall.
+OpenWeatherMap also documents One Call 4.0. This node calls /data/3.0/onecall for the onecall operation. Current weather and the 5 day forecast require lat and lon. The key setting is sent as the appid query parameter.
 
-Weather for a lat/lon (or city via Geocoding). One Call 2.5 is retired — do not call `/data/2.5/onecall`. Built-in city-name geocoder on Current Weather is deprecated; use `geo_direct` then `weather_current`. Do not scrape openweathermap.org HTML.
+How it works
 
-## Operations (`operation` config values)
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting appid is added on the query string. It is not a header.
+The base address is https://api.openweathermap.org.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `weather_current` | GET | `https://api.openweathermap.org/data/2.5/weather` | Current conditions (`lat`+`lon`) |
-| `weather_forecast5` | GET | `https://api.openweathermap.org/data/2.5/forecast` | 5-day / 3-hour forecast |
-| `onecall` | GET | `https://api.openweathermap.org/data/3.0/onecall` | Current + minutely/hourly/daily + alerts (One Call subscription) |
-| `geo_direct` | GET | `https://api.openweathermap.org/geo/1.0/direct` | Place name → lat/lon |
-| `geo_reverse` | GET | `https://api.openweathermap.org/geo/1.0/reverse` | lat/lon → place |
+Operations
 
-## Configuration parameters
+weather_current
+GET https://api.openweathermap.org/data/2.5/weather
+Required fields: lat, lon.
+Query fields: lat, lon, units, lang.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `weather_current` | no | |
-| `api_key` | password | yes | empty | yes | `appid`. Never on INPUT. |
-| `units` | select | no | `metric` | no | `standard` \| `metric` \| `imperial` |
-| `lang` | string | no | empty | no | Response language |
-| `timeout_seconds` | number | no | `20` | no | |
+weather_forecast5
+GET https://api.openweathermap.org/data/2.5/forecast
+Required fields: lat, lon.
+Query fields: lat, lon, units, lang.
 
-## Ports
+onecall
+GET https://api.openweathermap.org/data/3.0/onecall
+Required fields: lat, lon.
+Query fields: lat, lon, units, lang, exclude.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No `appid` |
+geo_direct
+GET https://api.openweathermap.org/geo/1.0/direct
+Required fields: q.
+Query fields: q, limit.
 
-FUNCTION ports: none.
 
-## Input fields (by operation)
+Input port: input
 
-### `operation = weather_current` | `weather_forecast5` | `onecall`
+This port is required. Send one object. Do not put secrets on this port.
+One OpenWeatherMap request.
+Set operation plus the fields that operation requires.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `lat` | number | yes | Latitude |
-| `lon` | number | yes | Longitude |
-| `units` | string | no | Override instance |
-| `lang` | string | no | Override |
-| `exclude` | string | no | One Call only: `current,minutely,hourly,daily,alerts` |
+operation
+Optional. Text. Which official HTTP operation to run. Default: first listed or instance operation. Example: 'weather_current'.
+Allowed values: weather_current, weather_forecast5, onecall, or geo_direct.
+Leave this blank to use the Operation setting.
 
-City name is **not** accepted on weather ops (deprecated built-in geocoder).
+exclude
+Optional. Text. Parts to leave out of the onecall response, separated by commas. Sent only on onecall.
+Allowed values: A comma separated list of onecall parts.
+Also sent on onecall as query.
 
-### `operation = geo_direct`
+lang
+Optional. Text. A language code for the place name and the weather description. OpenWeather documents codes such as en, fr, de, es, zh_cn, and pt_br.
+Allowed values: A language code.
+Also sent on weather_current as query, weather_forecast5 as query, onecall as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | `q` city[,state][,country] |
-| `limit` | number | no | 1–5 |
+lat
+Optional. Text. Latitude in decimal degrees. Required for current weather, the 5 day forecast, and onecall.
+Allowed values: A decimal from minus 90 to 90.
+Required when the operation is weather_current, weather_forecast5, or onecall.
 
-### `operation = geo_reverse`
+limit
+Optional. Text. How many geocoding matches to return. Sent on geo direct.
+Allowed values: A whole number.
+Also sent on geo_direct as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `lat` | number | yes | |
-| `lon` | number | yes | |
-| `limit` | number | no | |
+lon
+Optional. Text. Longitude in decimal degrees. Required with lat for the weather operations.
+Allowed values: A decimal from minus 180 to 180.
+Required when the operation is weather_current, weather_forecast5, or onecall.
 
-## Output fields (by operation)
+q
+Optional. Text. The place name for direct geocoding, such as London or London,GB. Required for geo direct.
+Allowed values: A place name.
+Required when the operation is geo_direct.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `coord` | object | weather | `{ lat, lon }` |
-| `weather` | object | current | Normalized temp, humidity, wind, description, dt |
-| `list` | array | forecast5 | 3-hour slots (cap 40) |
-| `current` / `hourly` / `daily` / `alerts` | object/array | onecall | Pass-through capped |
-| `locations` | array | geo | `{ name, lat, lon, country, state }` |
-| `error` | string | failure | 401 One Call SKU hint |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | |
+units
+Optional. Text. The unit system. OpenWeather uses standard (Kelvin), metric (Celsius), or imperial (Fahrenheit). If you omit it, OpenWeather uses standard.
+Allowed values: standard, metric, or imperial.
+Also sent on weather_current as query, weather_forecast5 as query, onecall as query.
 
-## Legal
+Output port: output
 
-- https://openweathermap.org/price · https://openweather.co.uk/storage/app/media/Terms/Openweather_terms_and_conditions_of_sale.pdf (confirm live)
-- Attribution per OpenWeather terms when displaying data.
-- One Call is a **separate product**; a Current Weather key may 401 on `/data/3.0/onecall`.
-- Do not redistribute as a competing weather feed beyond the licence.
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', http_status, data}.
+Secrets never echoed.
 
-## Implementation notes
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok on HTTP 2xx.
 
-- Query `appid`, `lat`, `lon`, `units`, `lang`. Header `User-Agent: StudioQuack/1.0`.
-- JDK HTTP. TLS verified. Body cap 1 MiB. Timeout 20 s.
-- Empty key → error, no HTTP. Missing lat/lon on weather ops → error, no HTTP.
-- One Call 401 → `{ error: "One Call 3.0 requires a One Call subscription on this API key." }`
-- No inner retry. 429 → 60 s.
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default operation when input.operation is omitted.
+Allowed values: weather_current, weather_forecast5, onecall, or geo_direct.
+Default: weather_current.
+
+Appid
+Required. Secret text. Provider secret. Bind a StudioQuack secret. Never log, never put on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Units
+Optional. Text. Units: standard or metric or imperial. Default metric.
+Allowed values: text, unless the description above names a tighter set.
+Default: metric.
+
+Lang
+Optional. Text. Optional response language code.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Connect+read timeout seconds. Default 20. Keep under the daemon sandbox request budget.
+Allowed values: a number.
+Default: 20.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

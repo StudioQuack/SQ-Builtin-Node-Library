@@ -1,47 +1,170 @@
-# Jina AI
+JINA AI
 
-Official Jina Reader / Search / DeepSearch / Embeddings (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_JINA_AI`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
 
-## Official API
+This node reads a URL as text, searches the web, runs a deep research call, or embeds text with Jina. Reader and search use r.jina.ai and s.jina.ai. Embeddings use the Jina API host.
 
-- **Reader:** `POST https://r.jina.ai/` JSON `{"url":"https://…"}` — [jina.ai/reader](https://jina.ai/reader/)
-- **Search:** `POST https://s.jina.ai/` JSON `{"q":"…"}` — same Reader product page
-- **DeepSearch:** `POST https://deepsearch.jina.ai/v1/chat/completions` OpenAI-compat, model `jina-deepsearch-v1` — [jina.ai/deepsearch](https://jina.ai/deepsearch/)
-- **Embeddings:** `POST https://api.jina.ai/v1/embeddings` — [jina.ai/embeddings](https://jina.ai/embeddings/) (verified 2026-08-22)
-- **Auth:** `Authorization: Bearer` `api_key` (https://jina.ai/?sui=apikey)
-- OfficialApiSpec has a single `baseUrl`. Paths are `r.jina.ai/`, `s.jina.ai/`, `deepsearch.jina.ai/v1/chat/completions` concatenated onto `https://`. `embed` sets per-op `baseUrl` `https://api.jina.ai`. EU origins `eu.r.jina.ai` / `eu.s.jina.ai` exist; this package uses the global hosts.
+How it works
 
-## Scope
+The access token in settings is sent as a Bearer authorization header. Set the operation on the node, or send operation on the input to override it. A blank field is left out of the request. The reply is on the output port.
 
-| operation | HTTP | URL |
-|---|---|---|
-| `read` | POST | `https://r.jina.ai/` |
-| `search` | POST | `https://s.jina.ai/` |
-| `deep_research` | POST | `https://deepsearch.jina.ai/v1/chat/completions` |
-| `embed` | POST | `https://api.jina.ai/v1/embeddings` |
+read
+Sends POST https://r.jina.ai/. You must send url.
 
-Embeddings model ids: `jina-embeddings-v5-text-small`, `jina-embeddings-v5-text-nano`, `jina-embeddings-v5-omni-small`, `jina-embeddings-v5-omni-nano`, `jina-embeddings-v4`, `jina-embeddings-v3`, `jina-clip-v2`. Optional body: `task`, `dimensions`, `embedding_type`, `normalized`, `late_chunking`, `truncate`.
+search
+Sends POST https://s.jina.ai/. You must send q.
 
-POST JSON is preferred over GET-with-URL-in-path so secrets stay out of URLs.
+deep_research
+Sends POST https://deepsearch.jina.ai/v1/chat/completions. You must send messages.
 
-**Agent tools:** INPUT shortCode `embed_input` (not `input`) maps to the embeddings `input` field so tool JSON schemas stay valid. `text` is an alias. **DeepSearch:** string items in `messages` are coerced to `{role:user, content}`; default model `jina-deepsearch-v1`. **Search:** `num` must be a positive integer when set (`0` is rejected).
+embed
+Sends POST the address in settings/v1/embeddings. You must send input.
 
-## Ports
+Input port: input
 
-`input` / `output` only.
+This port is required. Send one object. Per-operation fields. read requires url (http/https). search requires q. deep_research requires messages ([{role, content}] or user strings). embed requires embed_input (wire field input; string or string list). Agent tools: use embed_input or text, not top-level input (reserved). Example: {"url":"https://example.com/docs"}.
 
-## Configuration
+operation
+Overrides config operation. EXACT: read or search or deep_research or embed.
+Optional. Text.
+Allowed values: read, search, deep_research, or embed.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Default `read` |
-| `api_key` | password | **yes** | Bearer |
-| `timeout_seconds` | number | no | Default 60 |
+url
+URL to read for read (r.jina.ai). Example: https://example.com.
+Optional. Text. Required when you run read.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## Legal
+q
+Search query for search (s.jina.ai). Example: studioquack workflow.
+Optional. Text. Required when you run search.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-- Operator accepts [Jina terms](https://jina.ai/reader/). Token billing follows output size (Reader), process tokens (DeepSearch), or input tokens (Embeddings).
-- **Honor robots.txt.** Reader fetches URLs the operator supplies. This node does not disable robots, does not authenticate to paywalls, and must not be used to bypass them. Target-site terms still apply. Blocked sites fail honestly.
-- Do not fetch `file:`, `localhost`, or link-local unless daemon egress policy already allows it (default deny).
-- Page text, queries, and embedding inputs may be PII; they leave the host to Jina.
-- Logs: operation, status, sizes — never Bearer, never full page bodies or embedding vectors.
+site
+Restrict search to a site. Official site.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+gl
+Search country code. Official gl. Example: us.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+hl
+Search language. Official hl. Example: en.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+num
+Search result count. Official num.
+Optional. Number.
+Allowed values: A number. Leave it empty to omit it.
+
+messages
+Chat messages [{role, content}] for deep_research. Official messages.
+Optional. List. Required when you run deep_research.
+Allowed values: A list. Leave it empty to omit it.
+
+model
+Model id for deep_research / embed. Example: jina-embeddings-v3.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+embed_input
+Text or list of texts for embed (maps to API input). Tools: embed_input or text.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+text
+Alias for embed_input on operation embed.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+task
+embed task. Typical: retrieval.query or retrieval.passage or text-matching or classification.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+dimensions
+The node sends it in the JSON body for embed. Leave it blank to omit it.
+Optional. Number.
+Allowed values: A number. Leave it empty to omit it.
+
+embedding_type
+embed embedding_type. Typical: float or base64 or binary.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+normalized
+The node sends it in the JSON body for embed. Leave it blank to omit it.
+Optional. Yes or no.
+Allowed values: Yes or no.
+
+late_chunking
+The node sends it in the JSON body for embed. Leave it blank to omit it.
+Optional. Yes or no.
+Allowed values: Yes or no.
+
+truncate
+The node sends it in the JSON body for embed. Leave it blank to omit it.
+Optional. Yes or no.
+Allowed values: Yes or no.
+
+reasoning_effort
+deep_research reasoning_effort. Typical: low or medium or high.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+location
+Search location bias. Official location.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+page
+Search page. Official page.
+Optional. Number.
+Allowed values: A number. Leave it empty to omit it.
+
+budget_tokens
+The node sends it in the JSON body for deep_research. Leave it blank to omit it.
+Optional. Number.
+Allowed values: A number. Leave it empty to omit it.
+
+Output port: output
+
+This port is required. You receive one object. Success: status=ok, http_status, data (JSON or markdown wrapped by the connector). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Exact 'ok' on HTTP 2xx.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
+
+http_status
+Upstream status code.
+Present when the result includes it. Number.
+Allowed values: A number.
+
+data
+Provider JSON (title/url/content, search results, chat completion, or embeddings data[]).
+Present when the result includes it. Object.
+Allowed values: One object.
+
+Settings
+
+Operation
+Stored as operation. Default verb. EXACT: read or search or deep_research or embed.
+Required. Choice. Default is read.
+Allowed values: read, search, deep_research, or embed.
+
+API key
+Stored as api_key. Jina API key (https://jina.ai/?sui=apikey). Authorization: Bearer. Required for search, DeepSearch, and embeddings; strongly recommended for Reader (anonymous Reader is a tight RPM pool). Never on input. Never logged. Store this as a secret. Keep it off the input.
+Required. Secret text.
+Allowed values: Secret text. Keep it in settings.
+
+Timeout (seconds)
+Stored as timeout_seconds. HTTP timeout. Default 60 (Reader/DeepSearch are slow). Floor 1. DeepSearch can exceed 60s on hard questions, raise if needed.
+Optional. Number. Default is 60.
+Allowed values: A number. Leave it empty to omit it.
+
+When the call fails
+
+Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted. Check the credential in settings, the operation you chose, and every field that operation requires. A 401 or 403 means the credential is missing or not permitted. A 404 means an id or address does not match. A 429 means the provider rate limit was hit. A timeout means the provider did not answer inside the timeout setting. The error text leaves secrets out.

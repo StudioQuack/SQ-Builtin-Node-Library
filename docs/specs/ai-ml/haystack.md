@@ -1,103 +1,171 @@
-# Haystack
+HAYSTACK
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/haystack/`
-- **Researched:** 2026-08-20
-- **Official API:** Haystack Enterprise Platform REST **v1** (`https://api.cloud.deepset.ai`) and/or official **Hayhooks** HTTP (`POST /{pipeline_name}/run`)
-- **Docs:** [Enterprise Platform](https://docs.cloud.deepset.ai/docs/getting-started), [Search](https://docs.cloud.deepset.ai/docs/api/main/search-api-v-1-workspaces-workspace-name-pipelines-pipeline-name-search-post), [Upload File](https://docs.cloud.deepset.ai/docs/api/main/upload-file-api-v-1-workspaces-workspace-name-files-post), [Hayhooks](https://docs.haystack.deepset.ai/docs/hayhooks), [Hayhooks API](https://deepset-ai.github.io/hayhooks/reference/api-reference/)
-- **Auth:** api_key — secret binding: `api_key` (`Authorization: Bearer` on SaaS; optional header on Hayhooks)
+What this node is for
+Official deepset Haystack Enterprise Platform REST v1 (search + file upload) and
+Hayhooks POST /{pipeline}/run. Default host https://api.cloud.deepset.ai.
 
-## Scope
+How it works
+this node. Auth is StudioQuack secret api_key as Authorization Bearer (required on
+SaaS). Files use type file. Docs: https://docs.cloud.deepset.ai/docs/getting-started ·
+https://docs.haystack.deepset.ai/docs/hayhooks. Terms:
+https://www.deepset.ai/terms-and-conditions. Never log api_key. Queries and files leave
+the host on SaaS. The usual host is https://api.cloud.deepset.ai. The api_key setting is
+sent in the Authorization header as a bearer token. If timeout_seconds is empty, the
+call waits 120 seconds. Each operation does one call. Haystack Enterprise Platform is
+the hosted product. Hayhooks is the separate server that exposes a pipeline at a run
+path, and its usual listen address is http://localhost:1416. This node calls the
+operations listed below.
 
-Call an **already-deployed** Haystack pipeline over official HTTP. Prefer **Agent + Docling + databases vector ops** for new RAG graphs. This node exists because deepset publishes a product REST API (Haystack Enterprise Platform, formerly deepset Cloud) and an official serving layer (Hayhooks).
+run_pipeline
+Sends POST
+https://api.cloud.deepset.ai/api/v1/workspaces/{workspace}/pipelines/{pipeline}/search.
+This call needs workspace, pipeline.
 
-**Do not** embed the Apache-2.0 Python library in the daemon, author YAML pipelines from StudioQuack, wrap unofficial FastAPI servers, or expose Hayhooks MCP / OpenAI-compat chat (those overlap Agent + model nodes).
+query
+Sends POST
+https://api.cloud.deepset.ai/api/v1/workspaces/{workspace}/pipelines/{pipeline}/search.
+This call needs workspace, pipeline.
 
-Hayhooks has **no built-in auth** by default. Production Hayhooks must sit behind the operator’s auth; bind `api_key` when the server requires a header.
+index
+Sends POST https://api.cloud.deepset.ai/api/v1/workspaces/{workspace}/files. This call
+needs workspace.
 
-## Operations (`operation` config values)
+hayhooks_run
+Sends POST https://api.cloud.deepset.ai/{pipeline}/run. This call needs pipeline.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `run_pipeline` | POST | SaaS: `/api/v1/workspaces/{workspace}/pipelines/{pipeline}/search` · Hayhooks: `/{pipeline_name}/run` | Run a deployed query/agent pipeline |
-| `query` | POST | Same as `run_pipeline` on SaaS search; Hayhooks `/{pipeline_name}/run` | Alias when the graph is retrieval/QA; same HTTP |
-| `index` | POST | SaaS: `/api/v1/workspaces/{workspace}/files` (multipart or text create) · Hayhooks: `/{index_pipeline}/run` with files | Upload/index files into the workspace or an indexing pipeline |
+hayhooks_index
+Sends POST https://api.cloud.deepset.ai/{index_pipeline}/run. This call needs
+index_pipeline.
 
-Dropped: `/search-stream`, OpenAI-compat `/v1/chat/completions`, MCP `/mcp`, pipeline CRUD/YAML deploy, OpenSearch `_search` / `_sql` admin dumps, document-query internals.
+Input port: input
+This port is required. Per-operation fields. run_pipeline/query: queries (string array)
+or query (string), optional filters/params. index: files (type file) or text+filename.
+Hayhooks: pipeline name + body. Do not put api_key here. Example: {"queries":["What is
+Haystack?"]}.
 
-## Configuration parameters
+query
+Search string. Prefer queries array for SaaS body. Hayhooks often expects
+{"query":"..."}.
+This field is optional.
+Allowed values: any text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `run_pipeline` | no | Row above |
-| `server` | select | yes | `saas` | no | `saas` (Enterprise Platform) \| `hayhooks` |
-| `base_url` | string | `hayhooks`; optional on saas | SaaS: `https://api.cloud.deepset.ai` | no | Origin only, HTTPS except loopback Hayhooks. No path suffix. SSRF: allowlist host. |
-| `api_key` | password | `saas`; hayhooks if the server requires it | empty | **yes** | SaaS: `Authorization: Bearer`. Hayhooks: `Authorization: Bearer` when set; omit header if empty. Never on INPUT. |
-| `workspace` | string | `saas` | empty | no | Path `{workspace_name}` |
-| `pipeline` | string | `run_pipeline` / `query` | empty | no | Deployed pipeline name |
-| `index_pipeline` | string | `hayhooks` + `index` | empty | no | Hayhooks pipeline that ingests files |
-| `timeout_seconds` | number | no | `120` | no | Connect+read. Floor 1, cap 300. Idle SaaS pipelines may cold-start. |
+queries
+SaaS search body queries: string[]. Example: ["capital of France"].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-## Ports
+files
+Platform file ref-id(s) for index / hayhooks_index. Never inline bytes. SaaS max
+25_000_000 bytes each.
+This field is optional.
+Allowed values: a file.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Files are `file` ref-ids. No secrets. |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo `api_key` |
+pipeline
+Deployed pipeline name. Overrides config pipeline. Path {pipeline}.
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none. Do not fan out to model/tool nodes from this handler.
+filters
+Request-body parameter filters for operations: run_pipeline, query.
+This field is optional.
+Allowed values: an object.
 
-## Input fields (by operation)
+params
+Request-body parameter params for operations: run_pipeline, query, hayhooks_run,
+hayhooks_index.
+This field is optional.
+Allowed values: an object.
 
-### `operation = run_pipeline` | `query`
+filename
+Request-body parameter filename for operation: index.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes on SaaS (or `queries`) | Search string. Alias `queries`: string or `string[]` → SaaS body `queries`. |
-| `queries` | string[] | if `query` omitted | SaaS `queries` array |
-| `filters` | object | no | SaaS Haystack filters object |
-| `params` | object | no | Pipeline runtime params (`params`) |
-| `body` | object | Hayhooks | JSON body for `/{name}/run` (pipeline-specific). If set, sent as-is (no secret keys). If omitted, `{ "query": query }` or `{ "queries": queries }`. |
-| `pipeline` | string | if config blank | Override pipeline / Hayhooks name |
-| `workspace` | string | no | Override config workspace (SaaS) |
+text
+Request-body parameter text for operation: index.
+This field is optional.
+Allowed values: any text.
 
-SaaS JSON: `{ "queries": [...], "filters"?, "params"? }`. Hayhooks: `Content-Type: application/json` unless files are present (then `multipart/form-data` as Hayhooks documents).
+metadata
+Request-body parameter metadata for operation: index.
+This field is optional.
+Allowed values: an object.
 
-### `operation = index`
+body
+Request-body parameter body for operation: hayhooks_run.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `files` | file[] | yes unless `text`+`filename` | Platform files. Max 10, **25_000_000** bytes each. |
-| `filename` | string | with `text` | SaaS create-text-file name |
-| `text` | string | with `filename` | SaaS inline text file contents. Cap 2_000_000 chars. |
-| `metadata` | object | no | Passed if the endpoint documents it; otherwise ignored |
-| `pipeline` | string | Hayhooks if config `index_pipeline` blank | Indexing pipeline name |
+Output port: output
+This port is required. Success: status=ok, http_status, data (provider JSON). Errors
+raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED,
+RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-SaaS: `multipart/form-data` file parts as documented (`POST .../files`). Hayhooks: multipart per Hayhooks file-upload docs to `/{index_pipeline}/run`.
+status
+Exact 'ok' on HTTP 2xx.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+http_status
+Upstream status code.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `result` | object | success | Provider JSON (answers/documents). Cap body; do not log full text. |
-| `file_id` | string | SaaS `index` 201 | Uploaded file id if present |
-| `error` | string | failure | Actionable; key redacted |
-| `http_status` | number | HTTP error | Provider status |
+data
+Provider JSON (answers/documents or file metadata).
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Legal
+Settings
 
-- Haystack library / Hayhooks: [Apache License 2.0](https://github.com/deepset-ai/haystack/blob/main/LICENSE), [Hayhooks license](https://deepset-ai.github.io/hayhooks/about/license/)
-- Haystack Enterprise Platform: [deepset Terms and Conditions](https://www.deepset.ai/terms-and-conditions) (order form / commercial)
-- SaaS: queries and files **leave the host** to deepset. Hayhooks: traffic stays on the operator’s Hayhooks URL (still leaves this container).
-- Official-API-first: no unofficial pipeline servers; no scrape of the Builder UI.
+Operation
+EXACT: run_pipeline, query, index, hayhooks_run, hayhooks_index. Default run_pipeline =
+SaaS POST /api/v1/workspaces/{workspace}/pipelines/{pipeline}/search. Hayhooks ops POST
+{hayhooks_url}/{name}/run on the self-hosted Hayhooks server.
+This setting is required. The default is run_pipeline.
+Allowed values: run_pipeline, query, index, hayhooks_run, or hayhooks_index.
 
-## Implementation notes
+API Key
+Stored name: api_key. deepset Cloud API token. Sent as Authorization: Bearer.
+StudioQuack secret. Required for SaaS. Hayhooks: the node always sends this header, so
+bind any placeholder value when the server has no auth. Never logged.
+This setting is required.
+Allowed values: a secret value.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- SaaS host must be `api.cloud.deepset.ai` unless `base_url` is a documented deepset host. Hayhooks `base_url`: HTTPS, or `http://127.0.0.1` / `http://localhost` only.
-- Empty SaaS `api_key` → `{ error }` no HTTP.
-- Response cap **2_000_000** bytes. 429 → `{ error, http_status: 429, retry_after_seconds }` (honor `Retry-After`). Do not auto-retry.
-- Logs: operation, workspace length, pipeline name, status, sizes — never Bearer token, never file bytes, never full query if it may contain PII (log length only).
-- Handler never throws past dispatch.
+Workspace
+SaaS path {workspace_name}. Required for run_pipeline, query, index. Overridable from
+input.workspace.
+This setting is optional.
+Allowed values: any text.
+
+Pipeline
+Deployed pipeline name (SaaS search or Hayhooks /{pipeline}/run). Overridable from
+input.pipeline.
+This setting is optional.
+Allowed values: any text.
+
+Index pipeline
+Stored name: index_pipeline. Hayhooks indexing pipeline name for hayhooks_index (path
+{index_pipeline}).
+This setting is optional.
+Allowed values: any text.
+
+Hayhooks URL
+Stored name: hayhooks_url. Base URL of the self-hosted Hayhooks server used by
+hayhooks_run and hayhooks_index (scheme + host + port, no trailing slash). Hayhooks is
+not served from api.cloud.deepset.ai. Default http://localhost:1416 (the Hayhooks
+default port). Example: https://hayhooks.internal.example.com.
+This setting is optional. The default is http://localhost:1416.
+Allowed values: any text.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 120. Floor 1. Idle SaaS pipelines
+may cold-start.
+This setting is optional. The default is 120.
+Allowed values: a number.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

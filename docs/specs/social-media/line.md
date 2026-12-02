@@ -1,65 +1,121 @@
-# LINE
+LINE
 
-- **Status:** planned (canonical category: communication-messaging)
-- **Catalog:** `docs/catalog/social-media.md` (discovery index only). Canonical row: `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/line/`
-- **Researched:** 2026-08-20
-- **Official API:** LINE Messaging API (`/v2/bot`)
-- **Docs:** https://developers.line.biz/en/docs/messaging-api/
-- **Auth:** `channelAccessToken` — secret bindings: `channelAccessToken`, `channelSecret`
+What this node is for
 
-## Scope
+LINE, LINE Messaging API. LINE via the official LINE Messaging API. Base https://api.line.me/v2.
 
-This file is a **discovery cross-ref only**, not the build contract. The canonical implementer spec is [`docs/specs/communication-messaging/line.md`](../communication-messaging/line.md) (may not exist yet). **Do not fork a second node.** When built, use the same `nodes/line/` folder the communication-messaging catalog owns.
+How it works
 
-LINE is messaging-primary; this social-media page exists only for catalog discovery. Inbound events are the `listen` operation (webhook + HMAC) on this node — not a second node.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting channel_access_token is sent as Authorization Bearer. The service address starts at https://api.line.me/v2. Docs: https://developers.line.biz/en/reference/messaging-api/. LINE Notify ended 2025-04-01, do not implement Notify. Canonical vs social-media.md Line row, same node. the engine (the operation list). OUTPUT is {status,http_status,data} or {error}. LINE Notify is retired. This node uses the LINE Messaging API only.
 
-**Do not implement LINE Notify.** Official end of service: 2025-03-31; all Notify features unavailable from 2025-04-01 ([LINE Notify notice](https://notify-bot.line.me/doc/en/)). No `nodes/line-notify/`, no Notify tokens, no `notify-api.line.me`.
+The calls you can run
 
-## Operations (`operation` config values)
+push-message
+Push Message. Method POST. Path /bot/message/push. The call requires to. Body fields: to, messages, and notificationDisabled. The body is sent as application/json.
 
-See the canonical spec and the LINE row in `docs/catalog/communication-messaging.md`. Do not keep a second operation list here.
+reply-message
+Reply Message. Method POST. Path /bot/message/reply. The call requires replyToken. Body fields: replyToken, messages, and notificationDisabled. The body is sent as application/json.
 
-## Configuration parameters
+multicast
+Multicast. Method POST. Path /bot/message/multicast. The call requires to. Body fields: to, messages, and notificationDisabled. The body is sent as application/json.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | first verb | no | Values from the canonical spec only |
-| `channelAccessToken` | password | yes | empty | yes | Channel access token (`auth=channelAccessToken`) |
-| `channelSecret` | password | for `listen` | empty | yes | HMAC for webhook (`x-line-signature`) |
+broadcast
+Broadcast. Method POST. Path /bot/message/broadcast. Body fields: messages and notificationDisabled. The body is sent as application/json.
 
-Reply tokens expire. Send modes are operations on this node, not extra nodes.
+get-profile
+Get Profile. Method GET. Path /bot/profile/{userId}. The call requires userId. The body is sent as application/json.
 
-## Ports
+get-content
+Get Content. Method GET. Path /bot/message/{messageId}/content. The call requires messageId. The body is sent as application/json.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include channel secrets |
+listen
+Listen (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-FUNCTION ports: none. **1 IN / 1 OUT.**
+Input port: input
 
-Where the Messaging API uploads or downloads media (user content, rich-menu images), fields use type `file` (platform ref-id), never inline bytes.
+This port is required. Send one object. One LINE operation. Set operation plus the fields that operation needs. Do not put secrets on this port. Example: {"operation":"push-message"}.
 
-## Input fields (by operation)
+operation
+Which official call to run. Accepted values: push-message, reply-message, multicast, broadcast, get-profile, get-content, listen. listen (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port). Example: first verb.
+Required.
+Allowed values: push-message (Push Message), reply-message (Reply Message), multicast, broadcast, get-profile (Get Profile), get-content (Get Content), or listen (Listen (Incoming)). Default is push-message.
 
-See [`docs/specs/communication-messaging/line.md`](../communication-messaging/line.md).
+to
+User, group, or room id for push-message; list of user ids for multicast. Official to.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Output fields (by operation)
+replyToken
+Webhook reply token for reply-message. Official replyToken. Single use.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-See [`docs/specs/communication-messaging/line.md`](../communication-messaging/line.md).
+messages
+LINE Messaging API messages [{type, text, …}]. type Accepted typical: text, image, video, audio, sticker, location, flex. Max 5.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-## Legal
+userId
+User id path for get-profile.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- Messaging API development guidelines: https://developers.line.biz/en/docs/messaging-api/development-guidelines/
-- Reference: https://developers.line.biz/en/reference/messaging-api/
-- Official Messaging API only. No unofficial wrappers. LINE Notify is retired — do not call it.
-- Profile and message content are personal data. Never log `channelAccessToken`, `channelSecret`, or message bodies.
-- Honor published rate limits; do not load-test through the LINE Platform. Verify webhook signatures; do not IP-allowlist LINE (addresses are unpublished and change).
+messageId
+Message id path for get-content.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Implementation notes
+notificationDisabled
+Official notificationDisabled. Suppresses device notification on push/reply/multicast/broadcast.
+Optional.
+Allowed values: yes or no. Default is no.
 
-- JDK HTTP only (no vendor SDK) unless the canonical spec states a reason.
-- HTTPS origin: `https://api.line.me` (`/v2/bot/…`).
-- Timeouts, size caps, retry, and error mapping live in the canonical spec.
-- HTTP 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch.
+Output port: output
+
+This port is required. You receive one object. Result object. Success: {status:'ok', http_status, data}. Inbound webhook events () emit normalized event data on output. Secrets never appear. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Present on HTTP success.
+Optional.
+Allowed values: ok. Leave it empty when you do not need it.
+
+http_status
+Upstream HTTP status. Example: 200.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation when INPUT omits operation. Accepted values: push-message, reply-message, multicast, broadcast, get-profile, get-content, listen. Selecting listen (incoming webhook) reveals webhook_key (the webhook key), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: push-message (Push Message), reply-message (Reply Message), multicast, broadcast, get-profile (Get Profile), get-content (Get Content), or listen (Listen (Incoming)). Default is push-message.
+
+Channel access token
+LINE channel access token. Header Authorization: Bearer. StudioQuack secret. Never log. Never put on INPUT.
+Required.
+Allowed values: the secret value.
+
+Channel Secret
+LINE channel secret for listen webhook x-line-signature verification (StudioQuack secret). Never log. Never put on INPUT.
+Optional.
+Allowed values: the secret value. Leave it empty when you do not need it.
+
+Timeout (seconds)
+Connect+read timeout for each official HTTPS call. Positive integer. Default 25. 0/blank to 25.
+Optional.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional. The form shows this when the operation is listen.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

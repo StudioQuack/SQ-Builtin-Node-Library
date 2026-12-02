@@ -1,219 +1,836 @@
-# Zendesk Sell
+ZENDESK SELL
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/zendesk-sell/`
-- **Researched:** 2026-08-20
-- **Official API:** Zendesk Sell **Core API v2** + **Firehose API v3** (ex-Base CRM). Host `https://api.getbase.com`. **Not** Zendesk Support (`*.zendesk.com/api/v2`).
-- **Docs:** https://developer.zendesk.com/api-reference/sales-crm/introduction/ — requests https://developer.zendesk.com/api-reference/sales-crm/requests/ — OAuth https://developer.zendesk.com/api-reference/sales-crm/authentication/introduction/ — leads https://developer.zendesk.com/api-reference/sales-crm/resources/leads/ — rate limits https://developer.zendesk.com/api-reference/sales-crm/rate-limits/ — Firehose https://developer.zendesk.com/api-reference/sales-crm/firehose/overview/
-- **Auth:** oauth2 — secret bindings: `clientSecret`, `accessToken`, `refreshToken`
+What this node is for
 
-## Scope
+This node is for Zendesk Sell. Zendesk Sell, Sales CRM API v2 (not Support).
+Official Zendesk Sell (Sales CRM, formerly Base) REST API v2 at https://api.getbase.com/v2.
+Not Zendesk Support.
+Bearer OAuth access token (or dashboard personal token) from a Sell OAuth app.
+Leads, contacts, and deals are PII.
+Customer owns the Sell account.
 
-One node for **Zendesk Sell** (Sales CRM). CRUD uses Core **`/v2/{resource}`**. JSON envelope `{ "data": { … }, "meta": { "type": "lead" } }`. `PUT` is partial update. All requests HTTPS + JSON + a **non-empty `User-Agent`** (missing UA → 400 `invalid_user_agent`).
+How it works
 
-OAuth app is **Sell-specific** (separate from Support). Token endpoint `/oauth2/token` on `api.getbase.com`. Single-user dashboard tokens may not expire; OAuth access tokens from the token endpoint last about **one hour** (refresh).
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.getbase.com/v2.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-`trigger.listen` is **Firehose** `GET /v3/{resource}/stream` (pull one page). Firehose is a **premium** Sell API (Growth / Snap Advanced). Core-only orgs get a clear `{ error }` — do not call Support webhooks.
+Operations
 
-**Customer owns the Sell account.** Contacts/leads/deals are PII.
+lead.create
+POST https://api.getbase.com/v2/leads
+Required fields: none.
+Body fields: first_name, last_name, organization_name, email, phone, mobile, fax, title, description, industry, website, twitter, facebook, linkedin, skype, owner_id, status, source_id, address, tags, custom_fields.
+first_name is sent as data.first_name.
+last_name is sent as data.last_name.
+organization_name is sent as data.organization_name.
+email is sent as data.email.
+phone is sent as data.phone.
+mobile is sent as data.mobile.
+fax is sent as data.fax.
+title is sent as data.title.
+description is sent as data.description.
+industry is sent as data.industry.
+website is sent as data.website.
+twitter is sent as data.twitter.
+facebook is sent as data.facebook.
+linkedin is sent as data.linkedin.
+skype is sent as data.skype.
+owner_id is sent as data.owner_id.
+status is sent as data.status.
+source_id is sent as data.source_id.
+address is sent as data.address.
+tags is sent as data.tags.
+custom_fields is sent as data.custom_fields.
 
-## Operations (`operation` config values)
+lead.get
+GET https://api.getbase.com/v2/leads/{id}
+Required fields: id.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `lead.create` | POST | `/v2/leads` | Create lead (`last_name` **or** `organization_name`) |
-| `lead.get` | GET | `/v2/leads/:id` | One lead |
-| `lead.list` | GET | `/v2/leads` | Page leads (`per_page` max 100) |
-| `lead.update` | PUT | `/v2/leads/:id` | Partial update |
-| `contact.create` | POST | `/v2/contacts` | Create person/company contact |
-| `contact.get` | GET | `/v2/contacts/:id` | One contact |
-| `contact.list` | GET | `/v2/contacts` | Page contacts |
-| `contact.update` | PUT | `/v2/contacts/:id` | Partial update |
-| `deal.create` | POST | `/v2/deals` | Create deal |
-| `deal.get` | GET | `/v2/deals/:id` | One deal |
-| `deal.list` | GET | `/v2/deals` | Page deals |
-| `deal.update` | PUT | `/v2/deals/:id` | Partial update |
-| `deal.delete` | DELETE | `/v2/deals/:id` | Delete deal |
-| `note.create` | POST | `/v2/notes` | Note on `lead` / `contact` / `deal` |
-| `task.create` | POST | `/v2/tasks` | Create task |
-| `task.get` | GET | `/v2/tasks/:id` | One task |
-| `pipeline.list` | GET | `/v2/pipelines` | Pipelines |
-| `stage.list` | GET | `/v2/stages` | Stages (optional `pipeline_id`) |
-| `trigger.listen` | GET | `/v3/{resource}/stream` | Firehose page (`leads`, `contacts`, `deals`, `notes`, `tasks`) |
+lead.list
+GET https://api.getbase.com/v2/leads
+Required fields: none.
+Query fields: page, per_page, sort_by, ids, owner_id, email, status.
 
-Decimal **deal value**: API may return decimals as **strings**. Do not coerce through integer on update (precision loss warning in Sell intro).
+lead.update
+PUT https://api.getbase.com/v2/leads/{id}
+Required fields: id.
+Body fields: first_name, last_name, organization_name, email, phone, mobile, fax, title, description, industry, website, twitter, facebook, linkedin, skype, owner_id, status, source_id, address, tags, custom_fields.
+first_name is sent as data.first_name.
+last_name is sent as data.last_name.
+organization_name is sent as data.organization_name.
+email is sent as data.email.
+phone is sent as data.phone.
+mobile is sent as data.mobile.
+fax is sent as data.fax.
+title is sent as data.title.
+description is sent as data.description.
+industry is sent as data.industry.
+website is sent as data.website.
+twitter is sent as data.twitter.
+facebook is sent as data.facebook.
+linkedin is sent as data.linkedin.
+skype is sent as data.skype.
+owner_id is sent as data.owner_id.
+status is sent as data.status.
+source_id is sent as data.source_id.
+address is sent as data.address.
+tags is sent as data.tags.
+custom_fields is sent as data.custom_fields.
 
-## Configuration parameters
+contact.create
+POST https://api.getbase.com/v2/contacts
+Required fields: none.
+Body fields: name, first_name, last_name, email, phone, mobile, fax, title, description, industry, website, twitter, facebook, linkedin, skype, owner_id, is_organization, parent_organization_id, customer_status, prospect_status, address, tags, custom_fields.
+name is sent as data.name.
+first_name is sent as data.first_name.
+last_name is sent as data.last_name.
+email is sent as data.email.
+phone is sent as data.phone.
+mobile is sent as data.mobile.
+fax is sent as data.fax.
+title is sent as data.title.
+description is sent as data.description.
+industry is sent as data.industry.
+website is sent as data.website.
+twitter is sent as data.twitter.
+facebook is sent as data.facebook.
+linkedin is sent as data.linkedin.
+skype is sent as data.skype.
+owner_id is sent as data.owner_id.
+is_organization is sent as data.is_organization.
+parent_organization_id is sent as data.parent_organization_id.
+customer_status is sent as data.customer_status.
+prospect_status is sent as data.prospect_status.
+address is sent as data.address.
+tags is sent as data.tags.
+custom_fields is sent as data.custom_fields.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `lead.list` | no | Chooses the row above |
-| `clientId` | string | no | | no | OAuth client id (refresh) |
-| `clientSecret` | password | no | | yes | OAuth client secret |
-| `accessToken` | password | yes | | yes | Bearer token |
-| `refreshToken` | password | no | | yes | Refresh grant |
-| `timeout_seconds` | number | no | `25` | no | Connect + read. Floor 1 s. |
+contact.get
+GET https://api.getbase.com/v2/contacts/{id}
+Required fields: id.
 
-## Ports
+contact.list
+GET https://api.getbase.com/v2/contacts
+Required fields: none.
+Query fields: page, per_page, sort_by, ids, owner_id, email.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo tokens; do not log emails/phones |
+contact.update
+PUT https://api.getbase.com/v2/contacts/{id}
+Required fields: id.
+Body fields: name, first_name, last_name, email, phone, mobile, fax, title, description, industry, website, twitter, facebook, linkedin, skype, owner_id, is_organization, parent_organization_id, customer_status, prospect_status, address, tags, custom_fields.
+name is sent as data.name.
+first_name is sent as data.first_name.
+last_name is sent as data.last_name.
+email is sent as data.email.
+phone is sent as data.phone.
+mobile is sent as data.mobile.
+fax is sent as data.fax.
+title is sent as data.title.
+description is sent as data.description.
+industry is sent as data.industry.
+website is sent as data.website.
+twitter is sent as data.twitter.
+facebook is sent as data.facebook.
+linkedin is sent as data.linkedin.
+skype is sent as data.skype.
+owner_id is sent as data.owner_id.
+is_organization is sent as data.is_organization.
+parent_organization_id is sent as data.parent_organization_id.
+customer_status is sent as data.customer_status.
+prospect_status is sent as data.prospect_status.
+address is sent as data.address.
+tags is sent as data.tags.
+custom_fields is sent as data.custom_fields.
 
-FUNCTION ports: none.
+deal.create
+POST https://api.getbase.com/v2/deals
+Required fields: none.
+Body fields: name, contact_id, value, currency, owner_id, hot, stage_id, source_id, estimated_close_date, customized_win_likelihood, loss_reason_id, tags, custom_fields.
+name is sent as data.name.
+contact_id is sent as data.contact_id.
+value is sent as data.value.
+currency is sent as data.currency.
+owner_id is sent as data.owner_id.
+hot is sent as data.hot.
+stage_id is sent as data.stage_id.
+source_id is sent as data.source_id.
+estimated_close_date is sent as data.estimated_close_date.
+customized_win_likelihood is sent as data.customized_win_likelihood.
+loss_reason_id is sent as data.loss_reason_id.
+tags is sent as data.tags.
+custom_fields is sent as data.custom_fields.
 
-## Input fields (by operation)
+deal.get
+GET https://api.getbase.com/v2/deals/{id}
+Required fields: id.
 
-### `operation = lead.create`
+deal.list
+GET https://api.getbase.com/v2/deals
+Required fields: none.
+Query fields: page, per_page, sort_by, ids, owner_id, stage_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `last_name` | string | yes* | Required unless `organization_name` |
-| `organization_name` | string | yes* | Required unless `last_name` |
-| `first_name` / `email` / `phone` / `mobile` / `title` / `status` / `owner_id` / `source_id` / `website` / `address` / `tags` / `custom_fields` | mixed | no | Core lead fields |
+deal.update
+PUT https://api.getbase.com/v2/deals/{id}
+Required fields: id.
+Body fields: name, contact_id, value, currency, owner_id, hot, stage_id, source_id, estimated_close_date, customized_win_likelihood, loss_reason_id, tags, custom_fields.
+name is sent as data.name.
+contact_id is sent as data.contact_id.
+value is sent as data.value.
+currency is sent as data.currency.
+owner_id is sent as data.owner_id.
+hot is sent as data.hot.
+stage_id is sent as data.stage_id.
+source_id is sent as data.source_id.
+estimated_close_date is sent as data.estimated_close_date.
+customized_win_likelihood is sent as data.customized_win_likelihood.
+loss_reason_id is sent as data.loss_reason_id.
+tags is sent as data.tags.
+custom_fields is sent as data.custom_fields.
 
-Wrap body as `{ "data": { … } }`. `meta.type` optional.
+deal.delete
+DELETE https://api.getbase.com/v2/deals/{id}
+Required fields: id.
 
-### `operation = lead.get` | `contact.get` | `deal.get` | `task.get`
+note.create
+POST https://api.getbase.com/v2/notes
+Required fields: none.
+Body fields: resource_type, resource_id, content, is_important, tags, type.
+resource_type is sent as data.resource_type.
+resource_id is sent as data.resource_id.
+content is sent as data.content.
+is_important is sent as data.is_important.
+tags is sent as data.tags.
+type is sent as data.type.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Resource id |
+task.create
+POST https://api.getbase.com/v2/tasks
+Required fields: none.
+Body fields: content, due_date, owner_id, resource_type, resource_id, completed, remind_at.
+content is sent as data.content.
+due_date is sent as data.due_date.
+owner_id is sent as data.owner_id.
+resource_type is sent as data.resource_type.
+resource_id is sent as data.resource_id.
+completed is sent as data.completed.
+remind_at is sent as data.remind_at.
 
-### `operation = lead.list` | `contact.list` | `deal.list`
+task.get
+GET https://api.getbase.com/v2/tasks/{id}
+Required fields: id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | From 1 |
-| `per_page` | number | no | Default 25; **max 100** |
-| `sort_by` | string | no | e.g. `updated_at:desc` |
-| `ids` | string | no | Comma-separated ids |
-| `owner_id` / `email` / `status` | mixed | no | Resource filters as documented |
-| `custom_fields` | object | no | `custom_fields[name]=value` |
+pipeline.list
+GET https://api.getbase.com/v2/pipelines
+Required fields: none.
 
-### `operation = lead.update` | `contact.update` | `deal.update`
+stage.list
+GET https://api.getbase.com/v2/stages
+Required fields: none.
+Query fields: pipeline_id, page, per_page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Resource id |
-| `fields` | object | yes | Partial `data` map. `tags` replaces the full set |
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-### `operation = contact.create`
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `is_organization` | boolean | no | Company vs person |
-| `name` / `first_name` / `last_name` / `email` / `phone` / `owner_id` / `address` / `tags` / `custom_fields` | mixed | no | Contact fields per Core Contacts docs |
+Input port: input
 
-### `operation = deal.create`
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+Create/update take first_name, last_name, organization_name, name, email, phone, contact_id, value, content, resource_type, and similar values (nested as fields under data).
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Deal name |
-| `contact_id` | number | no | Associated contact |
-| `value` | number \| string | no | Amount; keep decimals as string if present |
-| `currency` | string | no | ISO currency |
-| `stage_id` / `pipeline_id` / `owner_id` / `hot` / `tags` / `custom_fields` | mixed | no | |
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values:
+lead.create (Lead Create)
+lead.get (Lead Get)
+lead.list (Lead List)
+lead.update (Lead Update)
+contact.create (Contact Create)
+contact.get (Contact Get)
+contact.list (Contact List)
+contact.update (Contact Update)
+deal.create (Deal Create)
+deal.get (Deal Get)
+deal.list (Deal List)
+deal.update (Deal Update)
+deal.delete (Deal Delete)
+note.create (Note Create)
+task.create (Task Create)
+task.get (Task Get)
+pipeline.list (Pipeline List)
+stage.list (Stage List)
+trigger.listen (Listen (Incoming))
 
-### `operation = deal.delete`
+id
+Optional. Text. Record id for get/update/delete path {id}.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is lead.get, lead.update, contact.get, contact.update, deal.get, deal.update, deal.delete, or task.get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Deal id |
+page
+Optional. A number. List page. Starts at 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on lead.list as query, contact.list as query, deal.list as query, stage.list as query.
 
-### `operation = note.create`
+per_page
+Optional. A number. List page size. Default 25; max 100.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on lead.list as query, contact.list as query, deal.list as query, stage.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `resource_type` | string | yes | `lead` \| `contact` \| `deal` |
-| `resource_id` | number | yes | Parent id |
-| `content` | string | yes | Note body (PII possible) |
-| `is_important` | boolean | no | |
-| `tags` | string[] | no | |
+sort_by
+Optional. Text. List sort field. Append:desc for descending.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.list as query, contact.list as query, deal.list as query.
 
-### `operation = task.create`
+ids
+Optional. Text. Comma-separated ids filter.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.list as query, contact.list as query, deal.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `content` | string | yes | Task text |
-| `resource_type` / `resource_id` | mixed | no | Association |
-| `due_date` | string | no | ISO-8601 |
-| `owner_id` | number | no | |
+owner_id
+Optional. Text. Owner user id. List filter on lead/contact/deal.list; also create/update body (data.owner_id). Example: 1.
+Allowed values: text. Leave it empty to omit it.
+Also sent on:
+lead.create as body
+lead.list as query
+lead.update as body
+contact.create as body
+contact.list as query
+contact.update as body
+deal.create as body
+deal.list as query
+deal.update as body
+task.create as body
 
-### `operation = pipeline.list` | `stage.list`
+email
+Optional. Text. List filter on lead.list / contact.list; also lead/contact create/update body (data.email). PII, do not log. Example: mark@designservices.com.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.list as query, lead.update as body, contact.create as body, contact.list as query, contact.update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` / `per_page` | number | no | Pagination |
-| `pipeline_id` | number | no | `stage.list` filter |
+status
+Optional. Text. Lead status. lead.list filter and lead.create/update body (data.status). Example: Unqualified.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.list as query, lead.update as body.
 
-### `operation = trigger.listen`
+stage_id
+Optional. Text. Deal stage id. deal.list filter and deal.create/update body (data.stage_id). Example: 1.
+Allowed values: text. Leave it empty to omit it.
+Also sent on deal.create as body, deal.list as query, deal.update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `resource` | string | yes | `leads` \| `contacts` \| `deals` \| `notes` \| `tasks` |
-| `position` | string | yes | `top` (cursor only, empty items), `tail`, or Firehose position token |
-| `limit` | number | no | 1–100; default 25 |
+pipeline_id
+Optional. Text. stage.list pipeline filter.
+Allowed values: text. Leave it empty to omit it.
+Also sent on stage.list as query.
 
-One GET per dispatch (not a socket). Persist `meta.position` in the workflow for the next poll. `position=top` returns empty `items` by design.
+first_name
+Optional. Text. Given name. lead.create/update (individual); contact.create/update when is_organization=false. Example: Mark.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-## Output fields (by operation)
+last_name
+Optional. Text. Family name. Required on lead.create when organization_name is empty; required on contact.create when is_organization=false. Example: Johnson.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-### create / get / update (lead, contact, deal, note, task)
+organization_name
+Optional. Text. Organization name. Required on lead.create when last_name is empty. Example: Design Services Company.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | number | success | Resource id |
-| `data` | object | success | Sell `data` (**PII**) |
-| `meta` | object | success | `{ type }` |
-| `error` | string | failure | Sell error code/message; no token |
+name
+Optional. Text. Contact organization name (contact.create when is_organization=true) or deal name (deal.create required). Example: Website Redesign. Nested as data.name.
+Allowed values: text. Leave it empty to omit it.
+Also sent on contact.create as body, contact.update as body, deal.create as body, deal.update as body.
 
-### list ops + `pipeline.list` + `stage.list`
+phone
+Optional. Text. lead/contact create/update. PII, do not log. Example: from 508 to 778-6516.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `items` | object[] | success | `{ data, meta }` rows |
-| `count` | number | success | Page count |
-| `error` | string | failure | |
+mobile
+Optional. Text. Mobile phone. lead/contact create/update. Example: from 508 to 778-6516.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-### `deal.delete`
+fax
+Optional. Text. lead/contact create/update. Example: +from 44 to 208-1234567. Nested as data.fax.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 204/2xx | `ok` |
-| `id` | number | success | Deleted id |
-| `error` | string | failure | |
+title
+Optional. Text. Job title. lead/contact create/update. Example: CEO.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-### `trigger.listen`
+description
+Optional. Text. lead/contact create/update. Example: I know him via Tom. Nested as data.description.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `items` | object[] | success | Events (`data` + `meta.event_type`) |
-| `position` | string | success | Next Firehose cursor — persist |
-| `top` | boolean | success | True after `position=top` |
-| `error` | string | failure | Plan/addon missing → actionable message |
+industry
+Optional. Text. Industry. lead/contact create/update. Example: Design Services.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-## Legal
+website
+Optional. Text. Website. lead/contact create/update. Example: designservices.com.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-- Sell intro: https://developer.zendesk.com/api-reference/sales-crm/introduction/
-- Rate limit: **36,000 requests/hour** and **10 requests/token/second**. HTTP **429** until reset.
-- Firehose: premium; 72-hour history; not Support tickets.
-- CRM records are PII. Customer owns the Sell org. Never log tokens, emails, phones, or note content.
-- Separate OAuth app from Zendesk Support. Wrong host (`zendesk.com` Support API) is out of scope.
-- Official-API-first: `api.getbase.com` only.
+twitter
+Optional. Text. Twitter handle. lead/contact create/update. Example: mjohnson.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-## Implementation notes
+facebook
+Optional. Text. Facebook handle. lead/contact create/update. Nested as data.facebook.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
 
-- JDK `HttpClient` only. Host `api.getbase.com`. TLS verified. `Redirect.NEVER`.
-- Headers: `Authorization: Bearer {accessToken}`, `Accept: application/json`, `Content-Type: application/json` on writes, **`User-Agent: StudioQuack/1.0`**.
-- Empty token → `{ error }` no HTTP.
-- Body cap **1_000_000** bytes. Timeout default 25 s.
-- 429 → `{ error, http_status: 429, retry_after_seconds }` honor `Retry-After` else 6. 5xx/timeout → 30. Do not tight-loop. Stay under 10 rps/token.
-- Refresh expired OAuth access tokens via `/oauth2/token`; never log refresh tokens.
-- Logs: operation, resource id, status, counts — never payloads.
-- **DO NOT BUILD** in this task.
+linkedin
+Optional. Text. LinkedIn handle. lead/contact create/update. Nested as data.linkedin.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
+
+skype
+Optional. Text. Skype handle. lead/contact create/update. Nested as data.skype.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
+
+source_id
+Optional. A number. Source id. lead/deal create/update. Example: 10.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on lead.create as body, lead.update as body, deal.create as body, deal.update as body.
+
+address
+Optional. An object. Address {line1,city,postal_code,state,country}. lead/contact create/update. Nested as data.address.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body.
+
+tags
+Optional. A list. Tag names. JSON array of strings. lead/contact/deal/note create/update.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body, deal.create as body, deal.update as body, note.create as body.
+
+custom_fields
+Optional. An object. Custom field map. lead/contact/deal create/update. Example: {"known_via":"tom"}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on lead.create as body, lead.update as body, contact.create as body, contact.update as body, deal.create as body, deal.update as body.
+
+is_organization
+Optional. Yes or no. contact.create only. true = organization (requires name); false = individual (requires last_name). Cannot change later.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on contact.create as body, contact.update as body.
+
+parent_organization_id
+Optional. A number. Parent organization contact id. contact.create/update when is_organization=true. Nested as data.parent_organization_id.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on contact.create as body, contact.update as body.
+
+customer_status
+Optional. Text. contact.create/update. Example: none or current. Nested as data.customer_status.
+Allowed values: text. Leave it empty to omit it.
+Also sent on contact.create as body, contact.update as body.
+
+prospect_status
+Optional. Text. contact.create/update. Example: none or current. Nested as data.prospect_status.
+Allowed values: text. Leave it empty to omit it.
+Also sent on contact.create as body, contact.update as body.
+
+contact_id
+Optional. A number. Deal contact id. Required on deal.create. Example: 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on deal.create as body, deal.update as body.
+
+value
+Optional. A number. Deal value. Prefer two decimal places. deal.create/update.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on deal.create as body, deal.update as body.
+
+currency
+Optional. Text. ISO 4217 currency for deal.create/update. Default account currency. Example: USD.
+Allowed values: text. Leave it empty to omit it.
+Also sent on deal.create as body, deal.update as body.
+
+hot
+Optional. Yes or no. Deal hot flag. deal.create/update. Nested as data.hot.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on deal.create as body, deal.update as body.
+
+estimated_close_date
+Optional. Text. Deal estimated close date YYYY-MM-DD. deal.create/update. Example: 2024-12-31.
+Allowed values: text. Leave it empty to omit it.
+Also sent on deal.create as body, deal.update as body.
+
+customized_win_likelihood
+Optional. A number. Deal win likelihood 0-100. deal.create/update. Nested as data.customized_win_likelihood.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on deal.create as body, deal.update as body.
+
+loss_reason_id
+Optional. A number. Deal loss reason id. deal.create/update. Nested as data.loss_reason_id.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on deal.create as body, deal.update as body.
+
+resource_type
+Optional. Text. note.create / task.create attachment. Example: lead. Nested as data.resource_type.
+Allowed values: lead, contact, or deal.
+Also sent on note.create as body, task.create as body.
+
+resource_id
+Optional. A number. Id of the lead/contact/deal the note or task attaches to. Required on note.create. Example: 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on note.create as body, task.create as body.
+
+content
+Optional. Text. Note or task text. Required on note.create and task.create. Example: Contact Tom.
+Allowed values: text. Leave it empty to omit it.
+Also sent on note.create as body, task.create as body.
+
+is_important
+Optional. Yes or no. Star the note. note.create. Nested as data.is_important.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on note.create as body.
+
+type
+Optional. Text. Note permission type. note.create. Example: regular.
+Allowed values: regular or restricted.
+Also sent on note.create as body.
+
+due_date
+Optional. Text. Task due datetime UTC ISO8601. task.create. Example: 2014-09-27T16:32:56Z.
+Allowed values: text. Leave it empty to omit it.
+Also sent on task.create as body.
+
+remind_at
+Optional. Text. Task reminder datetime UTC ISO8601; must be before due_date. task.create. Nested as data.remind_at.
+Allowed values: text. Leave it empty to omit it.
+Also sent on task.create as body.
+
+completed
+Optional. Yes or no. Task completed flag. task.create. Nested as data.completed.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on task.create as body.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Provider JSON. May contain PII, never log values.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+lead.create (Lead Create)
+lead.get (Lead Get)
+lead.list (Lead List)
+lead.update (Lead Update)
+contact.create (Contact Create)
+contact.get (Contact Get)
+contact.list (Contact List)
+contact.update (Contact Update)
+deal.create (Deal Create)
+deal.get (Deal Get)
+deal.list (Deal List)
+deal.update (Deal Update)
+deal.delete (Deal Delete)
+note.create (Note Create)
+task.create (Task Create)
+task.get (Task Get)
+pipeline.list (Pipeline List)
+stage.list (Stage List)
+trigger.listen (Listen (Incoming))
+Default: lead.list.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
+
+Access token
+Required. Secret text. Sell OAuth access token or dashboard personal token (StudioQuack secret). Sent as Authorization: Bearer. Separate OAuth app from Zendesk Support. Never log or place on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Twitter
+Optional. Text. Twitter handle. lead/contact create/update. Example: mjohnson. Nested as data.twitter.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Skype
+Optional. Text. Skype handle. lead/contact create/update. Nested as data.skype.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Address
+Optional. An object. Address {line1,city,postal_code,state,country}. lead/contact create/update. Nested as data.address.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Industry
+Optional. Text. Industry. lead/contact create/update. Example: Design Services. Nested as data.industry.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Website
+Optional. Text. Website. lead/contact create/update. Example: designservices.com. Nested as data.website.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Phone
+Optional. Text. lead/contact create/update. PII, do not log. Example: from 508 to 778-6516. Nested as data.phone.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Last Name
+Optional. Text. Family name. Required on lead.create when organization_name is empty; required on contact.create when is_organization=false. Example: Johnson. Nested as data.last_name.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Custom Fields
+Optional. An object. Custom field map. lead/contact/deal create/update. Example: {"known_via":"tom"}. Nested as data.custom_fields.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Organization Name
+Optional. Text. Organization name. Required on lead.create when last_name is empty. Example: Design Services Company. Nested as data.organization_name.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Source ID
+Optional. A number. Source id. lead/deal create/update. Example: 10. Nested as data.source_id.
+Allowed values: a number.
+Default: empty.
+
+Linkedin
+Optional. Text. LinkedIn handle. lead/contact create/update. Nested as data.linkedin.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Owner ID
+Optional. Text. Owner user id. List filter on lead/contact/deal.list; also create/update body (data.owner_id). Example: 1.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Tags
+Optional. A list. Tag names. JSON array of strings. lead/contact/deal/note create/update. Example: ["important"].
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+First Name
+Optional. Text. Given name. lead.create/update (individual); contact.create/update when is_organization=false. Example: Mark. Nested as data.first_name.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Mobile
+Optional. Text. Mobile phone. lead/contact create/update. Example: from 508 to 778-6516. Nested as data.mobile.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Status
+Optional. Text. Lead status. lead.list filter and lead.create/update body (data.status). Example: Unqualified.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Title
+Optional. Text. Job title. lead/contact create/update. Example: CEO. Nested as data.title.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Facebook
+Optional. Text. Facebook handle. lead/contact create/update. Nested as data.facebook.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Description
+Optional. Text. lead/contact create/update. Example: I know him via Tom. Nested as data.description.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Email
+Optional. Text. List filter on lead.list / contact.list; also lead/contact create/update body (data.email). PII, do not log. Example: mark@designservices.com.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Fax
+Optional. Text. lead/contact create/update. Example: +from 44 to 208-1234567. Nested as data.fax.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+ID
+Optional. Text. Record id for get/update/delete path {id}.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Page
+Optional. A number. List page. Starts at 1.
+Allowed values: a number.
+Default: empty.
+
+Per Page
+Optional. A number. List page size. Default 25; max 100.
+Allowed values: a number.
+Default: empty.
+
+Sort By
+Optional. Text. List sort field. Append:desc for descending.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Ids
+Optional. Text. Comma-separated ids filter.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Prospect Status
+Optional. Text. contact.create/update. Example: none or current. Nested as data.prospect_status.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Name
+Optional. Text. Contact organization name (contact.create when is_organization=true) or deal name (deal.create required). Example: Website Redesign. Nested as data.name.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Parent Organization ID
+Optional. A number. Parent organization contact id. contact.create/update when is_organization=true. Nested as data.parent_organization_id.
+Allowed values: a number.
+Default: empty.
+
+Is Organization
+Optional. Yes or no. contact.create only. true = organization (requires name); false = individual (requires last_name). Cannot change later. Nested as data.is_organization.
+Allowed values: yes or no.
+Default: empty.
+
+Customer Status
+Optional. Text. contact.create/update. Example: none or current. Nested as data.customer_status.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Currency
+Optional. Text. ISO 4217 currency for deal.create/update. Default account currency. Example: USD. Nested as data.currency.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Stage ID
+Optional. Text. Deal stage id. deal.list filter and deal.create/update body (data.stage_id). Example: 1.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Contact ID
+Optional. A number. Deal contact id. Required on deal.create. Example: 1. Nested as data.contact_id.
+Allowed values: a number.
+Default: empty.
+
+Customized Win Likelihood
+Optional. A number. Deal win likelihood 0-100. deal.create/update. Nested as data.customized_win_likelihood.
+Allowed values: a number.
+Default: empty.
+
+Hot
+Optional. Yes or no. Deal hot flag. deal.create/update. Nested as data.hot.
+Allowed values: yes or no.
+Default: empty.
+
+Loss Reason ID
+Optional. A number. Deal loss reason id. deal.create/update. Nested as data.loss_reason_id.
+Allowed values: a number.
+Default: empty.
+
+Estimated Close Date
+Optional. Text. Deal estimated close date YYYY-MM-DD. deal.create/update. Example: 2024-12-31. Nested as data.estimated_close_date.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Value
+Optional. A number. Deal value. Prefer two decimal places. deal.create/update. Example: 1000.
+Allowed values: a number.
+Default: empty.
+
+Content
+Optional. Text. Note or task text. Required on note.create and task.create. Example: Contact Tom. Nested as data.content.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Is Important
+Optional. Yes or no. Star the note. note.create. Nested as data.is_important.
+Allowed values: yes or no.
+Default: empty.
+
+Resource Type
+Optional. Text. note.create / task.create attachment. Example: lead. Nested as data.resource_type.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Resource ID
+Optional. A number. Id of the lead/contact/deal the note or task attaches to. Required on note.create. Example: 1. Nested as data.resource_id.
+Allowed values: a number.
+Default: empty.
+
+Type
+Optional. Text. Note permission type. note.create. Example: regular. Nested as data.type.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Due Date
+Optional. Text. Task due datetime UTC ISO8601. task.create. Example: 2014-09-27T16:32:56Z. Nested as data.due_date.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Completed
+Optional. Yes or no. Task completed flag. task.create. Nested as data.completed.
+Allowed values: yes or no.
+Default: empty.
+
+Remind At
+Optional. Text. Task reminder datetime UTC ISO8601; must be before due_date. task.create. Nested as data.remind_at.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Pipeline ID
+Optional. Text. stage.list pipeline filter.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

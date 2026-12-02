@@ -1,121 +1,182 @@
-# Amplitude
+AMPLITUDE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/amplitude/`
-- **Researched:** 2026-08-20
-- **Official API:** Amplitude **HTTP V2** (`POST /2/httpapi`) plus Identify, Group Identify, Batch Event Upload, **Export API v2** (`GET /api/2/export`), and **Taxonomy API** (`/api/2/taxonomy/...`). Hosts differ by product: ingestion `api2.amplitude.com` / `api.eu.amplitude.com`; export/taxonomy `amplitude.com` / `analytics.eu.amplitude.com`.
-- **Docs:** HTTP V2 https://amplitude.com/docs/apis/analytics/http-v2 · Quickstart https://amplitude.com/docs/apis/analytics/http-api-quickstart · Identify https://amplitude.com/docs/apis/analytics/identify · Export https://amplitude.com/docs/apis/analytics/export · Taxonomy https://amplitude.com/docs/apis/analytics/taxonomy · Auth https://amplitude.com/docs/apis/authentication
-- **Auth:** project `api_key` (ingest query). Export/taxonomy use precomputed config `basic_token` = Base64(`api_key:secret_key`). Engine does not collect `secret_key`.
+What this node is for
 
-## Scope
+Official Amplitude HTTP V2 (POST https://api2.amplitude.com/2/httpapi) plus Identify,
+Group Identify, Batch, Export API v2, and Taxonomy. US ingest host api2.amplitude.com;
+Export/Taxonomy per-op baseUrl https://amplitude.com (GET /api/2/export, GET
+/api/2/taxonomy/event) with extraHeaders Authorization: Basic {basic_token} (precomputed
+Base64 of api_key:secret_key). Ingest sends api_key in the JSON or form body and as the
+query api_key.
 
-One node for Amplitude Analytics ingestion, identity, export, and taxonomy. `serverZone=eu` switches hosts. HTTP V2 is for near-real-time, low-volume batches; `event.batch` uses the Batch Event Upload API for higher volume. Export returns a **zip of JSON files** as platform type `file`. Do not send events to `analytics.amplitude.com` (that hostname is the web app).
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / host | When to use |
-|---|---|---|---|
-| `event.track` | POST | `{ingest}/2/httpapi` | Real-time events (JSON `{ api_key, events }`) |
-| `event.batch` | POST | `{ingest}/batch` | Batch Event Upload (higher volume; not HTTP V2) |
-| `identify` | POST | `{ingest}/identify` | User properties without an event (`x-www-form-urlencoded`) |
-| `group.identify` | POST | `{ingest}/groupidentify` | Group properties (`x-www-form-urlencoded`) |
-| `export.download` | GET | `{analytics}/api/2/export` | Hourly zip export (`start`/`end` `YYYYMMDDTHH`) |
-| `taxonomy.list` | GET | `{analytics}/api/2/taxonomy/event` (or `/event-property`, `/user-property`, `/category`, `/group-property`) | List taxonomy resources |
+The node sends the Api Key as a query parameter named api_key.
 
-Ingest host: US `https://api2.amplitude.com`, EU `https://api.eu.amplitude.com`. Analytics host: US `https://amplitude.com`, EU `https://analytics.eu.amplitude.com`.
+Calls go to https://api2.amplitude.com.
 
-## Configuration parameters
+Timeout Seconds limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `event.track` | no | Chooses the row above |
-| `apiKey` | password | yes | | **yes** | Project API key (HTTP V2 body `api_key`, Identify form `api_key`, Basic user for export/taxonomy) |
-| `basic_token` | password | export + taxonomy | | **yes** | Precomputed Base64(`api_key:secret_key`) for Export/Taxonomy Basic |
-| `server_zone` | select | no | `us` | no | `us` or `eu` (not wired — US/EU hosts do not share a URL template) |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, resource }` or `{ file }` or `{ error }` | Export uses `file`. Never echo keys |
+Operations
 
-FUNCTION ports: none.
+event.track
+Real-time events (JSON { api_key, events }). The node calls POST
+https://api2.amplitude.com/2/httpapi. Required: events. The body also includes api_key
+and options when those values are set. The body is JSON.
 
-## Input fields (by operation)
+identify
+User properties without an event (x-www-form-urlencoded). The node calls POST
+https://api2.amplitude.com/identify. Required: identification. The body also includes
+api_key when those values are set. The body is form fields.
 
-### `operation = event.track | event.batch`
+group.identify
+Group properties (x-www-form-urlencoded). The node calls POST
+https://api2.amplitude.com/groupidentify. Required: identification. The body also
+includes api_key when those values are set. The body is form fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `events` | object[] | yes | Amplitude event objects. Each needs `event_type` and `user_id` and/or `device_id` |
-| `userId` / `deviceId` / `eventType` | string | if `events` omitted | Convenience: build a one-event array |
-| `eventProperties` / `userProperties` | object | no | Nested on the event |
-| `time` | number | no | Client timestamp (ms) |
-| `insertId` | string | no | Dedup id |
+event.batch
+Batch Event Upload (higher volume; not HTTP V2). The node calls POST
+https://api2.amplitude.com/batch. Required: events. The body also includes api_key and
+options when those values are set. The body is JSON.
 
-HTTP V2 official limits: keep payload **under 1 MB**, **fewer than 2000 events per request**, Amplitude recommends **≤ 10 events per batch** for HTTP V2; **100 batches/s** and **1000 events/s** upload guidance; project ceiling **50,000 events/s** for HTTP API/V2. `413` if oversized.
+export.download
+Hourly zip export (start/end YYYYMMDDTHH). The node calls GET
+https://amplitude.com/api/2/export. Required: start and end. The query string includes
+start and end. Every call also sends Authorization set to Basic {basic_token}. This
+operation uses its own base address, shown above.
 
-### `operation = identify`
+taxonomy.list
+List taxonomy resources. The node calls GET https://amplitude.com/api/2/taxonomy/event.
+The query string includes showDeleted. Every call also sends Authorization set to Basic
+{basic_token}. This operation uses its own base address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `userId` | string | yes unless `deviceId` | `user_id` |
-| `deviceId` | string | yes unless `userId` | `device_id` |
-| `userProperties` | object | no | Including `$set` / `$unset` / `$append` operators |
-| `groups` | object | no | Group association |
+Input port: input
 
-Body: `application/x-www-form-urlencoded` with `api_key` + `identification` JSON array. A single identification object is sent as a one-element array. Do **not** use GET (URL length → 414).
+This port is required. Send one object.
+Per-operation fields. Do not put secrets here.
 
-### `operation = group.identify`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: event.track, identify, group.identify, event.batch, export.download, and
+taxonomy.list. Default is event.track.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `groupType` | string | yes | Group type |
-| `groupValue` | string | yes | Group value |
-| `groupProperties` | object | no | Properties to set |
+events
+Array of Amplitude event objects (event_type + user_id and/or device_id). HTTP V2: keep
+under 1 MB and prefer at most 10 events. Required for event.track and event.batch.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `operation = export.download`
+options
+HTTP V2 options object (e.g. min_id_length). Used when the operation is event.track and
+event.batch.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `start` | string | yes | First hour `YYYYMMDDTHH` (UTC upload time) |
-| `end` | string | yes | Last hour `YYYYMMDDTHH`; max span **365 days**; whole day `T00`–`T23` |
+identification
+Identify/groupidentify payload (user_id/device_id or group_type/group_value +
+user_properties/group_properties). Required for identify and group.identify.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-Data available ~2 hours after ingest. Size cap **4 GB** → HTTP 400; then shorten the window or use Amplitude’s S3 export (out of scope for this node). HTTP 404 = no data in range.
+start
+Export first hour YYYYMMDDTHH (UTC upload time). Required for export.download.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = taxonomy.list`
+end
+Export last hour YYYYMMDDTHH; max span 365 days. Required for export.download.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `resource` | select | no | Maps to path: `event` (default), `event-property`, `user-property`, `category`, `group-property` |
-| `eventType` | string | some GETs | URL-encoded name when fetching one type |
+showDeleted
+Query-string parameter showDeleted for operation: taxonomy.list. Used when the operation
+is taxonomy.list.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-Taxonomy costs: GET = 1 cost; concurrent cost 4; 7200 cost/hour per API key.
+Output port: output
 
-## Output fields (by operation)
+You receive one object. Success: status=ok, http_status, data (provider JSON).
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status (`200` track; export `200`) |
-| `code` / `payloadSize` / `eventsIngested` | mixed | track/batch | Amplitude JSON success fields when present |
-| `file` | file | `export.download` | Zip archive ref-id (not inline bytes) |
-| `resource` | object | identify/taxonomy | Provider JSON |
-| `error` | object | 4xx/5xx | `{ code, message, status }` — no api_key, no user_id values |
+status
+HTTP status (200 track; export 200).
+Returned with the result. The value is text.
+Allowed values: text.
 
-## Legal
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-- Amplitude terms and DPA apply to the customer’s project. EU projects **must** use EU hosts (residency).
-- HTTP V2 throttles hot `user_id`/`device_id` (~30 eps averaged); user-property updates ~1800/hour/Amplitude id. `429`: wait (docs mention ~60s on some ingest limits) then retry.
-- Analytics identifiers and event properties are PII or quasi-identifiers. **(a)** Minimize properties. **(b)** Customer owns the Amplitude project and is the controller. **(c)** StudioQuack does not accept Amplitude ToS on their behalf. **(d)** Never log `apiKey`, `secretKey`, `user_id`, or property values.
-- Official-API-first: documented Amplitude API hosts only. No UI scrape.
+data
+Provider JSON body. Minimize retained PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-## Implementation notes
+Settings
 
-- JDK `HttpClient` only. No Amplitude SDK.
-- HTTP V2: JSON POST, `Content-Type: application/json`, `api_key` in **body** (not a header). Identify/group: form-urlencoded. Export/taxonomy: `Authorization: Basic base64(apiKey:secretKey)`.
-- Timeouts: ingest 15s; export read **120s**. Ingest body cap 1 MiB. Export: stream to a `file` ref; do not buffer 4 GB in heap — if Content-Length exceeds a **32 MiB** handler cap, `{ error }` instructing a shorter window.
-- Retry: 429/5xx, max 3. No retry on 400/413 (fix payload). 404 on export is `{ error: no data }`, not a secret leak.
-- Errors: 4xx/5xx → `{ error }` on OUTPUT. Never throw past dispatch.
-- `serverZone=eu` must apply to **both** ingest and export hosts; mixing US ingest with EU export is a data-residency bug.
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: event.track, identify, group.identify, event.batch, export.download, and
+taxonomy.list. Default is event.track.
+
+Api Key
+Stored as api_key. Project API key (query api_key). This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Server Zone
+Stored as server_zone. Project residency. Packaged baseUrl is US api2.amplitude.com. EU
+ingest is api.eu.amplitude.com; EU analytics is analytics.eu.amplitude.com.
+Optional. The value is one of the listed choices.
+Allowed values: us and eu. Default is us.
+
+Export Basic token
+Stored as basic_token. Base64(api_key:secret_key) for Export/Taxonomy HTTP Basic.
+Precompute locally; extraHeaders send Authorization: Basic {basic_token} on those ops
+only (ingest still uses query api_key).
+https://amplitude.com/docs/apis/analytics/export.
+Optional. The value is a secret.
+Allowed values: a secret. Leave it empty to omit it.
+
+Timeout Seconds
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

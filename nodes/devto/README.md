@@ -1,122 +1,139 @@
-# DEV.to Search
+DEV.TO SEARCH
 
-## Overview
+What this node is for
+Browse and filter public DEV.to articles via the Forem REST API (https://dev.to/api). v0 is
+deprecated; v1 is current and requires Accept: application/vnd.forem.api-v1+json
+(https://developers.forem.com/api). DEV.to (Forem) - Tech Community Articles.
 
-In-process StudioQuack builtin (`templateId` `9f73791e-776d-44ef-8c5e-3e459b776410`, override `SQ_TEMPLATE_ID_DEVTO`). Handler: `DevtoNode`. It lists public DEV.to articles through the official [Forem REST API](https://developers.forem.com/api) at `https://dev.to/api`. Forem v0 is deprecated; v1 is current (`Accept: application/vnd.forem.api-v1+json`). This Java handler still omits that Accept header (no `api_spec.json`; Java is out of this task's scope).
+How it works
+Choose articles or latest. Articles applies the tag, username, and popularity filters. Latest
+returns recent articles and ignores those filters. The node calls the public DEV.to article
+lists. A key is optional and, when set, is sent as the api-key header. Page and per page walk
+the results. On success, status is ok, articles_returned is the count on this page, and articles
+is the page. The Forem page says version 1 requires an Accept header of
+application/vnd.forem.api-v1+json, and that version 0 is deprecated. This node's definition says
+the call does not send that Accept header, and it requests /api/articles and
+/api/articles/latest. Public article lists work without a key. An optional key is sent as the
+api-key header.
 
-Public list endpoints work with no key. An optional instance `api_key` raises rate limits. Failures are `output.error` on the **output** port (there is no error OUTPUT port). Needs outbound internet egress to `dev.to`.
+Input port: input
+This port is required. Send one object.
 
-Provider docs: [Forem API](https://developers.forem.com/api), [GET /api/articles](https://developers.forem.com/api/v0/articles/get-articles), [DEV.to API key](https://dev.to/settings/extensions).
+action
+Which Forem list to fetch. Accepted values (case-sensitive, lowercase): 'articles', 'latest'.
+'articles' (default when omitted or blank) GET https://dev.to/api/articles and applies
+tag/tags/tags_exclude/username/top/state/collection_id. 'latest' GET
+https://dev.to/api/articles/latest and ignores all tag/username/top/state/collection filters
+(only page + per_page). Any other string fails with output.error 'Unknown action: {action}. Use
+articles or latest.' Example: 'articles'.
+Optional. Text.
 
-## Ports
+tag
+Tag filter for action='articles' only (ignored on 'latest'). Normalization: split on commas,
+whitespace, or plus ([,\s+]+), lowercase, strip, drop empties. One remaining slug is sent as
+Forem query param tag (the single-tag param that combines with top). Two or more slugs are sent
+as tags joined with ', ' instead. Ignored entirely when tags is also present (tags wins even if
+it normalizes empty). Example: 'python' or 'machine-learning'.
+Optional. Text.
 
-| Port | Direction | Type | Required | Schema / flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | `inputVariables.input` (or `inputList` with `targetPortValue=input`). No field is required: `action` defaults to `articles`. Do not put `api_key` here. |
-| `output` | OUTPUT | object | yes | Success: `{status, articles_returned, articles}`. Failure: `{error}` only. |
+tags
+Multi-tag filter for action='articles' only (ignored on 'latest'). When present, normalized
+slugs are sent as Forem query param tags (joined with ', ') and the tag field is not sent. Same
+normalization as tag (split on commas, whitespace, or plus; lowercase). Use this for an explicit
+multi-tag search. Example: 'ai, python' or 'machine-learning+nlp' becomes tags=ai, python.
+Optional. Text.
 
-### Input fields
+tags_exclude
+Tags to exclude for action='articles' only (ignored on 'latest'). Normalized like tags and sent
+as Forem tags_exclude when at least one slug remains after split/lowercase/strip. Empty/blank is
+omitted. Example: 'discuss, watercooler'.
+Optional. Text.
 
-Incoming data chooses the Forem list and optional filters. Tag/username/top/state/collection filters apply only to `articles`; `latest` sends only `page` and `per_page`.
+username
+Forem author username for action='articles' only (ignored on 'latest'). Sent as query param
+username. Forem rule: state is combinable ONLY with username . if state is set and this field is
+omitted, state is skipped (avoids a Forem 404) and a helper warning is logged. Combinable with
+tag/tags. Example: 'ben'.
+Optional. Text.
 
-| Field | Type | Required | Default | Accepted values | How it is used |
-|---|---|---|---|---|---|
-| `action` | string | no | `articles` | `articles` \| `latest` (lowercase, case-sensitive) | `articles` → `GET /api/articles`. `latest` → `GET /api/articles/latest`. Anything else fails with no HTTP call. |
-| `tag` | string | no | — | slug, or several slugs split on commas / whitespace / `+` | Normalized (lowercase, stripped). One slug → Forem `tag` (combines with `top`). Several slugs → Forem `tags`. Ignored when `tags` is also present (`tags` wins). Ignored on `latest`. |
-| `tags` | string | no | — | same normalization | When present, sent as Forem `tags` joined with `", "` and `tag` is not sent. Ignored on `latest`. |
-| `tags_exclude` | string | no | — | same normalization | Sent as Forem `tags_exclude` when at least one slug remains. Ignored on `latest`. |
-| `username` | string | no | — | Forem author username | Query param `username`. Required for `state` to be sent. Ignored on `latest`. |
-| `top` | number | no | omitted | positive integer (days) | Forem `top` (most reactions in the last N days). Combinable with `tag`/`tags`, not with `state`. Omitted when missing or 0. Ignored on `latest`. |
-| `per_page` | number | no | config `default_per_page` (30) | positive int | `articles` cap 1000; `latest` cap 100. Values above the cap are truncated, not rejected. |
-| `page` | number | no | `1` | 1-based integer | Sent on both actions. |
-| `state` | string | no | — | `fresh` \| `rising` \| `all` | Forem allows `state` **only** with `username`. Without `username` the node skips `state` (avoids a Forem 404) and logs a helper warning. Do not pair with `top`. Ignored on `latest`. |
-| `collection_id` | number | no | omitted | positive integer | Forem series id. Omitted when missing or 0. Ignored on `latest`. |
+top
+Most-popular window in days for action='articles' only (ignored on 'latest'). When present and
+truthy (non-zero / non-empty), sent as integer Forem param top (articles with the most reactions
+in the last N days). Combinable with tag / tags. Forem does not combine top with state . do not
+set both. Omitted when missing or 0. Example: 7 for the past week.
+Optional. A number.
 
-### Output fields
+per_page
+Page size. Default: instance config default_per_page (30). action='articles' (GET /api/articles)
+caps at 1000; action='latest' (GET /api/articles/latest) caps at 100. The handler sends
+min(per_page, that cap). Values above the cap are truncated, not rejected. Example: 30.
+Optional. A number.
 
-| Field | Type | When present | Meaning |
-|---|---|---|---|
-| `status` | string | success | Exact `ok`. Absent on failure. |
-| `articles_returned` | number | success | `articles.length` for this page (not a site-wide total). |
-| `articles` | array | success | Mapped article objects. Missing strings default to `""`, missing counts to `0`. |
-| `error` | string | failure | See error mapping. Never contains `api_key`. |
+page
+1-based page index sent on both actions. Default: 1 when omitted or blank. Combine with per_page
+to walk results. Example: 1.
+Optional. A number.
 
-Each `articles[]` item (`action=articles`): `id`, `title`, `description`, `url`, `canonical_url`, `published_at`, `positive_reactions_count`, `comments_count`, `reading_time_minutes`, `tag_list`, `author_name`, `author_username`.
+state
+Forem article state for action='articles' only (ignored on 'latest'). Accepted values: 'fresh',
+'rising', 'all'. 'fresh' = recent with few reactions; 'rising' = gaining traction; 'all' = no
+extra state filter on that author's articles. Forem rule: combinable ONLY with username. If
+username is missing, this field is NOT sent (prevents Forem 404) and a warning is logged. Do not
+pair with top. Example: 'rising'.
+Optional. Text.
 
-`action=latest` omits `canonical_url`, `reading_time_minutes`, and `author_username`.
+collection_id
+Forem series/collection id for action='articles' only (ignored on 'latest'). When present and
+truthy, sent as integer query param collection_id. Omitted when missing or 0. Example: 12345.
+Optional. A number.
 
-## Configuration parameters
+Output port: output
+This port is required. You receive one object.
 
-| Name | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `api_key` | string | no | `""` | Forem key from [dev.to/settings/extensions](https://dev.to/settings/extensions) | When non-blank, sent as header **`api-key`** (not `Authorization`, not Bearer). Public lists work with this empty; a key raises rate limits. Never logged or returned. |
-| `timeout_seconds` | number | no | `25` | positive number; non-positive → 25 | Per-request HTTP timeout. Keep at or below the daemon stateful budget. |
-| `default_per_page` | number | no | `30` | positive number | Page size when input `per_page` is omitted. Still clamped to the action cap (1000 / 100). |
+status
+Operation status. Accepted value 'ok' on success. Absent when the payload is a failure object
+that only contains error. Do not treat a missing status as success. Example: 'ok'.
+Required. Text.
 
-## How it works
+articles_returned
+Count of objects in articles[] for this page (not a site-wide total). Integer. Present on
+success; absent on failure. Equals articles.length. Example: 10.
+Optional. A number.
 
-1. The catalog registers `DevtoNode` under `9f73791e-776d-44ef-8c5e-3e459b776410` (or `SQ_TEMPLATE_ID_DEVTO`).
-2. `handle` reads instance config and the `input` port. Blank/`null` `action` becomes `articles`.
-3. Tag fields are split on `[,\s+]+`, lowercased, and emptied dropped. `tags` present → Forem `tags`. Else one `tag` slug → Forem `tag`. Else several `tag` slugs → Forem `tags`.
-4. `GET https://dev.to/api/articles` or `…/articles/latest` through the shared JDK `HttpClient` (`DataNodeSupport.get`: HTTP/1.1, redirects, request timeout, 8 MiB body cap).
-5. Headers: `User-Agent: StudioQuack/1.0` always; `api-key: <key>` only when the instance key is non-blank.
-6. Pagination is 1-based `page` + `per_page`. There is no cursor and no `after` token.
-7. Failures stay on `output.error`:
-   - `Unknown action: {action}. Use articles or latest.`
-   - `DEV.to API Error: HTTP {status} for url: {url}`
-   - `DEV.to API Error: timed out after {n}s`
-   - `DEV.to API Error: {message}` (transport)
-   - `Error: {simpleName}: {message}`
-   Transport messages that contain the literal key are redacted to `***`.
+articles
+Page of mapped article objects. action='articles' each object: id, title, description, url,
+canonical_url, published_at, positive_reactions_count, comments_count, reading_time_minutes,
+tag_list (list), author_name (user.name), author_username (user.username). action='latest' omits
+canonical_url, reading_time_minutes, author_username (same as the Python node). Missing strings
+default to '' and missing counts to 0. tag_list is copied from Forem (usually a string array).
+Empty array when Forem returned []. Present on success.
+Optional. A list.
 
-## Security & legal
+Settings
 
-- The API key is read only from `configurationParameters.api_key`. It is never logged, never returned, never placed in query strings, and is redacted from error text if a transport message echoes it.
-- [DEV Community Terms](https://dev.to/terms) and the [Forem API](https://developers.forem.com/api) terms apply. The customer owns the key.
-- Unauthenticated public lists are rate-limited more tightly than authenticated calls. Space retries; this node does not sleep on 429.
-- This node uses the official Forem REST API, not HTML scraping.
+API Key
+Optional Forem / DEV.to API key from https://dev.to/settings/extensions (Generate API Key). When
+non-blank, sent on every request as header api-key (literal header name . not Authorization, not
+Bearer). Public list endpoints work with this empty; a key raises rate limits. Never logged,
+never copied onto output, never placed in query strings. Leave empty for unauthenticated public
+access. Type: string.
+Optional. Text.
 
-## Examples
+Timeout (seconds)
+HTTP request timeout in seconds for each Forem GET (request timeout on the shared client).
+Default: 25 when omitted or blank. A non-positive value is treated as 25 by the HTTP helper.
+Keep this at or below the engine stateful request budget (typically 300s) or the engine fails
+the node first. Example: 25.
+Optional. A number.
 
-### Popular articles by tag
+Default Per Page
+Default page size used when input.per_page is omitted. Default: 30. This is not the API cap:
+action='articles' still sends min(n, 1000); action='latest' still sends min(n, 100). Example:
+30.
+Optional. A number.
 
-Input:
-
-```json
-{
-  "action": "articles",
-  "tag": "python",
-  "top": 7,
-  "per_page": 10,
-  "page": 1
-}
-```
-
-Output (shape):
-
-```json
-{
-  "status": "ok",
-  "articles_returned": 10,
-  "articles": [
-    {
-      "id": 123,
-      "title": "…",
-      "description": "…",
-      "url": "https://dev.to/…",
-      "canonical_url": "https://…",
-      "published_at": "2026-08-01T12:00:00Z",
-      "positive_reactions_count": 42,
-      "comments_count": 8,
-      "reading_time_minutes": 6,
-      "tag_list": ["python", "ai"],
-      "author_name": "Ada",
-      "author_username": "ada"
-    }
-  ]
-}
-```
-
-### Latest feed (no tag filters)
-
-Input: `{"action":"latest","per_page":20,"page":1}` → same success envelope; each article omits `canonical_url`, `reading_time_minutes`, and `author_username`.
+When the call fails
+On success, status is ok. A failure does not set status to ok. An action other than articles or
+latest is rejected. Check the action, the page size, and the key if you set one. Articles caps
+per page at 1000 and latest caps it at 100. Values above the cap are shortened, not rejected.
+State is sent only when username is also set. Do not pair state with top.

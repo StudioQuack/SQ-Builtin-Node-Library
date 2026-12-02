@@ -1,230 +1,281 @@
-# Intercom
+INTERCOM
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/intercom/`
-- **Researched:** 2026-08-20
-- **Official API:** Intercom REST API **2.15** (`Intercom-Version: 2.15`)
-- **Docs:** [developers.intercom.com/docs/references/2.15/introduction](https://developers.intercom.com/docs/references/2.15/introduction) · [Contacts](https://developers.intercom.com/docs/references/rest-api/api.intercom.io/contacts) · [Companies](https://developers.intercom.com/docs/references/rest-api/api.intercom.io/companies) · [Conversations](https://developers.intercom.com/docs/references/rest-api/api.intercom.io/conversations) · [Webhooks](https://developers.intercom.com/docs/references/webhooks/webhook-models) · [REST overview](https://developers.intercom.com/docs/build-an-integration/learn-more/rest-apis)
-- **Auth:** bearer access token (private app) or OAuth 2.0 (public app) — secret binding: `access_token`. Webhook HMAC uses `client_secret` (password).
+What this node is for
+Official Intercom REST. this node.
 
-## Scope
+How it works
+Bearer private-app or OAuth access token. baseUrl is https://{region} (api.intercom.io /
+api.eu.intercom.io / api.au.intercom.io,
+https://developers.intercom.com/docs/build-an-integration/learn-more/rest-apis).
+extraHeaders send Intercom-Version: 2.16
+(https://developers.intercom.com/docs/references/introduction). Legacy /users and /leads
+collections are retired. Customer owns the workspace. Conversations are PII. Never log
+access_token. Inbound webhooks: selecting the :listen operation (trigger.listen) via
+webhook_key ($webhookKeyRef) blocks the canvas INPUT port and compiles as a
+webhook-triggered Message Start (or binds to any Activity's MESSAGE Boundary Event). The
+host comes from the settings, because the definition does not fix a single address. The
+access_token setting is sent in the Authorization header as a bearer token. If
+timeout_seconds is empty, the call waits 25 seconds. Each operation does one call. The
+public Intercom reference that was open is REST API version 2.18. This node calls the
+contact, company, conversation, message, and tag operations listed here, on the regional
+host in the settings.
 
-One node for Intercom Contacts, Companies, and Conversations. Calls `https://api.intercom.io` (US), `https://api.eu.intercom.io` (Europe), or `https://api.au.intercom.io` (Australia) over HTTPS with JDK HTTP only. `send-message` and `listen` use the **Conversations** API and Developer Hub webhooks — not a sibling node.
+contact.create
+Sends POST /contacts. This call has no required input fields of its own.
 
-**Leads are not a REST resource.** Intercom merged Users and Leads into **Contacts** years ago. A contact’s `role` is `user` or `lead`. There is no `/leads` collection on API 2.15. Seed verbs `create-lead`, `get-lead`, `list-leads`, `update-lead`, and `delete-lead` are **dropped**. Create a lead by `create-contact` with `role=lead`. Merge lead→user with Intercom’s `POST /contacts/merge` is **out of v1** (optional later op on this same node).
+contact.get
+Sends GET /contacts/{id}. This call needs id.
 
-This is not a ticketing/Fin-agent node. Tickets, Help Center, and Fin Agent API stay off this node.
+contact.list
+Sends GET /contacts. This call has no required input fields of its own.
 
-## Operations (`operation` config values)
+contact.update
+Sends PUT /contacts/{id}. This call needs id.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `create-contact` | POST | `/contacts` | Create a contact (`role` `user` or `lead`) |
-| `get-contact` | GET | `/contacts/{contact_id}` | Fetch one contact by Intercom id |
-| `list-contacts` | GET | `/contacts` | Page all contacts (users and leads) |
-| `update-contact` | PUT | `/contacts/{contact_id}` | Patch name, email, custom attributes, `role` |
-| `delete-contact` | DELETE | `/contacts/{contact_id}` | Archive/delete the contact (Intercom archives) |
-| `create-company` | POST | `/companies` | Create a company (`company_id` or `name`) |
-| `get-company` | GET | `/companies/{company_id}` | Fetch one company by Intercom id |
-| `list-companies` | GET | `/companies` | List companies (cursor/`per_page`) |
-| `update-company` | PUT | `/companies/{company_id}` | Update company name, plan, size, custom attributes |
-| `list-company-contacts` | GET | `/companies/{company_id}/contacts` | Contacts attached to a company (replaces seed `list-company-users`) |
-| `send-message` | POST | `/conversations` **or** `/conversations/{conversation_id}/reply` | Start an in-app conversation from a contact, or reply as admin/contact |
-| `listen` | inbound POST | Developer Hub webhook URL | Verify `X-Hub-Signature` and emit conversation/contact topics |
+contact.delete
+Sends DELETE /contacts/{id}. This call needs id.
 
-Dropped (not listed as later): `create-lead`, `get-lead`, `list-leads`, `update-lead`, `delete-lead`. Seed `list-company-users` → `list-company-contacts`.
+company.create
+Sends POST /companies. This call has no required input fields of its own.
 
-## Configuration parameters
+company.get
+Sends GET /companies/{id}. This call needs id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `create-contact` | no | Row above |
-| `access_token` | password | yes (except inbound `listen` verify) | — | **yes** | `Authorization: Bearer`. Developer Hub → your app → Access token (private) or OAuth access token (public). Never log. |
-| `client_secret` | password | `listen` | — | **yes** | HMAC-SHA1 key for `X-Hub-Signature`. Developer Hub → Basic Information → Client secret. Not the access token. |
-| `region` | select | no | `api.intercom.io` | no | Host without scheme: `api.intercom.io` / `api.eu.intercom.io` / `api.au.intercom.io` (`https://{region}`) |
-| `api_version` | string | no | `2.15` | no | Sent as `Intercom-Version`. Pin 2.15 unless the operator has verified a newer versioned reference. |
-| `admin_id` | string | `send-message` reply as admin | — | no | Intercom teammate id for admin comments/notes |
-| `listen_topics` | string | `listen` | `conversation.user.created,conversation.user.replied` | no | Comma-separated Intercom topics to accept; others → `{ error }` without forwarding |
-| `timeout_seconds` | number | no | `25` | no | Connect+read timeout. `<= 0` → 25 |
+company.list
+Sends GET /companies. This call has no required input fields of its own.
 
-## Ports
+company.update
+Sends PUT /companies/{id}. This call needs id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Secrets never on this port |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens or `client_secret` |
+company.listUsers
+Sends GET /companies/{id}/contacts. This call needs id.
 
-FUNCTION ports: none.
+conversation.create
+Sends POST /conversations. This call needs from, body.
 
-## Input fields (by operation)
+conversation.reply
+Sends POST /conversations/{conversation_id}/reply. This call needs conversation_id,
+body.
 
-### `operation = create-contact`
+conversation.list
+Sends GET /conversations. This call has no required input fields of its own.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `role` | string | no | `user` (default) or `lead` |
-| `email` | string | one of email / `external_id` / `user_id` | Contact email |
-| `external_id` | string | one of | Your system id (`external_id`) |
-| `user_id` | string | one of | Alias of `external_id` if Intercom still accepts it on 2.15 — send as `external_id` |
-| `name` | string | no | Display name |
-| `phone` | string | no | Phone |
-| `custom_attributes` | object | no | Workspace-defined attributes |
-| `signed_up_at` | number | no | Unix seconds |
+message.send
+Sends POST /messages. This call needs message_type, body, from, to.
 
-### `operation = get-contact`
+tag.add
+Sends POST /contacts/{contact_id}/tags. This call needs contact_id, id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | string | yes | Intercom contact id |
+trigger.listen
+trigger.listen waits for an inbound event. It does not send an outbound HTTP call. Use
+it when the workflow should start or resume from that event.
 
-### `operation = list-contacts`
+Input port: input
+This port is required. Per-operation Intercom JSON keys. Create contact needs email or
+external_id. trigger.listen does not call HTTP. Do not put access_token here. Example:
+{"operation":"contact.get","id":"…"}.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `per_page` | number | no | Page size (Intercom default/max as published; cap at 150) |
-| `starting_after` | string | no | Cursor from previous `pages.next.starting_after` |
+operation
+Overrides config. EXACT catalog verb including trigger.listen. trigger.listen (:listen
+role) is configured on the node via webhook_key ($webhookKeyRef) for inbound webhooks
+(blocks the canvas INPUT port).
+This field is optional. The default is contact.create.
+Allowed values: any text.
 
-### `operation = update-contact`
+id
+Contact, company, or tag id depending on the operation.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | string | yes | Intercom id |
-| `role` | string | no | `user` or `lead` |
-| `email` | string | no | New email |
-| `name` | string | no | New name |
-| `phone` | string | no | New phone |
-| `custom_attributes` | object | no | Merged custom attributes |
-| `unsubscribed_from_emails` | boolean | no | Marketing opt-out |
+contact_id
+Contact id path for tag.add.
+This field is optional.
+Allowed values: any text.
 
-### `operation = delete-contact`
+role
+Contact role. EXACT: user, lead. contact.create / contact.update.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | string | yes | Intercom id to archive |
+email
+Contact email for contact.create / contact.update. Example: ada@example.com.
+This field is optional.
+Allowed values: any text.
 
-### `operation = create-company`
+external_id
+Your user id. Official external_id. contact.create / contact.update.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `company_id` | string | one of `company_id` / `name` | Your company id (Intercom `company_id`) |
-| `name` | string | one of | Company name |
-| `plan` | string | no | Plan name |
-| `size` | number | no | Employee count |
-| `website` | string | no | Website |
-| `industry` | string | no | Industry |
-| `custom_attributes` | object | no | Custom company attributes |
+name
+Contact or company name. contact.any / company.any.
+This field is optional.
+Allowed values: any text.
 
-### `operation = get-company`
+phone
+Contact phone. contact.create / contact.update.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `company_id` | string | yes | Intercom **internal** company id (path), not `company_id` attribute unless documented as accepted on GET |
+custom_attributes
+Custom attributes map for contact/company create and update.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### `operation = list-companies`
+unsubscribed_from_emails
+Official unsubscribed_from_emails. contact.create / contact.update.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `per_page` | number | no | Page size |
-| `starting_after` | string | no | Cursor |
+company_id
+Your company id. Official company_id for company.create / company.update.
+This field is optional.
+Allowed values: any text.
 
-### `operation = update-company`
+per_page
+Page size for list operations. Example: 20.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `company_id` | string | yes | Intercom internal id (path) |
-| `name` | string | no | Name |
-| `plan` | string | no | Plan |
-| `size` | number | no | Size |
-| `website` | string | no | Website |
-| `industry` | string | no | Industry |
-| `custom_attributes` | object | no | Custom attributes |
+starting_after
+Cursor for contact.list / conversation.list.
+This field is optional.
+Allowed values: any text.
 
-### `operation = list-company-contacts`
+page
+Page number for company.list.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `company_id` | string | yes | Intercom company id |
-| `per_page` | number | no | Page size |
-| `starting_after` | string | no | Cursor |
+from
+Intercom from-object escape hatch for conversation.create and message.send. Purpose
+fields from_type/from_id merge as from.type / from.id via bodyMap. Example:
+{"type":"user","id":"123"}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### `operation = send-message`
+body
+HTML/plain body for conversation.create, conversation.reply, message.send.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `conversation_id` | string | no | If set → **reply** (`POST /conversations/{id}/reply`). If omitted → **create** (`POST /conversations`) |
-| `contact_id` | string | create, or contact-authored reply | Intercom contact id (`from` / contact reply identity) |
-| `body` | string | comment/note | HTML/plain body. Required for `message_type` `comment` and `note` |
-| `message_type` | string | reply | `comment` (default) \| `note` \| `quick_reply` |
-| `type` | string | reply as admin | `admin` when posting as teammate |
-| `attachment_urls` | array | no | Up to 10 image URLs (Intercom limit) |
-| `attachment_files` | file | no | Platform `file` ref-ids (max 10). Handler reads bytes from the file store and maps to Intercom `attachment_files` (`content_type`, `name`, base64 `data`) — never put raw bytes on INPUT |
+conversation_id
+Conversation id path for conversation.reply.
+This field is optional.
+Allowed values: any text.
 
-Create-conversation body: `from: { type: "user" or "lead" / contact, id: contact_id }`, `body`. In-app only per Intercom create-conversation docs.
+type
+Reply author type for conversation.reply. EXACT: admin, user.
+This field is optional.
+Allowed values: any text.
 
-### `operation = listen`
+admin_id
+Admin id for conversation.reply when type=admin.
+This field is optional.
+Allowed values: any text.
 
-Inbound webhook only. INPUT may be empty when the engine delivers the raw body to the node as the message-event payload. If the handler is invoked with a parsed envelope:
+message_type
+conversation.reply message_type (comment, note) or message.send message_type (inapp,
+email).
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `raw_body` | string | yes (receive) | Exact JSON bytes Intercom signed |
-| `x_hub_signature` | string | yes (receive) | Header `X-Hub-Signature` (`sha1=<hex>`) |
+subject
+Email subject for message.send when message_type=email.
+This field is optional.
+Allowed values: any text.
 
-Subscribe (Developer Hub): operator sets the webhook HTTPS URL to the StudioQuack message-event ingress. Intercom sends a signed `ping` on save — return HTTP 2xx. `listen` does **not** create a second node.
+to
+Intercom to-object escape hatch for message.send. Purpose fields to_type/to_id merge as
+to.type / to.id via bodyMap. Example: {"type":"user","id":"456"}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Output fields (by operation)
+from_type
+Sender type on conversation.create / message.send. Nested as from.type. EXACT common:
+user, lead, admin, contact. Example: user.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `contact` | object | contact ops | `{ id, role, email, name, phone, external_id, custom_attributes, created_at }` |
-| `contacts` | array | list-contacts, list-company-contacts | Page of contact summaries |
-| `company` | object | company ops | `{ id, company_id, name, plan, size, website }` |
-| `companies` | array | list-companies | Page of companies |
-| `conversation` | object | send-message | Conversation or message model Intercom returned |
-| `conversation_id` | string | send-message | Id for later reply |
-| `starting_after` | string | lists | Next cursor, if any |
-| `has_more` | boolean | lists | Whether another page exists |
-| `topic` | string | listen | e.g. `conversation.user.created` |
-| `notification_id` | string | listen | Dedupe key (`id` on the notification envelope) |
-| `item` | object | listen | `data.item` (conversation or contact). **Do not log message bodies** |
-| `error` | string | failure | Validation or `Intercom API Error: HTTP {status}`. Never tokens |
+from_id
+Sender id on conversation.create / message.send. Nested as from.id. Example: 123.
+This field is optional.
+Allowed values: any text.
 
-## Legal
+to_type
+Recipient type on message.send. Nested as to.type. EXACT common: user, lead, admin,
+contact. Example: user.
+This field is optional.
+Allowed values: any text.
 
-- [Intercom Developer Terms](https://developers.intercom.com/docs/publish-to-the-app-store/intercom-developer-terms)
-- [Intercom Customer Terms](https://www.intercom.com/legal/terms-and-policies) (confirm live URL)
-- Rate limits ([official](https://developers.intercom.com/docs/references/rest-api/errors/rate-limiting)): default **10,000 calls/minute per app** and **25,000/minute per workspace**, spread across 10-second windows. HTTP 429 + `X-RateLimit-Limit` / `Remaining` / `Reset`. Do not retry-storm; map 429 to `{ error }` (engine may retry once with backoff).
-- Contacts, companies, and conversation bodies are **personal data** (names, emails, message text, possibly health or financial content the operator stored). Customer is controller; Intercom is the processor under the customer’s Intercom DPA. Minimize fields. Never log `body`, tokens, or `client_secret`.
-- Regional hosting: pick `region` (`api.intercom.io` / `api.eu.intercom.io` / `api.au.intercom.io`) so traffic stays in the workspace’s residency.
-- Official-API-first: no Messenger scrape, no undocumented admin UI.
+to_id
+Recipient id on message.send. Nested as to.id. Example: 456.
+This field is optional.
+Allowed values: any text.
 
-## Implementation notes
+Output port: output
+This port is required. Success: status=ok, http_status, data. Inbound webhook events
+(:listen, X-Hub-Signature verified) emit normalized event data on output. Errors raise a
+BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED,
+HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-- JDK `HttpClient` only. Headers: `Authorization: Bearer`, `Accept: application/json`, `Content-Type: application/json`, `Intercom-Version: {api_version}`.
-- Timeouts: `timeout_seconds` (default 25). Body cap: 8 MiB. No vendor SDK.
-- Errors: HTTP 4xx/5xx → `{ error: "Intercom API Error: HTTP {status}" }` plus Intercom `errors[].message` when present. Never throw past dispatch.
-- `listen`: HMAC-SHA1 over **raw** body with `client_secret`; compare to `X-Hub-Signature` after `sha1=` using a constant-time compare. SHA-256 will never match. Reject missing/invalid signature. Respond 2xx quickly (Intercom: ~5s or delivery fails).
-- Access tokens and client secrets are `configurationParameters` only.
+status
+Exact 'ok' on HTTP 2xx.
+This field is optional.
+Allowed values: any text.
 
-### Examples
+http_status
+Upstream status code.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-Create a lead-role contact:
+data
+Provider JSON. Secrets never included.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-```json
-{ "role": "lead", "email": "ada@example.com", "name": "Ada" }
-```
+Settings
 
-Reply to a conversation:
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen (:listen role)
+reveals webhook_key ($webhookKeyRef), blocks the canvas INPUT port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+This setting is required. The default is contact.get.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete),
+company.create (Company Create), company.get (Company Get), company.list (Company List),
+company.update (Company Update), company.listUsers (Company ListUsers),
+conversation.create (Conversation Create), conversation.reply (Conversation Reply),
+conversation.list (Conversation List), message.send (Message Send), tag.add (Tag Add),
+or trigger.listen (Listen (Incoming)), which waits for an inbound event.
 
-```json
-{
-  "conversation_id": "123",
-  "message_type": "comment",
-  "type": "admin",
-  "body": "Thanks — we are looking into this."
-}
-```
+Access token
+Stored name: access_token. Intercom private-app or OAuth access token. Sent as
+Authorization: Bearer. Never log. Developer Hub. Keep it as a secret. Do not put it on
+the input.
+This setting is required.
+Allowed values: a secret value.
 
-Success (create-contact): `{ "status": "ok", "contact": { "id": "…", "role": "lead", "email": "ada@example.com" } }`.
+Region
+Workspace API host without scheme. US: api.intercom.io. EU: api.eu.intercom.io. AU:
+api.au.intercom.io. Substituted into baseUrl https://{region}.
+This setting is required. The default is api.intercom.io.
+Allowed values: api.intercom.io, api.eu.intercom.io, or api.au.intercom.io.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25.
+Webhooks must be answered in ~5s on ingress.
+This setting is optional. The default is 25.
+Allowed values: a number.
+
+Webhook Key
+Stored name: webhook_key. Engine Webhook API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node. Keep it as a secret. Do not put it on the input.
+This setting is optional.
+Allowed values: a webhook key from this product.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

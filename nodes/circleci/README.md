@@ -1,49 +1,150 @@
-# CircleCI
+CIRCLECI
 
-## Overview
+What this node is for
 
-StudioQuack builtin (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_CIRCLECI`). Handler: `OfficialApiNode` + `api_spec.json`. Calls the official [CircleCI API v2](https://circleci.com/docs/api/v2/index.html) at `https://circleci.com/api/v2`.
+CircleCI API v2 via this node. Docs: https://circleci.com/docs/api/v2/index.html.
 
-Inbound provider webhooks are **not** handled by this node. `listen` / `trigger` operations are `kind: ingress`: use a BPMN message start, intermediate catch, or boundary message event. StudioQuack webhook ingress correlates onto those events.
+How it works
 
-## Ports
+Calls go to https://circleci.com/api/v2. The node sends the header Circle-Token set to the token setting, with no scheme added in front. Store it as a secret. It is never logged. Pick an operation, then send the fields that operation needs. listen does not call the service. It waits for a workflow message on a message start, catch, or boundary event. A successful call returns the output fields below. A failed call raises a workflow error you can catch with an error boundary event.
 
-| Port | Direction | Type | Required | Schema / flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | Per-operation fields. Never put `token` here. |
-| `output` | OUTPUT | object | yes | Success: `status=ok`, `http_status`, `data`. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted. |
+Operations
 
-## Operations
+pipeline_get
+GET /pipeline/{pipeline_id}. Requires pipeline_id.
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `pipeline_get` | GET | `/pipeline/{pipeline_id}` | Official HTTP |
-| `pipeline_list` | GET | `/project/{project_slug}/pipeline` | Official HTTP |
-| `pipeline_trigger` | POST | `/project/{project_slug}/pipeline` | Older trigger; still documented for CircleCI Server |
-| `pipeline_run` | POST | `/project/{project_slug}/pipeline/run` | Current Cloud trigger (definition_id + config/checkout) |
-| `workflow_cancel` | POST | `/workflow/{id}/cancel` | Official HTTP |
-| `job_get` | GET | `/project/{project_slug}/job/{job_number}` | Official HTTP |
-| `listen` | ingress | — | BPMN message event (no socket) |
+pipeline_list
+GET /project/{project_slug}/pipeline. Requires project_slug. Query fields: page-token.
 
-## Configuration parameters
+pipeline_trigger
+POST /project/{project_slug}/pipeline. Requires project_slug. Also sends branch, tag, and parameters.
 
-| Name | Type | Required | Secret | Purpose |
-|---|---|---|---|---|
-| `operation` | select | yes | no | Chooses the row above |
-| `token` | password | yes | yes | CircleCI personal API token. Header Circle-Token. Never logged. |
-| `timeout_seconds` | number | no | no | Default 25 |
+pipeline_run
+POST /project/{project_slug}/pipeline/run. Requires project_slug. Also sends definition_id, config, checkout, and parameters.
 
-## How it works
+workflow_cancel
+POST /workflow/{id}/cancel. Requires id.
 
-1. `OfficialApiHandlers` registers this folder key because `api_spec.json` exists.
-2. Path `{placeholders}` are taken from input or config and URL-encoded.
-3. JDK HTTP via `DataSupport.exchange`. Response cap is engine-bounded.
-4. HTTP 2xx → `status=ok`. Non-2xx raise a BPMN error.
-5. Ingress operations return an instruction to use BPMN message events — no HTTP call.
+job_get
+GET /project/{project_slug}/job/{job_number}. Requires project_slug and job_number.
 
-## Security & legal
+listen
+This does not call the service. It waits for a workflow message. Use a message start event, a message catch event, or a message boundary event.
 
-- Secrets only from `configurationParameters.token`. Never logged, never returned.
-- [CircleCI API v2 docs](https://circleci.com/docs/api/v2/index.html). Terms: https://circleci.com/legal/terms-of-service/.
-- CircleCI Terms. Official API v2 only.
-- Official API only. No HTML scrape. File fields use type `file` (ref-id).
+Input port: input
+
+This port is required. Send one object. Per-operation fields. Do not put secrets here.
+
+operation
+Which official API call to run. EXACT values: pipeline_get, pipeline_list, pipeline_trigger, pipeline_run, workflow_cancel, job_get, listen. Prefer the instance config operation select.
+Optional.
+Allowed values: text.
+
+project_slug
+vcs-slug/org/repo e.g. gh/org/repo.
+Optional on the form. Required for pipeline_list, pipeline_trigger, pipeline_run, and job_get.
+Allowed values: text.
+
+pipeline_id
+Pipeline UUID.
+Optional on the form. Required for pipeline_get.
+Allowed values: text.
+
+job_number
+Job number.
+Optional on the form. Required for job_get.
+Allowed values: text.
+
+definition_id
+Pipeline definition id for pipeline_run (Project Settings to Pipelines). Sent in the JSON body of POST /project/{project_slug}/pipeline/run. https://circleci.com/docs/api/v2/index.htmltag/Pipeline/operation/triggerPipelineRun
+Optional.
+Also sent on pipeline_run.
+Allowed values: text.
+
+page-token
+Query-string parameter page-token for operation: pipeline_list.
+Optional.
+Also sent on pipeline_list.
+Allowed values: text.
+
+branch
+branch goes in the request body for pipeline_trigger.
+Optional.
+Also sent on pipeline_trigger.
+Allowed values: text.
+
+tag
+tag goes in the request body for pipeline_trigger.
+Optional.
+Also sent on pipeline_trigger.
+Allowed values: text.
+
+parameters
+parameters goes in the request body for pipeline_trigger, pipeline_run.
+Optional.
+Also sent on pipeline_trigger and pipeline_run.
+Allowed values: an object.
+
+config
+config goes in the request body for pipeline_run.
+Optional.
+Also sent on pipeline_run.
+Allowed values: an object.
+
+checkout
+checkout goes in the request body for pipeline_run.
+Optional.
+Also sent on pipeline_run.
+Allowed values: text.
+
+id
+URL path parameter id for operation: workflow_cancel. Required by: workflow_cancel.
+Optional on the form. Required for workflow_cancel.
+Allowed values: text.
+
+Output port: output
+
+You receive this object when the call succeeds. Success {status:ok, http_status, data}. Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Exact ok on HTTP 2xx. Absent on failure.
+Optional.
+Allowed values: text.
+
+http_status
+Provider HTTP status code.
+Optional.
+Allowed values: a number.
+
+data
+Parsed JSON body from the official API, or raw text.
+Optional.
+Allowed values: an object.
+
+Settings
+
+Operation
+Official API operation. EXACT: pipeline_get, pipeline_list, pipeline_trigger, pipeline_run, workflow_cancel, job_get, listen. pipeline_run is the current Cloud trigger; pipeline_trigger remains for CircleCI Server.
+Required.
+Default: pipeline_get.
+Allowed values: pipeline_get:Pipeline Get, pipeline_list:Pipeline List, pipeline_trigger:Pipeline Trigger, pipeline_run:Pipeline Run, workflow_cancel:Workflow Cancel, job_get:Job Get, listen:Listen (Incoming):listen.
+
+Token
+CircleCI personal API token. Header Circle-Token. Never logged.
+Required.
+Allowed values: a secret value. It is never logged.
+
+Timeout (seconds)
+Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Optional.
+Default: 25.
+Allowed values: a number.
+
+Webhook Key
+A setting for this node.
+Optional.
+Allowed values: text.
+
+When the call fails
+
+The workflow raises an error for an error boundary event. The code is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ plus the status code, or REQUEST_FAILED. Secrets are removed from the message. Check the credential in the settings and every field that operation requires. A 401 or 403 means the credential is missing, expired, or not allowed to call that action. A 404 means the id or path does not match a record. A 429 means the vendor is limiting the call. Retry later. The message operation does not use HTTP, so an HTTP status does not apply to it.

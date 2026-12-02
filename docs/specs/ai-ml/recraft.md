@@ -1,50 +1,160 @@
-# Recraft
+RECRAFT
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/recraft/`
-- **Researched:** 2026-08-20
-- **Official API:** Recraft REST (`https://external.api.recraft.ai`)
-- **Docs:** [Getting started](https://www.recraft.ai/docs/api-reference/getting-started) · [Endpoints](https://www.recraft.ai/docs/api-reference/endpoints) · [Swagger UI](https://external.api.recraft.ai/doc/#/)
-- **Auth:** `api_key` — secret binding: `api_key` (`Authorization: Bearer`)
+What this node is for
+Official Recraft image/vector REST at https://external.api.recraft.ai. generate is
+synchronous (POST /v1/images/generations).
 
-## Scope
+How it works
+vectorize converts raster to SVG. style creates a reusable style id. this node. Auth is
+StudioQuack secret api_key as Authorization Bearer. Image payloads use type file. Docs:
+https://www.recraft.ai/docs/api-reference/endpoints. Terms:
+https://www.recraft.ai/terms. Never log api_key. No official get-task poll path as of
+2026-08-20. The usual host is https://external.api.recraft.ai. The api_key setting is
+sent in the Authorization header as a bearer token. If timeout_seconds is empty, the
+call waits 120 seconds. Each operation does one call. The public Recraft endpoint list
+covers image generation. This node calls generate, vectorize, and style at
+https://external.api.recraft.ai with a bearer token.
 
-One node for Recraft, Inc. Catalog: **generate**, **vectorize**, **style**. Generate is **synchronous** (`POST /v1/images/generations`). Official endpoints.md lists no GET job/task poll resource as of 2026-08-20 — **do not invent `get_task`**. Marketing copy about batch/async is not a documented poll path.
+generate
+Sends POST https://external.api.recraft.ai/v1/images/generations. This call needs
+prompt.
 
-Ports **`input` / `output`**. Image inputs type **file**. No FUNCTION ports.
+vectorize
+Sends POST https://external.api.recraft.ai/v1/images/vectorize. This call has no
+required input fields of its own.
 
-Default generate model: `recraftv4_1` (also `_vector`, `_pro`, v4/v3/v2 families as listed in endpoints).
+style
+Sends POST https://external.api.recraft.ai/v1/styles. This call has no required input
+fields of its own.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required. generate requires prompt. vectorize: file (type file) or
+image_url. style: image_urls and/or file1 (type file) plus style. Do not put api_key
+here. Example: {"prompt":"two race cars on a track","model":"recraftv4_1"}.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `generate` | POST | `/v1/images/generations` | Raster or vector from `prompt` (JSON) |
-| `vectorize` | POST | `/v1/images/vectorize` | Raster → SVG (`file` or `image_url`) |
-| `style` | POST | `/v1/styles` | Create style id from reference images |
+prompt
+Required for generate. Max length depends on model (see Recraft appendix).
+This field is optional.
+Allowed values: any text.
 
-Dropped: undocumented job poll; scraping app.recraft.ai.
+file
+Platform file ref-id for vectorize (PNG/JPG/WEBP, max 10MB, max 16MP). Never inline
+bytes. JSON path also accepts image_url.
+This field is optional.
+Allowed values: a file.
 
-## Configuration parameters
+image_url
+HTTPS or data URL for vectorize when not sending file. Recraft fetches this URL.
+This field is optional.
+Allowed values: any text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `generate` | no | Row above |
-| `api_key` | password | yes | empty | **yes** | Bearer from https://app.recraft.ai/profile/api |
-| `model` | string | no | `recraftv4_1` | no | Designer default; body field must be on INPUT |
-| `timeout_seconds` | number | no | `120` | no | Floor 1 |
+style_id
+UUID from operation=style to reuse as visual reference on generate.
+This field is optional.
+Allowed values: any text.
 
-## Ports
+n
+Request-body parameter n for operation: generate.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | `prompt`; `file` type file; `image_url`; `style_id` |
-| `output` | OUTPUT | `{ status, http_status, data }` or `{ error }` | generate: `data[].url` or `b64_json` |
+style
+Request-body parameter style for operations: generate, style.
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none.
+size
+Request-body parameter size for operation: generate.
+This field is optional.
+Allowed values: any text.
 
-## Legal
+negative_prompt
+Request-body parameter negative_prompt for operation: generate.
+This field is optional.
+Allowed values: any text.
 
-- [Terms](https://www.recraft.ai/terms) · [Privacy](https://www.recraft.ai/privacy)
-- Prompts and images leave the host. Official-API-first.
+random_seed
+Request-body parameter random_seed for operation: generate.
+This field is optional.
+Allowed values: any text.
+
+response_format
+Request-body parameter response_format for operations: generate, vectorize.
+This field is optional.
+Allowed values: any text.
+
+text_layout
+Request-body parameter text_layout for operation: generate.
+This field is optional.
+Allowed values: any text.
+
+controls
+Request-body parameter controls for operation: generate.
+This field is optional.
+Allowed values: any text.
+
+image_urls
+Request-body parameter image_urls for operation: style.
+This field is optional.
+Allowed values: any text.
+
+file1
+Request-body parameter file1 for operation: style.
+This field is optional.
+Allowed values: any text.
+
+Output port: output
+This port is required. Success: status=ok, http_status, data (data[].url or image.url or
+style id). Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
+
+status
+Exact 'ok' on HTTP 2xx.
+This field is optional.
+Allowed values: any text.
+
+http_status
+Upstream status code.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+data
+Provider JSON. generate: data[].url (or b64_json). vectorize: image.url. style: id.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+Settings
+
+Operation
+EXACT: generate, vectorize, style. Default generate = POST /v1/images/generations (sync;
+no poll endpoint in official docs).
+This setting is required. The default is generate.
+Allowed values: generate, vectorize, or style.
+
+API Key
+Stored name: api_key. Recraft API token from https://app.recraft.ai/profile/api. Sent as
+Authorization: Bearer. StudioQuack secret. Never logged.
+This setting is required.
+Allowed values: a secret value.
+
+Model
+Default generate model id. Official default recraftv4_1
+(https://www.recraft.ai/docs/api-reference/endpoints). Current ids: recraftv4_1,
+recraftv4_1_vector, recraftv4_1_pro, recraftv4_1_pro_vector, recraftv4_1_utility,
+recraftv4_1_utility_vector, recraftv4_1_utility_pro, recraftv4_1_utility_pro_vector,
+recraftv4, recraftv4_vector, recraftv4_pro, recraftv4_pro_vector, recraftv3,
+recraftv3_vector, recraftv2, recraftv2_vector. Put model on INPUT to send it (handler
+reads body from input).
+This setting is optional. The default is recraftv4_1.
+Allowed values: any text.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 120. Floor 1.
+This setting is optional. The default is 120.
+Allowed values: a number.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

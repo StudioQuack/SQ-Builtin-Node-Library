@@ -1,181 +1,477 @@
-# Copper
+COPPER
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/copper/`
-- **Researched:** 2026-08-20
-- **Official API:** Copper Developer API v1 (`https://api.copper.com/developer_api/v1`)
-- **Docs:** https://developer.copper.com/ · requests/auth: https://developer.copper.com/introduction/requests.html · OAuth: https://developer.copper.com/introduction/oauth/flow.html · users: https://developer.copper.com/account-and-users/list-users.html · customer sources: https://developer.copper.com/leads/list-customer-sources.html
-- **Auth:** API token headers **or** OAuth 2.0 Bearer (`scope=developer/v1/all`) — secret bindings: `apiKey`, `clientSecret`, `accessToken`
+What this node is for
 
-## Scope
+Copper Developer API v1 via. API-key auth uses headers X-PW-AccessToken, X-PW-UserEmail,
+and X-PW-Application: developer_api
+(https://developer.copper.com/introduction/requests.html). access_token is the API key.
+Never log tokens.
 
-One node for Copper CRM (Google Workspace-native). People, companies, leads, opportunities, projects, tasks, customer sources, users, and webhooks. List operations use **POST search** (not GET collection). Host is `api.copper.com` — do **not** call `api.prosperworks.com` (redirects were scheduled to end). `trigger.listen` POSTs `/developer_api/v1/webhooks`. Professional/Business (or trial) required for API/webhooks per Copper help. JDK HTTP only.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `company.create` | POST | `/developer_api/v1/companies` | Create company (`name` required; `email_domain` unique) |
-| `company.get` | GET | `/developer_api/v1/companies/{id}` | Fetch |
-| `company.list` | POST | `/developer_api/v1/companies/search` | Search/page |
-| `company.update` | PUT | `/developer_api/v1/companies/{id}` | Update |
-| `company.delete` | DELETE | `/developer_api/v1/companies/{id}` | Delete |
-| `person.create` | POST | `/developer_api/v1/people` | Create person (`name` required; email unique) |
-| `person.get` | GET | `/developer_api/v1/people/{id}` | Fetch |
-| `person.list` | POST | `/developer_api/v1/people/search` | Search/page |
-| `person.update` | PUT | `/developer_api/v1/people/{id}` | Update |
-| `person.delete` | DELETE | `/developer_api/v1/people/{id}` | Delete |
-| `lead.create` | POST | `/developer_api/v1/leads` | Create lead |
-| `lead.get` | GET | `/developer_api/v1/leads/{id}` | Fetch |
-| `lead.list` | POST | `/developer_api/v1/leads/search` | Search |
-| `lead.update` | PUT | `/developer_api/v1/leads/{id}` | Update |
-| `lead.delete` | DELETE | `/developer_api/v1/leads/{id}` | Delete |
-| `opportunity.create` | POST | `/developer_api/v1/opportunities` | Create opportunity |
-| `opportunity.get` | GET | `/developer_api/v1/opportunities/{id}` | Fetch |
-| `opportunity.list` | POST | `/developer_api/v1/opportunities/search` | Search |
-| `opportunity.update` | PUT | `/developer_api/v1/opportunities/{id}` | Update |
-| `opportunity.delete` | DELETE | `/developer_api/v1/opportunities/{id}` | Delete |
-| `project.create` | POST | `/developer_api/v1/projects` | Create project |
-| `project.get` | GET | `/developer_api/v1/projects/{id}` | Fetch |
-| `project.list` | POST | `/developer_api/v1/projects/search` | Search |
-| `project.update` | PUT | `/developer_api/v1/projects/{id}` | Update |
-| `project.delete` | DELETE | `/developer_api/v1/projects/{id}` | Delete |
-| `task.create` | POST | `/developer_api/v1/tasks` | Create task |
-| `task.get` | GET | `/developer_api/v1/tasks/{id}` | Fetch |
-| `task.list` | POST | `/developer_api/v1/tasks/search` | Search |
-| `task.update` | PUT | `/developer_api/v1/tasks/{id}` | Update |
-| `task.delete` | DELETE | `/developer_api/v1/tasks/{id}` | Delete |
-| `customerSource.list` | GET | `/developer_api/v1/customer_sources` | List lead/customer sources |
-| `user.list` | POST | `/developer_api/v1/users/search` | List/search users |
-| `trigger.listen` | POST | `/developer_api/v1/webhooks` | Subscribe `type` + `event` |
+The node sends the Access Token on the X-PW-AccessToken header.
 
-## Configuration parameters
+Calls go to https://api.copper.com/developer_api/v1.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `person.get` | no | Chooses the row above |
-| `auth` | select | yes | `apiKey` | no | `apiKey` or `oauth2` |
-| `apiKey` | password | if apiKey | | yes | `X-PW-AccessToken` |
-| `userEmail` | string | if apiKey | | no | Token owner email (`X-PW-UserEmail`) — not a password, but treat as identifying |
-| `clientId` | string | if oauth2 | | no | OAuth client id |
-| `clientSecret` | password | if oauth2 | | yes | OAuth secret |
-| `accessToken` | password | if oauth2 | | yes | Bearer |
-| `timeoutMs` | number | no | `30000` | no | Read timeout |
-| `maxResponseBytes` | number | no | `1048576` | no | Response cap |
+Every call also sends X-PW-UserEmail from the User Email setting and X-PW-Application
+set to developer_api.
 
-Always send `X-PW-Application: developer_api` and `Content-Type: application/json` on API-key calls. OAuth calls use `Authorization: Bearer` against the same `/developer_api/v1` paths.
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-## Ports
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No tokens |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo access token |
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-FUNCTION ports: none.
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-## Input fields (by operation)
+Operations
 
-### Create/update (company / person / lead / opportunity / project / task)
+company.create
+Create company (name required; email_domain unique). The node calls POST
+https://api.copper.com/developer_api/v1/companies. The body also includes name,
+email_domain, phone_numbers, address, assignee_id, details, tags, and custom_fields when
+those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | update/get/delete | Copper numeric id |
-| `name` | string | create (most types) | Display name |
-| `emails` | object[] | person/lead | `{ email, category }` — unique per person |
-| `emailDomain` | string | company | Unique domain key |
-| `phoneNumbers` | object[] | no | `{ number, category }` |
-| `address` | object | no | street/city/state/postal/country — minimize |
-| `assigneeId` | number | no | Owner user id |
-| `companyId` | number | person | Related company |
-| `details` | string | no | Description |
-| `tags` | string[] | no | Tags |
-| `customFields` | object[] | no | `{ custom_field_definition_id, value }` |
-| `pipelineId` / `pipelineStageId` | number | opportunity | Pipeline (names per current opportunity schema) |
-| `monetaryValue` | number | opportunity | Amount |
-| `dueDate` | number | task | Unix timestamp |
+company.get
+Fetch. The node calls GET https://api.copper.com/developer_api/v1/companies/{id}. Text
+in braces is filled from the setting or the input field with that name. Required: id.
 
-Send only fields present on that resource’s official property table. Do not invent extra keys.
+company.list
+Search/page. The node calls POST
+https://api.copper.com/developer_api/v1/companies/search. The body also includes
+page_size, page_number, sort_by, sort_direction, name, assignee_ids, and tags when those
+values are set.
 
-### List/search (`*.list`)
+company.update
+Update. The node calls PUT https://api.copper.com/developer_api/v1/companies/{id}. Text
+in braces is filled from the setting or the input field with that name. Required: id.
+The body also includes name, email_domain, phone_numbers, address, assignee_id, details,
+tags, and custom_fields when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pageSize` | number | no | Default 20; Copper max typically 200 |
-| `pageNumber` | number | no | Page |
-| `sortBy` | string | no | Field name |
-| `sortDirection` | string | no | `asc` / `desc` |
-| `name` | string | no | Name filter |
-| `assigneeIds` | number[] | no | Owners (`-2` = unassigned where documented) |
-| `tags` | string[] | no | Tag filter |
+company.delete
+Delete. The node calls DELETE https://api.copper.com/developer_api/v1/companies/{id}.
+Text in braces is filled from the setting or the input field with that name. Required:
+id.
 
-### `operation = trigger.listen`
+person.create
+Create person (name required; email unique). The node calls POST
+https://api.copper.com/developer_api/v1/people. The body also includes name, emails,
+phone_numbers, address, assignee_id, company_id, details, tags, and custom_fields when
+those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target` | string | yes | HTTPS URL (required) |
-| `type` | select | yes | `lead` / `person` / `company` / `opportunity` / `project` / `task` (help also documents `activity_log`) |
-| `event` | select | yes | `new` / `update` / `delete` |
-| `secret` | object | no | Key/value echoed on delivery for verification — store in secrets, do not log |
-| `customFieldComputedValues` | boolean | no | Expand dropdown option ids |
+person.get
+Fetch. The node calls GET https://api.copper.com/developer_api/v1/people/{id}. Text in
+braces is filled from the setting or the input field with that name. Required: id.
 
-Notifications may lag (Copper documents up to ~15 minutes). Account caps: 100 subscriptions; notification rate caps documented on webhook overview.
+person.list
+Search/page. The node calls POST https://api.copper.com/developer_api/v1/people/search.
+The body also includes page_size, page_number, sort_by, sort_direction, name,
+assignee_ids, tags, and emails when those values are set.
 
-## Output fields (by operation)
+person.update
+Update. The node calls PUT https://api.copper.com/developer_api/v1/people/{id}. Text in
+braces is filled from the setting or the input field with that name. Required: id. The
+body also includes name, emails, phone_numbers, address, assignee_id, company_id,
+details, tags, and custom_fields when those values are set.
 
-### Create / get / update (any CRM object)
+person.delete
+Delete. The node calls DELETE https://api.copper.com/developer_api/v1/people/{id}. Text
+in braces is filled from the setting or the input field with that name. Required: id.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `id` | number | 200 | Record id |
-| `record` | object | 200 | Full JSON — log id only |
+lead.create
+Create lead. The node calls POST https://api.copper.com/developer_api/v1/leads. The body
+also includes name, emails, phone_numbers, address, assignee_id, details, tags,
+custom_fields, and customer_source_id when those values are set.
 
-### `operation = *.list` (search)
+lead.get
+Fetch. The node calls GET https://api.copper.com/developer_api/v1/leads/{id}. Text in
+braces is filled from the setting or the input field with that name. Required: id.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `records` | object[] | 200 | Search hits |
+lead.list
+Search. The node calls POST https://api.copper.com/developer_api/v1/leads/search. The
+body also includes page_size, page_number, sort_by, sort_direction, name, assignee_ids,
+and tags when those values are set.
 
-### `operation = *.delete`
+lead.update
+Update. The node calls PUT https://api.copper.com/developer_api/v1/leads/{id}. Text in
+braces is filled from the setting or the input field with that name. Required: id. The
+body also includes name, emails, phone_numbers, address, assignee_id, details, tags, and
+custom_fields when those values are set.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | 200 | Deleted |
+lead.delete
+Delete. The node calls DELETE https://api.copper.com/developer_api/v1/leads/{id}. Text
+in braces is filled from the setting or the input field with that name. Required: id.
 
-### `operation = customerSource.list`
+opportunity.create
+Create opportunity. The node calls POST
+https://api.copper.com/developer_api/v1/opportunities. The body also includes name,
+primary_contact_id, company_id, pipeline_id, pipeline_stage_id, monetary_value,
+assignee_id, details, tags, and custom_fields when those values are set.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `customerSources` | object[] | 200 | `{ id, name }` |
+opportunity.get
+Fetch. The node calls GET https://api.copper.com/developer_api/v1/opportunities/{id}.
+Text in braces is filled from the setting or the input field with that name. Required:
+id.
 
-### `operation = user.list`
+opportunity.list
+Search. The node calls POST
+https://api.copper.com/developer_api/v1/opportunities/search. The body also includes
+page_size, page_number, sort_by, sort_direction, name, assignee_ids, and pipeline_ids
+when those values are set.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `users` | object[] | 200 | `{ id, name, email }` — do not log emails |
+opportunity.update
+Update. The node calls PUT https://api.copper.com/developer_api/v1/opportunities/{id}.
+Text in braces is filled from the setting or the input field with that name. Required:
+id. The body also includes name, pipeline_id, pipeline_stage_id, monetary_value,
+assignee_id, details, tags, and custom_fields when those values are set.
 
-### `operation = trigger.listen`
+opportunity.delete
+Delete. The node calls DELETE
+https://api.copper.com/developer_api/v1/opportunities/{id}. Text in braces is filled
+from the setting or the input field with that name. Required: id.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `subscriptionId` | number | 200 | Webhook id |
+project.create
+Create project. The node calls POST https://api.copper.com/developer_api/v1/projects.
+The body also includes name, assignee_id, details, tags, and custom_fields when those
+values are set.
 
-Failures: `{ error }`.
+project.get
+Fetch. The node calls GET https://api.copper.com/developer_api/v1/projects/{id}. Text in
+braces is filled from the setting or the input field with that name. Required: id.
 
-## Legal
+project.list
+Search. The node calls POST https://api.copper.com/developer_api/v1/projects/search. The
+body also includes page_size, page_number, sort_by, sort_direction, name, and
+assignee_ids when those values are set.
 
-- Developer API: https://developer.copper.com/
-- Webhooks: https://developer.copper.com/webhooks/create-new-subscription.html
-- Change policy: linked from https://developer.copper.com/
-- Rate limit: **180 requests/minute** rolling; bulk endpoints **3 rps**. HTTP 429.
-- People names, emails, phones, and addresses are PII. The **customer** is the controller. StudioQuack does not accept Copper ToS.
-- Webhook `target` must be HTTPS. Deliveries are not always retried — ingress must be reliable.
+project.update
+Update. The node calls PUT https://api.copper.com/developer_api/v1/projects/{id}. Text
+in braces is filled from the setting or the input field with that name. Required: id.
+The body also includes name, assignee_id, details, tags, and custom_fields when those
+values are set.
 
-## Implementation notes
+project.delete
+Delete. The node calls DELETE https://api.copper.com/developer_api/v1/projects/{id}.
+Text in braces is filled from the setting or the input field with that name. Required:
+id.
 
-- JDK HTTP only. TLS 1.2+.
-- Search POSTs carry JSON bodies; GET/DELETE have empty bodies.
-- Timeouts 10s/30s; request ≤ 256 KiB; response ≤ `maxResponseBytes`.
-- Retry `429`/`5xx` max 3. Duplicate person email or company domain → 4xx `{ error }` (unique-key conflict).
-- Never log `X-PW-AccessToken`, Bearer tokens, or email arrays.
+task.create
+Create task. The node calls POST https://api.copper.com/developer_api/v1/tasks. The body
+also includes name, assignee_id, due_date, details, priority, status, related_resource,
+and custom_fields when those values are set.
+
+task.get
+Fetch. The node calls GET https://api.copper.com/developer_api/v1/tasks/{id}. Text in
+braces is filled from the setting or the input field with that name. Required: id.
+
+task.list
+Search. The node calls POST https://api.copper.com/developer_api/v1/tasks/search. The
+body also includes page_size, page_number, sort_by, sort_direction, name, and
+assignee_ids when those values are set.
+
+task.update
+Update. The node calls PUT https://api.copper.com/developer_api/v1/tasks/{id}. Text in
+braces is filled from the setting or the input field with that name. Required: id. The
+body also includes name, assignee_id, due_date, details, priority, status, and
+custom_fields when those values are set.
+
+task.delete
+Delete. The node calls DELETE https://api.copper.com/developer_api/v1/tasks/{id}. Text
+in braces is filled from the setting or the input field with that name. Required: id.
+
+customerSource.list
+List lead/customer sources. The node calls GET
+https://api.copper.com/developer_api/v1/customer_sources.
+
+user.list
+List/search users. The node calls POST
+https://api.copper.com/developer_api/v1/users/search. The body also includes page_size
+and page_number when those values are set.
+
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
+
+Input port: input
+
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put secrets here.
+
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: company.create (Company Create), company.get (Company Get), company.list
+(Company List), company.update (Company Update), company.delete (Company Delete),
+person.create (Person Create), person.get (Person Get), person.list (Person List),
+person.update (Person Update), person.delete (Person Delete), lead.create (Lead Create),
+lead.get (Lead Get), lead.list (Lead List), lead.update (Lead Update), lead.delete (Lead
+Delete), opportunity.create (Opportunity Create), opportunity.get (Opportunity Get),
+opportunity.list (Opportunity List), opportunity.update (Opportunity Update),
+opportunity.delete (Opportunity Delete), project.create (Project Create), project.get
+(Project Get), project.list (Project List), project.update (Project Update),
+project.delete (Project Delete), task.create (Task Create), task.get (Task Get),
+task.list (Task List), task.update (Task Update), task.delete (Task Delete),
+customerSource.list (CustomerSource List), user.list (User List), trigger.listen (Listen
+(Incoming)). Default is company.create.
+
+id
+Copper numeric id for get/update/delete. Copper numeric id. Record id. Required for
+company.get, company.update, company.delete, person.get, person.update, person.delete,
+lead.get, lead.update, lead.delete, opportunity.get, opportunity.update,
+opportunity.delete, project.get, project.update, project.delete, task.get, task.update,
+and task.delete.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+name
+Display name (required on most creates). Used by 18 operations, including
+company.create, company.list, company.update, and person.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+emails
+[{email, category}]. Unique per person. Minimize. Used when the operation is
+person.create, person.list, person.update, lead.create, and lead.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+email_domain
+Company unique domain key. Used when the operation is company.create and company.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+phone_numbers
+[{number, category}]. Minimize. Used when the operation is company.create,
+company.update, person.create, person.update, lead.create, and lead.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+address
+street/city/state/postal_code/country. Minimize. Used when the operation is
+company.create, company.update, person.create, person.update, lead.create, and
+lead.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+assignee_id
+Owner user id. Used by 12 operations, including company.create, company.update,
+person.create, and person.update.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+company_id
+Related company for a person. Used when the operation is person.create, person.update,
+and opportunity.create.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+pipeline_id
+Opportunity pipeline. Used when the operation is opportunity.create and
+opportunity.update.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+pipeline_stage_id
+Opportunity stage. Used when the operation is opportunity.create and opportunity.update.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+monetary_value
+Opportunity amount. Used when the operation is opportunity.create and
+opportunity.update.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+due_date
+Task due date (Unix timestamp). Used when the operation is task.create and task.update.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+page_size
+Search page size (Copper typical max 200). Used by 7 operations, including company.list,
+person.list, lead.list, and opportunity.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+page_number
+Search page. Used by 7 operations, including company.list, person.list, lead.list, and
+opportunity.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+sort_by
+Search sort field. Used when the operation is company.list, person.list, lead.list,
+opportunity.list, project.list, and task.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+sort_direction
+asc, desc. Used when the operation is company.list, person.list, lead.list,
+opportunity.list, project.list, and task.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+custom_fields
+[{custom_field_definition_id, value}]. No government ids. Used by 12 operations,
+including company.create, company.update, person.create, and person.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+tags
+Tag string array. Used by 13 operations, including company.create, company.list,
+company.update, and person.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+details
+Request-body parameter details for operations: company.create, company.update,
+person.create, person.update, lead.create, lead.update, opportunity.create,
+opportunity.update, project.create, project.update, task.create, task.update.
+Description. Used by 12 operations, including company.create, company.update,
+person.create, and person.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+assignee_ids
+Request-body parameter assignee_ids for operations: company.list, person.list,
+lead.list, opportunity.list, project.list, task.list. Used when the operation is
+company.list, person.list, lead.list, opportunity.list, project.list, and task.list.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+customer_source_id
+Request-body parameter customer_source_id for operation: lead.create. Used when the
+operation is lead.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+primary_contact_id
+Request-body parameter primary_contact_id for operation: opportunity.create. Used when
+the operation is opportunity.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+pipeline_ids
+Request-body parameter pipeline_ids for operation: opportunity.list. Used when the
+operation is opportunity.list.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+priority
+Request-body parameter priority for operations: task.create, task.update. Used when the
+operation is task.create and task.update.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+status
+Request-body parameter status for operations: task.create, task.update. Used when the
+operation is task.create and task.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+related_resource
+Request-body parameter related_resource for operation: task.create. Used when the
+operation is task.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data. Inbound webhook events (
+listen) emit normalized event data on output.
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Log ids only, bodies may contain PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: company.create (Company Create), company.get (Company Get), company.list
+(Company List), company.update (Company Update), company.delete (Company Delete),
+person.create (Person Create), person.get (Person Get), person.list (Person List),
+person.update (Person Update), person.delete (Person Delete), lead.create (Lead Create),
+lead.get (Lead Get), lead.list (Lead List), lead.update (Lead Update), lead.delete (Lead
+Delete), opportunity.create (Opportunity Create), opportunity.get (Opportunity Get),
+opportunity.list (Opportunity List), opportunity.update (Opportunity Update),
+opportunity.delete (Opportunity Delete), project.create (Project Create), project.get
+(Project Get), project.list (Project List), project.update (Project Update),
+project.delete (Project Delete), task.create (Task Create), task.get (Task Get),
+task.list (Task List), task.update (Task Update), task.delete (Task Delete),
+customerSource.list (CustomerSource List), user.list (User List), trigger.listen (Listen
+(Incoming)). Default is person.get.
+
+Access Token
+Stored as access_token. Copper API key sent as X-PW-AccessToken. Do not put it on the
+input. System settings to API Keys. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+User Email
+Stored as user_email. Email of the token owner, sent as X-PW-UserEmail (required with
+API-key auth). Example: 'owner@example.com'.
+Required. The value is text.
+Allowed values: text. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

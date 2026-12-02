@@ -1,51 +1,128 @@
-# Luma
+LUMA
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/luma/`
-- **Researched:** 2026-08-20
-- **Official API:** Dream Machine REST (`https://api.lumalabs.ai/dream-machine/v1`)
-- **Docs:** [API](https://docs.lumalabs.ai/docs/api) · [Video generation](https://docs.lumalabs.ai/docs/video-generation) · [Create](https://docs.lumalabs.ai/reference/creategeneration)
-- **Auth:** `api_key` — secret binding: `api_key` (`Authorization: Bearer`)
+What this node is for
+Official Luma Dream Machine API at https://api.lumalabs.ai/dream-machine/v1.
+generate_video = POST /generations (returns generation id).
 
-## Scope
+How it works
+Poll get_generation = GET /generations/{id} until state completed/failed. this node.
+Auth is StudioQuack secret api_key as Authorization Bearer. Image keyframes use HTTPS
+URLs (type file must be published to a URL Luma can fetch). Docs:
+https://docs.lumalabs.ai/docs/video-generation. Terms: https://lumalabs.ai/legal/tos.
+Never log api_key. Video URL is on assets.video when completed. The usual host is
+https://api.lumalabs.ai/dream-machine/v1. The api_key setting is sent in the
+Authorization header as a bearer token. If timeout_seconds is empty, the call waits 60
+seconds. Each operation does one call. The public Luma video page also documents camera
+concepts, listing generations, and deleting a generation, and it points at a newer Luma
+Agents API. This node calls Dream Machine generate and get generation.
 
-Video generate + poll. Create `POST /generations` returns an id (often `state: dreaming`). Poll `GET /generations/{id}` until `completed` (`assets.video`) or `failed`. Ports **`input` / `output`**. Image keyframes are HTTPS URLs Luma can fetch (type **file** must be published first). No FUNCTION ports.
+generate_video
+Sends POST https://api.lumalabs.ai/dream-machine/v1/generations. This call needs prompt.
 
-Optional `callback_url` is operator-owned HTTPS; StudioQuack must not register a global webhook. Prefer poll.
+get_generation
+Sends GET https://api.lumalabs.ai/dream-machine/v1/generations/{id}. This call needs id.
 
-Models documented: `ray-2`, `ray-flash-2`. Resolution examples: `540p`, `720p`, `1080`, `4k`. Duration example: `5s`.
+Input port: input
+This port is required. generate_video requires prompt. Optional model, resolution,
+duration, aspect_ratio, loop, keyframes, concepts. Image-to-video: keyframes.frame0 =
+{type:"image", url:"https://..."}. get_generation requires id. Do not put api_key here.
+Example: {"prompt":"an old lady laughing
+underwater","model":"ray-2","resolution":"720p","duration":"5s"}.
 
-Luma also advertises a newer Agents API at docs.agents.lumalabs.ai / platform.lumalabs.ai. This node is the **Dream Machine** surface still documented for generate + get.
+prompt
+Text prompt for generate_video. Official prompt. Required.
+This field is optional.
+Allowed values: any text.
 
-## Operations (`operation` config values)
+keyframes
+Official keyframes {frame0:{type,url}, frame1:{type,url}} for image-to-video.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `generate_video` | POST | `/generations` | Text-to-video or image-to-video via `keyframes` |
-| `get_generation` | GET | `/generations/{id}` | Poll until completed/failed |
+id
+Generation id path for get_generation.
+This field is optional.
+Allowed values: any text.
 
-Dropped: list/delete generations as catalog verbs; scraping lumalabs.ai.
+resolution
+Official resolution. Typical: 720p, 1080p.
+This field is optional.
+Allowed values: any text.
 
-## Configuration parameters
+duration
+Official duration. Typical: 5s, 9s.
+This field is optional.
+Allowed values: any text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `generate_video` | no | Row above |
-| `api_key` | password | yes | empty | **yes** | Bearer from https://platform.lumalabs.ai/ |
-| `model` | string | no | `ray-2` | no | Send on INPUT to include in body |
-| `timeout_seconds` | number | no | `60` | no | One HTTP call |
+aspect_ratio
+Official aspect_ratio. Typical: 16:9, 9:16, 1:1.
+This field is optional.
+Allowed values: any text.
 
-## Ports
+loop
+Official loop.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | `prompt`, `keyframes`, `id` for poll |
-| `output` | OUTPUT | `{ status, http_status, data }` or `{ error }` | Create ≠ finished video |
+concepts
+Official concepts [{key}].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-FUNCTION ports: none.
+callback_url
+Official callback_url webhook for generate_video.
+This field is optional.
+Allowed values: any text.
 
-## Legal
+Output port: output
+This port is required. Create returns id + state (often dreaming). get_generation
+returns assets.video when completed. Errors raise a BPMN error for the error boundary
+event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets
+are redacted.
 
-- [Terms of Service](https://lumalabs.ai/legal/tos)
-- Prompts, keyframe images, and videos leave the host. Official-API-first.
+status
+Exact 'ok' on HTTP 2xx (generation may still be dreaming).
+This field is optional.
+Allowed values: any text.
+
+http_status
+Upstream status code. Create is often 201.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+data
+Provider JSON (id, state, assets.video, failure_reason).
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+Settings
+
+Operation
+EXACT: generate_video, get_generation. Default generate_video = POST /generations. Poll
+get_generation; do not treat create as the finished video.
+This setting is required. The default is generate_video.
+Allowed values: generate_video or get_generation.
+
+API Key
+Stored name: api_key. Luma API key from https://platform.lumalabs.ai/. Sent as
+Authorization: Bearer. StudioQuack secret. Never logged.
+This setting is required.
+Allowed values: a secret value.
+
+Model
+Default model id. Official docs list ray-2 and ray-flash-2. Put model on INPUT so it is
+sent in the JSON body.
+This setting is optional. The default is ray-2.
+Allowed values: any text.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Per-HTTP-call timeout. Default 60. Floor 1. Poll
+get_generation for completion.
+This setting is optional. The default is 60.
+Allowed values: a number.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

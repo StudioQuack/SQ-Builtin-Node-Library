@@ -1,184 +1,287 @@
-# Streak
+STREAK
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/streak/`
-- **Researched:** 2026-08-20
-- **Official API:** Streak REST **v1** (`https://api.streak.com/api/v1`) for pipelines/boxes/files; **v2** (`https://api.streak.com/api/v2`) for contacts, tasks, comments, webhook create. Auth docs 2025-06-09; webhooks events **2026-01-06**.
-- **Docs:** https://streak.readme.io/docs/overview · https://streak.readme.io/docs/authentication · https://streak.readme.io/reference/create-a-box · https://streak.readme.io/reference/list-all-pipelines · https://streak.readme.io/reference/get-files-for-box · https://streak.readme.io/reference/create-a-contact · https://streak.readme.io/reference/create-a-task · https://streak.readme.io/reference/create-a-comment · https://streak.readme.io/reference/create-a-webhook · https://streak.readme.io/reference/webhooks
-- **Auth:** API key via HTTP Basic (username = key, empty password) — secret binding: `api_key`
+What this node is for
 
-## Scope
+This node is for Streak. Streak REST v1, pipelines, boxes, contacts.
+Official Streak REST v1 at https://api.streak.com/api/v1.
+Boxes = deals.
+Auth: HTTP Basic with api_key.
+Supports pipeline webhooks.
+Customer owns the Gmail/Streak account.
 
-One node for Streak CRM in Gmail. **Boxes = deals** (pipeline records). Pipelines, boxes, contacts, fields, tasks, comments, files, and webhooks are official REST. Email tracking and mail merge are **unavailable** via API (official exception). User-key auth has the **same privileges as the Gmail user** who created the key.
+How it works
 
-## Operations (`operation` config values)
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+HTTP Basic uses the setting api_key.
+The base address is https://api.streak.com/api/v1.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `pipeline.list` | GET | v1 `/pipelines` | All pipelines |
-| `pipeline.get` | GET | v1 `/pipelines/{pipelineKey}` | One pipeline |
-| `box.create` | POST | v1 `/pipelines/{pipelineKey}/boxes` | Create deal |
-| `box.get` | GET | v1 `/boxes/{boxKey}` | Get deal |
-| `box.list` | GET | v1 `/pipelines/{pipelineKey}/boxes` | List deals |
-| `box.update` | POST | v1 `/boxes/{boxKey}` | Edit a box (https://streak.readme.io/reference/edit-a-box) |
-| `box.delete` | DELETE | v1 `/boxes/{boxKey}` | Delete deal |
-| `contact.create` | POST | v2 `/teams/{teamKey}/contacts/` | Team contact (`emailAddresses` and/or name) |
-| `contact.get` | GET | v2 `/contacts/{contactKey}` | https://streak.readme.io/reference/read-a-contact-1 |
-| `contact.update` | POST | v2 update contact | https://streak.readme.io/reference/update-a-contact-1 |
-| `field.update` | POST | v1 box fields | https://streak.readme.io/reference/updating-multiple-fields-on-a-box |
-| `task.create` | POST | v2 `/boxes/{boxKey}/tasks` | JSON `text`, optional `dueDate` |
-| `comment.create` | POST | v2 `/boxes/{boxKey}/comments` | JSON `{ "message" }` |
-| `file.get` | GET | v1 `/boxes/{key}/files` | Contents only if `fileType=GMAIL_API` |
-| `trigger.listen` | POST | v2 `/webhooks?pipelineKey=` | Body `event` + `targetUrl` |
+Operations
 
-v1 base `https://api.streak.com/api/v1`. v2 base `https://api.streak.com/api/v2`. Same Basic auth.
+pipeline.list
+GET https://api.streak.com/api/v1/pipelines
+Required fields: none.
 
-## Configuration parameters
+pipeline.get
+GET https://api.streak.com/api/v1/pipelines/{pipeline_key}
+Required fields: pipeline_key.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `box.list` | no | |
-| `api_key` | password | yes | empty | yes | Basic username. Rotate in Streak Integrations if leaked |
-| `team_key` | string | no | empty | no | Required for `contact.*` (v2 team-scoped contacts) |
-| `timeout_seconds` | number | no | `30` | no | |
+box.create
+POST https://api.streak.com/api/v1/pipelines/{pipeline_key}/boxes
+Required fields: pipeline_key, name.
+Body fields: name, stage_key, assigned_to.
 
-## Ports
+box.get
+GET https://api.streak.com/api/v1/boxes/{box_key}
+Required fields: box_key.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | `file.get` download uses type `file` on OUTPUT |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo API key |
+box.list
+GET https://api.streak.com/api/v1/pipelines/{pipeline_key}/boxes
+Required fields: pipeline_key.
+Query fields: page, limit, stage_key, sort_by.
 
-FUNCTION ports: none.
+box.update
+POST https://api.streak.com/api/v1/boxes/{box_key}
+Required fields: box_key.
+Body fields: name, stage_key, notes, fields.
 
-## Input fields (by operation)
+box.delete
+DELETE https://api.streak.com/api/v1/boxes/{box_key}
+Required fields: box_key.
 
-### `pipeline.list`
+contact.create
+POST https://api.streak.com/api/v2/teams/{team_key}/contacts
+Required fields: team_key, email.
+Body fields: email, given_name, family_name, fields.
+This operation uses its own base address, shown above.
 
-No required fields.
+contact.get
+GET https://api.streak.com/api/v1/contacts/{key}
+Required fields: key.
 
-### `pipeline.get`
+contact.update
+POST https://api.streak.com/api/v1/contacts/{key}
+Required fields: key.
+Body fields: email, given_name, family_name, fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pipeline_key` | string | yes | |
+field.update
+POST https://api.streak.com/api/v1/boxes/{box_key}
+Required fields: box_key, field_key.
+Body fields: field_key, value, fields.
 
-### `box.create`
+task.create
+POST https://api.streak.com/api/v1/boxes/{box_key}/tasks
+Required fields: box_key, text.
+Body fields: text, due_date.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pipeline_key` | string | yes | |
-| `name` | string | yes | Box name |
-| `stage_key` | string | no | |
-| `assigned_to` | array | no | `[{ "email": "…" }]` JSON as official |
+comment.create
+POST https://api.streak.com/api/v1/boxes/{box_key}/comments
+Required fields: box_key, message.
+Body fields: message.
 
-### `box.get` / `box.update` / `box.delete`
+file.get
+GET https://api.streak.com/api/v1/boxes/{box_key}/files
+Required fields: box_key.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `box_key` | string | yes | |
-| `name` | string | update | |
-| `stage_key` | string | update | |
-| `notes` | string | update | PII |
-| `fields` | object | update | Field key → value |
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-### `box.list`
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pipeline_key` | string | yes | |
-| `page` | number | no | 0-indexed |
-| `limit` | number | no | |
-| `stage_key` | string | no | Filter |
-| `sort_by` | string | no | `creationTimestamp` \| `lastUpdatedTimestamp` |
+Input port: input
 
-### `contact.create` / `contact.get` / `contact.update`
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `team_key` | string | create | Path `teamKey` (or config `team_key`) |
-| `key` | string | get/update | Contact key |
-| `email_addresses` | array | create | Official `emailAddresses` — at least one of name or emails |
-| `given_name` | string | no | `givenName` |
-| `family_name` | string | no | `familyName` |
-| `get_if_existing` | boolean | no | Query `getIfExisting=true` — then **only** `emailAddresses` is allowed |
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values:
+pipeline.list (Pipeline List)
+pipeline.get (Pipeline Get)
+box.create (Box Create)
+box.get (Box Get)
+box.list (Box List)
+box.update (Box Update)
+box.delete (Box Delete)
+contact.create (Contact Create)
+contact.get (Contact Get)
+contact.update (Contact Update)
+field.update (Field Update)
+task.create (Task Create)
+comment.create (Comment Create)
+file.get (File Get)
+trigger.listen (Listen (Incoming))
 
-### `field.update`
+pipeline_key
+Optional. Text. Pipeline key. Required for pipeline.get, box.create, box.list.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pipeline.get, box.create, or box.list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `box_key` | string | yes | |
-| `field_key` | string | yes | |
-| `value` | any | yes | |
+box_key
+Optional. Text. Box (deal) key. Required for box.get/update/delete, field.update, task.create, comment.create, file.get.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is box.get, box.update, box.delete, field.update, task.create, comment.create, or file.get.
 
-### `task.create`
+name
+Optional. Text. Box name (create/update).
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is box.create.
+Also sent on box.update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `box_key` | string | yes | |
-| `text` | string | yes | |
-| `due_date` | number | no | Official `dueDate` epoch ms |
-| `assigned_to` | array | no | `assignedToSharingEntries`: `[{ "email": "…" }]` |
+stage_key
+Optional. Text. Stage key for create/update/list filter.
+Allowed values: text. Leave it empty to omit it.
+Also sent on box.create as body, box.list as query, box.update as body.
 
-### `comment.create`
+assigned_to
+Optional. A list. box.create assignees as official [{email}].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on box.create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `box_key` | string | yes | |
-| `message` | string | yes | PII |
+notes
+Optional. Text. box.update notes (PII).
+Allowed values: text. Leave it empty to omit it.
+Also sent on box.update as body.
 
-### `file.get`
+fields
+Optional. An object. Custom field key → value on a box or contact.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on box.update as body, contact.create as body, contact.update as body, field.update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `box_key` | string | yes | List files in box |
-| `file_key` | string | no | If set, download that file (GMAIL_API only) |
-| `download` | boolean | no | Default false (metadata only) |
+page
+Optional. A number. box.list page (0-indexed).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on box.list as query.
 
-### `trigger.listen`
+limit
+Optional. A number. box.list page size.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on box.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pipeline_key` | string | one of pipeline/team | Query `pipelineKey` (pipeline webhook) |
-| `team_key` | string | one of | Query `teamKey` (team webhook: contacts/orgs) |
-| `event` | string | yes | Official: `BOX_CREATE`, `BOX_DELETE`, `BOX_EDIT`, `BOX_CHANGE_STAGE`, `BOX_CHANGE_PIPELINE`, `BOX_NEW_EMAIL_ADDRESS`, `STAGE_CREATE`, `COMMENT_CREATE`, `TASK_CREATE`, `TASK_COMPLETE`, `TASK_DUE`, `TASK_UPDATED`, `MEETING_CREATE`, `MEETING_UPDATE`, `CONTACT_CREATE`, `CONTACT_UPDATE`, `CONTACT_DELETE`, `ORG_CREATE`, `ORG_UPDATE`, `ORG_DELETE` |
-| `target_url` | string | yes | Body `targetUrl` — StudioQuack ingress |
-| `token` | password | no | Optional `X-Streak-Webhook-Token` shared secret |
+sort_by
+Optional. Text. box.list sort: creationTimestamp or lastUpdatedTimestamp.
+Allowed values: text. Leave it empty to omit it.
+Also sent on box.list as query.
 
-Webhook POST gets the updated object(s) as an **array**. HTTP **410** deletes the webhook. Non-200 retries with backoff (official).
+key
+Optional. Text. Contact key for contact.get / contact.update.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is contact.get or contact.update.
 
-## Output fields (by operation)
+email
+Optional. Text. contact.create email (PII).
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is contact.create.
+Also sent on contact.update as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `pipeline` / `pipelines` | object/array | pipeline | Includes `pipelineKey`, stages, fields |
-| `box` / `boxes` | object/array | box | `boxKey`, `stageKey`, `fields` |
-| `has_next_page` | boolean | box.list | Official `hasNextPage` |
-| `contact` | object | contact | |
-| `task` | object | task | |
-| `comment` | object | comment | |
-| `files` | array | file.get list | Metadata; `fileType`, `size`, `mimeType` |
-| `file` | file | file.get download | Platform ref-id; only `GMAIL_API` |
-| `webhook` | object | listen | Created webhook ids |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | |
+given_name
+Optional. Text. Contact given name.
+Allowed values: text. Leave it empty to omit it.
+Also sent on contact.create as body, contact.update as body.
 
-## Legal
+family_name
+Optional. Text. Contact family name.
+Allowed values: text. Leave it empty to omit it.
+Also sent on contact.create as body, contact.update as body.
 
-- Streak API key = full user access to that Gmail/Streak account. Customer owns the mailbox.
-- Gmail / Google API user data policy still applies to data that originated in Gmail (threads, attachments).
-- Boxes, contacts, comments, files are **PII**. Never log API keys, emails, comment bodies, or file bytes.
-- Webhook `target_url` must be the operator’s ingress, not an arbitrary open relay.
+field_key
+Optional. Text. field.update custom field key.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is field.update.
 
-## Implementation notes
+value
+Optional. Text. field.update value.
+Allowed values: text. Leave it empty to omit it.
+Also sent on field.update as body.
 
-- JDK HTTP. Pipelines/boxes/files: `https://api.streak.com/api/v1`. Contacts/tasks/comments/webhook create: `https://api.streak.com/api/v2`. HTTPS only (HTTP ignored officially).
-- Auth: `Authorization: Basic {base64(api_key + ":")}`. Empty key → `{ error }`.
-- SNI TLS required (official). JVM 25 is fine.
-- Timeout **30 s**. Download cap **20_000_000** bytes.
-- Retry 429/5xx twice. 410 on webhook delivery is provider-side.
-- `file.get`: if `fileType` is not `GMAIL_API`, return `{ error: "Streak only serves GMAIL_API file contents via API" }` without guessing Drive URLs.
-- Logs: operation, keys (pipeline/box **ids only**), status — never the Basic header.
+text
+Optional. Text. task.create text.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is task.create.
+
+due_date
+Optional. A number. task.create due date (epoch ms).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on task.create as body.
+
+message
+Optional. Text. comment.create message (PII). Do not log.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is comment.create.
+
+team_key
+Optional. Text. Streak team key for contact.create (POST /api/v2/teams/{team_key}/contacts). Example: agxzfm1 and similar values.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is contact.create.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Provider JSON. PII may be present, do not log bodies.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+pipeline.list (Pipeline List)
+pipeline.get (Pipeline Get)
+box.create (Box Create)
+box.get (Box Get)
+box.list (Box List)
+box.update (Box Update)
+box.delete (Box Delete)
+contact.create (Contact Create)
+contact.get (Contact Get)
+contact.update (Contact Update)
+field.update (Field Update)
+task.create (Task Create)
+comment.create (Comment Create)
+file.get (File Get)
+trigger.listen (Listen (Incoming))
+Default: box.list.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
+
+API key
+Required. Secret text. Streak user API key (StudioQuack secret). Official Basic username with empty password. This node uses HTTP Basic. Same privileges as the Gmail user who created the key.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Team Key
+Optional. Text. Streak team key for contact.create (POST /api/v2/teams/{team_key}/contacts). Example: agxzfm1 and similar values.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 30.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

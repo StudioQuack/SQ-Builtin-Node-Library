@@ -1,204 +1,266 @@
-# GetResponse
+GETRESPONSE
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/getresponse/`
-- **Researched:** 2026-08-20
-- **Official API:** GetResponse **API 3.0** (path `/v3`)
-- **Docs:** https://apidocs.getresponse.com/v3 — auth https://apidocs.getresponse.com/v3/authentication — limits https://apidocs.getresponse.com/v3/limits — contacts https://apidocs.getresponse.com/v3/case-study/adding-contacts — webhooks https://apidocs.getresponse.com/v3/webhooks — callbacks https://apidocs.getresponse.com/v3/callbacks
-- **Auth:** `api_key` (`X-Auth-Token: api-key <key>`) or OAuth2 Bearer — secret binding: `apiKey` / `clientSecret`
+What this node is for
 
-## Scope
+Official GetResponse API 3.0 at https://api.getresponse.com/v3. Auth: X-Auth-Token:
+api-key (retail). In GetResponse a campaign is a list.
 
-One node for GetResponse email marketing. Retail host **`https://api.getresponse.com/v3`**. GetResponse MAX uses `https://api3.getresponse360.com/v3` or `https://api3.getresponse360.pl/v3` plus header `X-Domain: example.com` (domain only, no scheme). In GetResponse a **campaign is a list**. Contacts are PII; newsletters are marketing messages (CAN-SPAM/CASL/GDPR consent is the operator’s duty). **Customer owns the GetResponse account.** Unused API keys expire after **90 days**. Do not scrape the app UI.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `contact.create` | POST | `/contacts` | Add contact to a list (`202` = queued) |
-| `contact.get` | GET | `/contacts/{contactId}` | Fetch one contact |
-| `contact.list` | GET | `/contacts` | List/query contacts |
-| `contact.update` | POST | `/contacts/{contactId}` | Modify contact (GR uses POST, not PUT) |
-| `contact.delete` | DELETE | `/contacts/{contactId}` | Remove contact |
-| `campaign.list` | GET | `/campaigns` | List lists (`campaignId`) |
-| `newsletter.send` | POST | `/newsletters` | Create/send a newsletter resource |
-| `tag.add` | POST | `/contacts/{contactId}` | Attach tag ids on the contact (`tags`) |
-| `trigger.listen` | POST | `/accounts/callbacks` | Official callback URL registration; see also UI webhooks |
+The node sends the API key on the X-Auth-Token header, with the prefix api-key.
 
-## Configuration parameters
+Calls go to https://api.getresponse.com/v3.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `contact.get` | no | Chooses the row above |
-| `auth` | select | yes | `apiKey` | no | `apiKey` or `oauth2` |
-| `apiKey` | password | if apiKey | | yes | `X-Auth-Token: api-key …` |
-| `accessToken` | password | if oauth2 | | yes | `Authorization: Bearer` |
-| `clientId` / `clientSecret` | string / password | if oauth2 refresh | | secret on secret | OAuth app |
-| `baseUrl` | select | yes | `https://api.getresponse.com/v3` | no | Retail vs MAX hosts |
-| `parentLogin` | string | no | | no | `X-Parent-Login` for multi-account MAX |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-## Ports
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo tokens |
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-FUNCTION ports: none.
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-## Input fields (by operation)
+Operations
 
-### `operation = contact.create`
+contact.create
+Add contact to a list (202 = queued). The node calls POST
+https://api.getresponse.com/v3/contacts. Required: email and campaign. The body also
+includes name, dayOfCycle, tags, customFieldValues, and ipAddress when those values are
+set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Contact email |
-| `campaignId` | string | yes | List token (`campaign.campaignId`) — **not** the 8-digit UI number |
-| `name` | string | no | Display name |
-| `dayOfCycle` | string | no | Autoresponder day |
-| `tags` | string[] | no | Tag ids |
-| `customFieldValues` | object[] | no | `{ customFieldId, value[] }` |
-| `ipAddress` | string | no | Geo (operator must have a lawful basis) |
+contact.get
+Fetch one contact. The node calls GET
+https://api.getresponse.com/v3/contacts/{contactId}. Text in braces is filled from the
+setting or the input field with that name. Required: contactId.
 
-### `operation = contact.get` / `contact.delete`
+contact.list
+List/query contacts. The node calls GET https://api.getresponse.com/v3/contacts. The
+query string includes page, perPage, and fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contactId` | string | yes | Contact id |
+contact.update
+Modify contact (GR uses POST, not PUT). The node calls POST
+https://api.getresponse.com/v3/contacts/{contactId}. Text in braces is filled from the
+setting or the input field with that name. Required: contactId. The body also includes
+name, campaign, tags, and customFieldValues when those values are set.
 
-### `operation = contact.list`
+contact.delete
+Remove contact. The node calls DELETE
+https://api.getresponse.com/v3/contacts/{contactId}. Text in braces is filled from the
+setting or the input field with that name. Required: contactId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | object | no | GR querystring filters (campaignId, email) |
-| `page` / `perPage` | number | no | Pagination |
-| `fields` | string | no | Sparse field list |
+campaign.list
+List lists (campaignId). The node calls GET https://api.getresponse.com/v3/campaigns.
+The query string includes page and perPage.
 
-### `operation = contact.update`
+newsletter.send
+Create/send a newsletter resource. The node calls POST
+https://api.getresponse.com/v3/newsletters. Required: name, subject, campaign, content,
+fromField, and sendSettings. The body also includes sendOn when those values are set.
+Placement: sendOn is placed at sendSettings.sendOn.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contactId` | string | yes | Contact id |
-| `name` / `campaign` / `tags` / `customFieldValues` | mixed | no | Fields to change |
+tag.add
+Attach tag ids on the contact (tags). The node calls POST
+https://api.getresponse.com/v3/contacts/{contactId}. Text in braces is filled from the
+setting or the input field with that name. Required: contactId and tags.
 
-### `operation = campaign.list`
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` / `perPage` | number | no | Pagination |
-| `query` | object | no | Name filter if documented |
+Input port: input
 
-### `operation = newsletter.send`
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. campaign is { campaignId } (list token, not the 8-digit UI
+number). Do not put apiKey here.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Internal newsletter name |
-| `subject` | string | yes | Subject line |
-| `campaignId` | string | yes | Target list → body `campaign.campaignId` |
-| `html` | string | yes | Maps to `content.html` (cap size) |
-| `plain` | string | no | Maps to `content.plain` |
-| `fromFieldId` | string | no | Maps to `fromField.fromFieldId` |
-| `sendOn` | string | no | ISO datetime to queue (omit = send per account defaults / draft) |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete),
+campaign.list (Campaign List), newsletter.send (Newsletter Send), tag.add (Tag Add),
+trigger.listen (Listen (Incoming)). Default is contact.create.
 
-Official PHP client: `POST newsletters` (`sendNewsletter`). `202` means queued. Fail closed on `400` validation `error` resource rather than guessing extra fields.
+contactId
+Contact id for get/update/delete/tag.add. Contact id. Id if returned. Required for
+contact.get, contact.update, contact.delete, and tag.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = tag.add`
+email
+Contact email for contact.create. PII. Operator must have consent. Required for
+contact.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contactId` | string | yes | Contact id |
-| `tagIds` | string[] | yes | Existing tag ids (`GET /tags` to resolve) |
+campaign
+Campaign reference {campaignId} for contact.create and newsletter.send. Required for
+contact.create and newsletter.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+name
+Display name (contact) or internal newsletter name. Required for newsletter.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `url` | string | yes | HTTPS callback (SQ ingress) |
-| `actions` | string[] | no | Callback `action` names for the older callbacks API |
+subject
+Subject line for newsletter.send. Required for newsletter.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Newer **Webhooks** (subscribe/unsubscribe/click/open) are configured in the GetResponse **Webhooks UI** per official docs; the node may return those setup notes plus register `/accounts/callbacks` when the operator uses the callbacks API. Ingress must return **2xx and JSON `{"status":"OK"}`** for the new webhook product.
+content
+newsletter.send content {html, plain}. Official GetResponse content (not a generic
+blob). Required for newsletter.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-## Output fields (by operation)
+fromField
+Sender for newsletter.send (required): {fromFieldId} from GET /from-fields. Example:
+{"fromFieldId":"V"}. Required for newsletter.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `contact.create`
+tags
+Tag ids for contact.create/update or tag.add. Required for tag.add.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | **202** means queued, not yet on the list |
-| `contactId` | string | when body includes it | Id if returned |
-| `error` | object | failure | `{ status, code, message }` |
+customFieldValues
+[{ customFieldId, value[] }] on contact create/update. Used when the operation is
+contact.create and contact.update.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-### `contact.get` / `contact.update`
+page
+List page for contact.list and campaign.list. Used when the operation is contact.list
+and campaign.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `contact` | object | success | Contact JSON (PII) |
-| `error` | object | failure | `{ status, code, message }` |
+perPage
+Page size for list operations. Used when the operation is contact.list and
+campaign.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-### `contact.list`
+sendOn
+ISO 8601 datetime to schedule newsletter.send, sent as sendSettings.sendOn. Omit to send
+immediately. Example: 2026-12-01T09:00:00+0000. Used when the operation is
+newsletter.send. On newsletter.send the node places it at sendSettings.sendOn.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `contacts` | object[] | success | Page |
-| `error` | object | failure | `{ status, code, message }` |
+sendSettings
+Audience for newsletter.send (required by GetResponse): selectedCampaigns,
+selectedSegments, selectedContacts, selectedSuppressions, excludedCampaigns,
+excludedSegments, timeTravel, perfectTiming. sendOn is merged in. Example:
+{"selectedCampaigns":["V"], "timeTravel":"false", "perfectTiming":"false"}. Required for
+newsletter.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `contact.delete`
+dayOfCycle
+Request-body parameter dayOfCycle for operation: contact.create. Autoresponder day. Used
+when the operation is contact.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `deleted` | boolean | success | `true` |
-| `error` | object | failure | `{ status, code, message }` |
+ipAddress
+Request-body parameter ipAddress for operation: contact.create. Geo (operator must have
+a lawful basis). Used when the operation is contact.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `campaign.list`
+fields
+Query-string parameter fields for operation: contact.list. Used when the operation is
+contact.list.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `campaigns` | object[] | success | `{ campaignId, name, href }` |
-| `error` | object | failure | `{ status, code, message }` |
+Output port: output
 
-### `newsletter.send`
+You receive one object. Success: status=ok, http_status, data. contact.create often
+returns 202 queued. Inbound webhook events ( listen) emit normalized event data on
+output.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `newsletterId` | string | success | Resource id |
-| `error` | object | failure | `{ status, code, message }` |
+status
+202 means queued, not yet on the list. HTTP status.
+Returned with the result. The value is text.
+Allowed values: text.
 
-### `tag.add`
+http_status
+Upstream status code. 202 means queued.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `contact` | object | success | Updated contact |
-| `error` | object | failure | `{ status, code, message }` |
+data
+Provider JSON (PII, do not log).
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-### `trigger.listen`
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `callback` | object | success | Registered callback (no secrets) |
-| `webhookUiNote` | string | always | Point operator at in-app Webhooks + payload spec |
-| `error` | object | failure | `{ status, code, message }` |
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-## Legal
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete),
+campaign.list (Campaign List), newsletter.send (Newsletter Send), tag.add (Tag Add),
+trigger.listen (Listen (Incoming)). Default is contact.get.
 
-- GetResponse legal: https://www.getresponse.com/legal
-- Privacy: https://www.getresponse.com/legal/privacy
-- Rate limits: **30,000 calls / 10 minutes** and **80 calls/second**; **10** parallel requests. Headers `X-RateLimit-Limit|Remaining|Reset`. HTTP `429` with `currentLimit` / `timeToReset`. Batch contact API: **80 calls / 10 minutes**, **1/s**, max 1000 contacts (out of scope for this node).
-- Marketing consent: operator must have GDPR/CCPA/CAN-SPAM/CASL basis before `contact.create` / `newsletter.send`.
-- Official-API-first: configured `baseUrl` hosts only.
+API key
+Stored as apiKey. GetResponse API key. Sent as X-Auth-Token: api-key. Unused keys expire
+after 90 days. Do not put it on the input. OAuth Bearer is an alternate official mode;
+this node uses api-key (one auth type). This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
 
-## Implementation notes
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
 
-- JDK `HttpClient` only. Allowlist `api.getresponse.com`, `api3.getresponse360.com`, `api3.getresponse360.pl`.
-- POST requires `Content-Type: application/json`.
-- Timeouts: connect 10s, read 30s. Body cap 2 MiB (`html` for newsletters included).
-- Retry: `429` wait `X-RateLimit-Reset`; `5xx` backoff + jitter, max 3. Do not retry contact.create blindly (POST is not idempotent).
-- Errors → `{ error }` on OUTPUT.
-- **DO NOT BUILD** in this task.
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

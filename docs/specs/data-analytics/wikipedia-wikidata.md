@@ -1,116 +1,132 @@
-# Wikipedia / Wikidata
+WIKIPEDIA / WIKIDATA
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md` (canonical; News & Reference Wikipedia / Wikidata rows should cross-ref this node)
-- **Folder when built:** `nodes/wikipedia-wikidata/`
-- **Researched:** 2026-08-20
-- **Official API:** MediaWiki Action API + REST v1 + Wikibase `wbgetentities`
-- **Docs:** https://www.mediawiki.org/wiki/API:Main_page · https://www.mediawiki.org/wiki/API:REST_API/Reference · https://www.wikidata.org/wiki/Wikibase/API
-- **Auth:** none for public read (OAuth optional, omit in v1) — no secret. Contact lives in `user_agent`.
+What this node is for
 
-## Scope
+This node is for Wikipedia / Wikidata. Wikipedia / Wikidata.
+Operations: wiki_search, wiki_page, wiki_summary, wikidata_entity.
+Docs: https://www.mediawiki.org/wiki/API:Main_page.
+WMF User-Agent policy (identifying UA required).
+Wikipedia text CC BY-SA; Wikidata CC0.
+Do not scrape HTML.
 
-One node for Wikipedia article search/page/summary and Wikidata entity GET. SPARQL belongs on **Wikidata SPARQL** (`wikidata-sparql.md`), not here.
+How it works
 
-Required Wikimedia User-Agent with **contact** (email, site, or wiki user). Generic agents (`Java-http-client`, `curl`) are blocked. Do not scrape `wikipedia.org` HTML. Do not impersonate a browser UA.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+This call does not send an API key.
+The base address is https://{language}.wikipedia.org.
+Every request also sends User-Agent taken from the settings.
 
-CC BY-SA for Wikipedia prose; Wikidata statements are CC0. Attribution required when displaying article text.
+Operations
 
-## Operations (`operation` config values)
+wiki_search
+GET https://{language}.wikipedia.org/w/api.php?action=query&list=search&format=json&formatversion=2
+Required fields: srsearch, language.
+Query fields: srsearch, srlimit, sroffset.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `wiki_search` | GET | `https://{lang}.wikipedia.org/w/api.php` `action=query&list=search` | Full-text search |
-| `wiki_page` | GET | same `action=parse` or `action=query&prop=extracts\|revisions` | One page extract / wikitext |
-| `wiki_summary` | GET | `https://{lang}.wikipedia.org/api/rest_v1/page/summary/{title}` | Lead extract + thumbnail |
-| `wikidata_entity` | GET | `https://www.wikidata.org/w/api.php` `action=wbgetentities` | Entity JSON by Q/P id |
+wiki_page
+GET https://{language}.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&formatversion=2
+Required fields: titles, language.
+Query fields: titles, exintro.
 
-Prefer `format=json` + `formatversion=2` on Action API. REST summary is the right call for previews (not HTML scrape).
+wiki_summary
+GET https://{language}.wikipedia.org/api/rest_v1/page/summary/{title}
+Required fields: title, language.
 
-## Configuration parameters
+wikidata_entity
+GET https://{language}.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item&format=json&formatversion=2
+Required fields: titles, language.
+Query fields: titles.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `wiki_search` | no | |
-| `user_agent` | string | yes | empty | no | Must match WMF policy: `StudioQuack-Wikipedia/1.0 (https://…; ops@…)` plus optional library token. Empty → error, no HTTP. |
-| `language` | string | no | `en` | no | Wiki subdomain (`en`, `de`, …) interpolated into `https://{language}.wikipedia.org`. |
-| `timeout_seconds` | number | no | `20` | no | |
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | |
+This port is required. Send one object. Do not put secrets on this port.
+One Wikipedia / Wikidata request.
+Set operation plus the fields that operation requires.
 
-FUNCTION ports: none.
+operation
+Optional. Text. Which official HTTP operation to run. Default: first listed or instance operation. Example: 'wiki_search'.
+Allowed values: wiki_search, wiki_page, wiki_summary, or wikidata_entity.
+Leave this blank to use the Operation setting.
 
-## Input fields (by operation)
+exintro
+Optional. Text. wiki_page: 1 to return only the lead section (exintro=1). Example: 1.
+Allowed values: text. Leave it empty to omit it.
+Also sent on wiki_page as query.
 
-### `operation = wiki_search`
+srlimit
+Optional. Text. wiki_search result count (srlimit). Example: 10.
+Allowed values: text. Leave it empty to omit it.
+Also sent on wiki_search as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Search string (`srsearch`) |
-| `limit` | number | no | `srlimit` 1–50 (default 10) |
-| `language` | string | no | Override instance language |
-| `offset` | number | no | `sroffset` |
+sroffset
+Optional. Text. wiki_search offset (sroffset). Example: 0.
+Allowed values: text. Leave it empty to omit it.
+Also sent on wiki_search as query.
 
-### `operation = wiki_page`
+srsearch
+Optional. Text. MediaWiki list=search query (srsearch). Required on wiki_search. Example: Ada Lovelace.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is wiki_search.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | Page title |
-| `language` | string | no | |
-| `intro_only` | boolean | no | `exintro=1` when using extracts |
+title
+Optional. Text. URL-encoded title for wiki_summary REST /page/summary/{title}. Example: Ada_Lovelace.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is wiki_summary.
 
-Cap extract length. Do not return full HTML dump (`prop=revisions` wikitext only if `format=wikitext` requested; default plaintext extracts).
+titles
+Optional. Text. Page title(s) for wiki_page and wikidata_entity. Pipe-separated. Example: Ada_Lovelace.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is wiki_page or wikidata_entity.
 
-### `operation = wiki_summary`
+language
+Optional. Text. Wikipedia language subdomain used in the host {language}.wikipedia.org. Overrides config language. Example: en or de or fr.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is wiki_search, wiki_page, wiki_summary, or wikidata_entity.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | URL-encoded title (`Albert_Einstein`) |
-| `language` | string | no | |
-| `redirect` | boolean | no | REST `redirect` query; default follow |
+Output port: output
 
-### `operation = wikidata_entity`
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', http_status, data}.
+Secrets never echoed.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ids` | string or array | yes | Q/P ids (`Q42` or `Q42\|Q43`) |
-| `props` | string | no | `wbgetentities` `props` (default `labels\|descriptions\|claims`) |
-| `languages` | string | no | Label language codes |
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok on HTTP 2xx.
 
-## Output fields (by operation)
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `results` | array | `wiki_search` | `{ title, snippet, pageid, wordcount }` |
-| `title` | string | page/summary | Canonical title |
-| `extract` | string | page/summary | Plain-text lead / extract |
-| `url` | string | page/summary | Canonical content URL |
-| `thumbnail` | object | summary | `{ source, width, height }` if present |
-| `entities` | object | `wikidata_entity` | `entities` map from Wikibase |
-| `error` | string | failure | Include 403 UA-policy hint |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After` |
+data
+Returned when the call succeeds. An object. Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Allowed values: an object.
 
-## Legal
+Settings
 
-- Action API: https://www.mediawiki.org/wiki/API:Main_page · etiquette https://www.mediawiki.org/wiki/API:Etiquette
-- REST: https://www.mediawiki.org/wiki/API:REST_API/Reference
-- UA policy: https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy
-- Wikibase API: https://www.wikidata.org/wiki/Wikibase/API
-- Wikipedia text: CC BY-SA 4.0; link the article. Wikidata: CC0.
-- Rate-limit: courtesy; `maxlag` on Action API (`maxlag=5`). Heavy SPARQL → other node.
-- Do not scrape HTML. Do not use Wikimedia as a general web crawler.
+Operation
+Required. A choice. Default operation when input.operation is omitted.
+Allowed values: wiki_search, wiki_page, wiki_summary, or wikidata_entity.
+Default: wiki_search.
 
-## Implementation notes
+User Agent
+Required. Text. Sent as User-Agent on every request. Must identify the app with contact per WMF UA policy.
+Allowed values: text, unless the description above names a tighter set.
+Default: StudioQuack-Wikipedia/1.0 (https://studioquack.com; legal@studioquack.com).
 
-- Always send the configured `user_agent` as `User-Agent` (and `Accept-Encoding: gzip`). Never a browser UA. Host is `https://{language}.wikipedia.org`.
-- `User-Agent` empty or matching `Java-http-client` / `curl` → `{ error: "Wikimedia requires an identifying User-Agent with contact." }`
-- Body cap 1 MiB. Timeout 20 s. `maxlag=5` on Action API.
-- REST 302 on redirects: `Redirect.NEVER` then follow at most one redirect to the same host if `redirect` not false — or pass REST `redirect=false` and return the redirect target title.
-- Logs: language, title length, status — not extract text.
+Language
+Optional. Text. Wiki language subdomain (en, de, and similar values) interpolated into https://{language}.wikipedia.org.
+Allowed values: text, unless the description above names a tighter set.
+Default: en.
+
+Timeout Seconds
+Optional. A number. Connect+read timeout seconds. Default 20. Keep under the daemon sandbox request budget.
+Allowed values: a number.
+Default: 20.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

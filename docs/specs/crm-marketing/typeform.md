@@ -1,176 +1,283 @@
-# Typeform
+TYPEFORM
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/typeform/`
-- **Researched:** 2026-08-20
-- **Official API:** Typeform **Create + Responses + Webhooks** REST (no numeric version in the path; base `https://api.typeform.com`)
-- **Docs:** https://developers.typeform.com/developers/get-started/ — Create https://developers.typeform.com/developers/create/ — Responses https://developers.typeform.com/developers/responses/ — Webhooks https://developers.typeform.com/developers/webhooks/ — retrieve responses https://developers.typeform.com/developers/responses/reference/retrieve-responses/
-- **Auth:** oauth2 / apiToken — secret bindings: `token`, `clientSecret`, `webhookSecret`
+What this node is for
 
-## Scope
+This node is for Typeform. Typeform, Create + Responses + Webhooks.
+Official Typeform Create, Responses, and Webhooks REST at https://api.typeform.com (US).
+EU accounts: api.eu.typeform.com or api.typeform.eu via config api_host.
+Bearer access_token.
+Form responses are respondent PII.
+Customer owns the Typeform account.
 
-One node for Typeform. Lists/gets/creates forms (Create API), pulls submissions (Responses API), and registers HTTPS webhooks that POST into StudioQuack message-event ingress (`webhook.register` / `trigger.listen`). Default origin **`https://api.typeform.com`**. EU-resident accounts use **`https://api.eu.typeform.com`** or **`https://api.typeform.eu`** (operator picks `dataCenter`). Responses are respondent PII. **Customer owns the Typeform account.** Do not scrape the builder. Embed SDK is out of scope.
+How it works
 
-Recent Responses API results can lag (~30 minutes); use webhooks for near-real-time.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://{api_host}.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port. The node checks a signature on the typeform-signature header.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `form.list` | GET | `/forms` | List forms (`page`, `page_size` max 200) |
-| `form.get` | GET | `/forms/{form_id}` | Full form JSON |
-| `form.create` | POST | `/forms` | Create a form (201 + `Location`) |
-| `response.list` | GET | `/forms/{form_id}/responses` | Page responses (`before`/`after` cursors) |
-| `response.get` | GET | `/forms/{form_id}/responses` | One/few via `included_response_ids` |
-| `webhook.register` | PUT | `/forms/{form_id}/webhooks/{tag}` | Create/update webhook (idempotent tag) |
-| `trigger.listen` | PUT | `/forms/{form_id}/webhooks/{tag}` | Same PUT; `url` must be SQ ingress; enable + HMAC `secret` |
+form.list
+GET https://{api_host}/forms
+Required fields: none.
+Query fields: search, page, page_size, workspace_id, sort_by, order_by.
 
-## Configuration parameters
+form.get
+GET https://{api_host}/forms/{form_id}
+Required fields: form_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `form.list` | no | Chooses the row above |
-| `auth` | select | yes | `apiToken` | no | `apiToken` \| `oauth2` |
-| `token` | password | yes | | yes | Personal access token or OAuth access token. Header `Authorization: Bearer` |
-| `clientId` | string | no | | no | OAuth app (refresh / multi-account) |
-| `clientSecret` | password | no | | yes | OAuth client secret |
-| `dataCenter` | select | no | `US` | no | `US` → `api.typeform.com`; `EU` → `api.eu.typeform.com` |
-| `formId` | string | no | | no | Default form id |
-| `timeout_seconds` | number | no | `25` | no | Connect + read. Floor 1 s. |
+form.create
+POST https://{api_host}/forms
+Required fields: title.
+Body fields: title, type, fields, workspace, theme, hidden, settings.
 
-## Ports
+response.list
+GET https://{api_host}/forms/{form_id}/responses
+Required fields: form_id.
+Query fields: page_size, since, until, before, after, response_type, query, sort.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | File answers: type `file` (ref-id), never inline bytes |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo `token` / `webhookSecret` |
+response.get
+GET https://{api_host}/forms/{form_id}/responses
+Required fields: form_id, included_response_ids.
+Query fields: included_response_ids, page_size.
 
-FUNCTION ports: none.
+webhook.register
+PUT https://{api_host}/forms/{form_id}/webhooks/{tag}
+Required fields: form_id, tag, url.
+Body fields: url, enabled, secret, verify_ssl, form_response_partial.
 
-## Input fields (by operation)
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-### `operation = form.list`
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `search` | string | no | Title contains |
-| `page` | number | no | Default 1 |
-| `page_size` | number | no | Default 10; max **200** |
-| `workspace_id` | string | no | Workspace filter |
-| `sort_by` | string | no | `created_at` \| `last_updated_at` |
-| `order_by` | string | no | `asc` \| `desc` |
-| `is_public` | boolean | no | Filter `settings.is_public` |
+Input port: input
 
-### `operation = form.get`
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+form_id may come from config.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` | string | yes* | Else config `formId` |
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values:
+form.list (Form List)
+form.get (Form Get)
+form.create (Form Create)
+response.list (Response List)
+response.get (Response Get)
+webhook.register (Webhook Register)
+trigger.listen (Listen (Incoming))
 
-### `operation = form.create`
+form_id
+Optional. Text. Form id. Else config form_id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is form.get, response.list, response.get, or webhook.register.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | Form title |
-| `type` | string | no | e.g. `form`, `quiz` |
-| `fields` | object[] | no | Create-API field objects (images must already exist in the account) |
-| `workspace` | object | no | `{ href }` workspace URL |
-| `theme` | object | no | `{ href }` theme URL |
-| `hidden` | string[] | no | Hidden field keys |
-| `settings` | object | no | Create-API settings |
+title
+Optional. Text. Form title. Required on form.create. Example: Onboarding.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is form.create.
 
-PUT overwrite of an entire form is **not** a catalog verb — omit.
+type
+Optional. Text. form.create type. Example: form or quiz.
+Allowed values: text. Leave it empty to omit it.
+Also sent on form.create as body.
 
-### `operation = response.list`
+fields
+Optional. An object. Typeform field definitions for form.create. Official array of {title, type, properties, validations}. Example: [{"title":"Name","type":"short_text"}].
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on form.create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` | string | yes* | Else config |
-| `page_size` | number | no | Max 1000; if more exist, page with `before`/`after` |
-| `since` / `until` | string | no | ISO-8601 or unix seconds |
-| `before` / `after` | string | no | Response `token` cursor |
-| `response_type` | string | no | Comma list: `completed` (default), `partial`, `started` |
-| `query` | string | no | Phrase search in answers/hidden/variables |
-| `sort` | string | no | e.g. `submitted_at,desc` |
+search
+Optional. Text. form.list title contains.
+Allowed values: text. Leave it empty to omit it.
+Also sent on form.list as query.
 
-### `operation = response.get`
+page
+Optional. A number. form.list page. Default 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on form.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` | string | yes* | Else config |
-| `response_id` | string | yes | Token / `response_id`; sent as `included_response_ids` |
+page_size
+Optional. A number. form.list max 200; response.list max 1000.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on form.list as query, response.list as query, response.get as query.
 
-### `operation = webhook.register` | `trigger.listen`
+workspace_id
+Optional. Text. form.list workspace filter.
+Allowed values: text. Leave it empty to omit it.
+Also sent on form.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `form_id` | string | yes* | Else config |
-| `tag` | string | yes | Webhook name in the path |
-| `url` | string | yes | HTTPS callback. `trigger.listen`: SQ message-event URL only |
-| `enabled` | boolean | no | Default `true` |
-| `secret` | password | no | HMAC-SHA256 signing secret (`webhookSecret`) |
-| `verify_ssl` | boolean | no | Default `true`; self-signed not supported |
-| `form_response_partial` | boolean | no | Also deliver partials |
+included_response_ids
+Optional. Text. response.get: response token/id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is response.get.
 
-New webhook URLs must be `https`.
+since
+Optional. Text. response.list ISO-8601 or unix seconds.
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
 
-## Output fields (by operation)
+until
+Optional. Text. response.list ISO-8601 or unix seconds.
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
 
-### `form.list`
+before
+Optional. Text. response.list cursor (response token).
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `forms` | object[] | success | `id`, `title`, `last_updated_at`, `_links` |
-| `total_items` | number | success | Total |
-| `page_count` | number | success | Pages |
-| `error` | string | failure | |
+after
+Optional. Text. response.list cursor (response token).
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
 
-### `form.get` | `form.create`
+tag
+Optional. Text. Webhook name in the path for webhook.register.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is webhook.register.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx / 201 | `ok` |
-| `form_id` | string | success | Id |
-| `form` | object | success | Form JSON (no secrets) |
-| `error` | string | failure | Typeform `code` / `description` |
+url
+Optional. Text. HTTPS callback URL for webhook.register.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is webhook.register.
 
-### `response.list` | `response.get`
+enabled
+Optional. Yes or no. webhook.register. Default true.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on webhook.register as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `total_items` | number | success | Count |
-| `items` | object[] | success | Responses: `response_id`/`token`, `submitted_at`, `answers` (**PII**) |
-| `files` | file[] | file_upload answers | Platform `file` refs from `file_url` when requested |
-| `error` | string | failure | |
+secret
+Optional. Text. HMAC-SHA256 signing secret for webhook.register. Prefer a StudioQuack secret; never log.
+Allowed values: text. Leave it empty to omit it.
+Also sent on webhook.register as body.
 
-### `webhook.register` | `trigger.listen`
+sort_by
+Optional. Text. Query-string parameter sort_by for operation: form.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on form.list as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `tag` | string | success | Webhook tag |
-| `url` | string | success | Callback URL |
-| `enabled` | boolean | success | |
-| `error` | string | failure | Never return `secret` |
+order_by
+Optional. Text. Query-string parameter order_by for operation: form.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on form.list as query.
 
-## Legal
+workspace
+Optional. Text. Request-body parameter workspace for operation: form.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on form.create as body.
 
-- Developer platform: https://www.typeform.com/developers/ — get started https://developers.typeform.com/developers/get-started/
-- Create + Responses: **2 requests per second per Typeform account**. Webhook *delivery* is not that quota; failed deliveries retry up to **1 day**.
-- Respondent answers are PII (and may include payment/hidden fields). Customer owns the Typeform workspace, consent, and GDPR/CCPA basis. Minimize. Never log tokens, answers, or HMAC secrets.
-- EU data-center accounts must use the EU API host (residency).
-- Official-API-first: `api.typeform.com` / `api.eu.typeform.com` only. Do not scrape typeform.com UI.
+theme
+Optional. Text. Request-body parameter theme for operation: form.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on form.create as body.
 
-## Implementation notes
+hidden
+Optional. Text. Request-body parameter hidden for operation: form.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on form.create as body.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Header: `Authorization: Bearer {token}`, `Accept: application/json`.
-- Rate: token-bucket ~2 rps per account; on 429 wait `Retry-After` or 1 s. Do not tight-loop.
-- Body cap **1_000_000** bytes. Timeout default 25 s. File download: stream to `file` ref, per-file cap.
-- Inbound webhook: verify HMAC; map to BPMN message events. Do not persist raw bodies beyond the run.
-- 4xx/5xx → `{ error, http_status }` on OUTPUT. Truncate provider body (240 chars); redact Bearer.
-- Logs: operation, form_id, status, counts/sizes — never answers or tokens.
-- **DO NOT BUILD** in this task.
+settings
+Optional. An object. Request-body parameter settings for operation: form.create.
+Allowed values: an object. Leave it empty when you are not setting it.
+Also sent on form.create as body.
+
+response_type
+Optional. Text. Query-string parameter response_type for operation: response.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
+
+query
+Optional. Text. Query-string parameter query for operation: response.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
+
+sort
+Optional. Text. Query-string parameter sort for operation: response.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
+
+verify_ssl
+Optional. Text. Request-body parameter verify_ssl for operation: webhook.register.
+Allowed values: text. Leave it empty to omit it.
+Also sent on webhook.register as body.
+
+form_response_partial
+Optional. Text. Request-body parameter form_response_partial for operation: webhook.register.
+Allowed values: text. Leave it empty to omit it.
+Also sent on webhook.register as body.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Provider JSON. May contain PII, never log values.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+form.list (Form List)
+form.get (Form Get)
+form.create (Form Create)
+response.list (Response List)
+response.get (Response Get)
+webhook.register (Webhook Register)
+trigger.listen (Listen (Incoming))
+Default: form.list.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
+
+Access token
+Required. Secret text. Personal access token or OAuth access token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+API host
+Required. Text. Hostname only (no scheme). US: api.typeform.com. EU: api.eu.typeform.com. New EU DC: api.typeform.eu.
+Allowed values: text, unless the description above names a tighter set.
+Default: api.typeform.com.
+
+Form id
+Optional. Text. Default form id. Overridable on INPUT.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+Webhook Secret
+Optional. Secret text. Typeform webhook secret for constant-time Typeform-Signature (sha256=base64 text) verification. Never logged.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

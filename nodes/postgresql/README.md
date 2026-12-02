@@ -1,41 +1,153 @@
-# PostgreSQL
+PostgreSQL
 
-Run SQL against a customer-owned PostgreSQL database. Handler: `SqlDatabaseNode` (shared with the other SQL nodes) using the PostgreSQL JDBC (pgjdbc). Password is a secret; it is never logged or returned and is redacted from errors. Failures raise a BPMN error (`INVALID_INPUT`, `AUTH_FAILED`, `REQUEST_FAILED`) with `sql_state` and `vendor_code` in the error data.
+What this node is for
 
-## Operations
+This node runs SQL on a PostgreSQL database you own. It can query rows, run a statement and report how many rows changed, or insert a batch in one transaction.
 
-| operation | What it does | Output |
-|---|---|---|
-| `query` | Runs one SELECT with `?` parameters | `rows`, `columns`, `row_count`, `truncated` |
-| `execute` | Runs INSERT / UPDATE / DELETE / DDL / a procedure call | `affected_rows`, plus `rows` when the statement returns a result set |
-| `insert` | Batch-inserts `rows` into `table` in one transaction | `affected_rows`, `columns` |
+How it works
 
-Values are always bound as `?` parameters. Put flow data in `parameters` (or `rows`), never into the SQL text. Identifiers for `insert` are validated against `[A-Za-z_][A-Za-z0-9_$#]*` and quoted, for example `"orders"`.
+This node runs SQL on a PostgreSQL database you own. It can query rows, run a statement and report how many rows changed, or insert a batch in one transaction. Values bind as question-mark placeholders. PostgreSQL's own SQL uses dollar placeholders such as $1. This node uses a question mark, which is what the product sends to the driver. The connection URL is built from the host, port, and database settings so extra driver options cannot be injected. Password is a secret and is redacted from errors. Docs: https://www.postgresql.org/docs/current/
 
-## Configuration parameters
+Input port: input
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | query | no | What to run. EXACT: query (SELECT, returns rows) / execute (INSERT/UPDATE/DELETE/DDL or a call; returns affected_rows, plus rows when the statement returns a result set) / inser... |
-| `host` | string | yes |  | no | Database server hostname or IP. Purpose: TCP target. Accepted: hostname, IPv4 or [IPv6]; no scheme, port, path or ?options. Example: 'db.internal.example.com'. |
-| `port` | number | no | 5432 | no | TCP port. Default 5432. Accepted: 1–65535. |
-| `database` | string | yes | postgres | no | Database name. Purpose: the database to connect to. Accepted: letters, digits, _ $ # . - (max 128). Example: 'app'. |
-| `user` | string | yes |  | no | Database login name. Purpose: authenticates the session. Use a least-privilege account. |
-| `password` | password | yes |  | yes | Database password. Stored as a secret; never logged or returned. Redacted from error messages. |
-| `ssl_mode` | select | no | require | no | Transport encryption. EXACT: disable (plain TCP — loopback or private network only) / require (TLS, server certificate not verified) / verify-full (TLS, certificate chain verifi... |
-| `query` | longtext | no |  | no | SQL statement for query and execute. Purpose: one statement; use ? placeholders for values and put them in parameters — never concatenate input into SQL. Example: SELECT id, tot... |
-| `parameters` | list | no |  | no | Positional values for the ? placeholders, in order. Accepted: JSON array of strings, numbers, booleans or null; objects/arrays are sent as JSON text. Example: [42, 100.5]. |
-| `max_rows` | number | no | 1000 | no | Row cap for returned result sets. Purpose: bound memory and output size. Default 1000, max 10000. truncated=true when more rows existed. |
-| `table` | string | no |  | no | Target table for insert: table, schema.table or database.schema.table. Accepted: identifiers [A-Za-z_][A-Za-z0-9_$#]*; each part is quoted. Example: 'sales.orders'. |
-| `rows` | list | no |  | no | Rows for insert. Accepted: JSON array of objects (column → value), up to 10000. Columns are the union of all keys; a missing key inserts NULL. All rows commit together or roll b... |
-| `timeout_seconds` | number | no | 30 | no | Connect, login and statement timeout. Default 30, max 300. |
+This port is required. One SQL call. Non-blank fields override the node configuration. Do not put the password here. Example: {"operation":"query","query":"SELECT all columns FROM orders WHERE id = ?","parameters":[42]}.
 
-## Connection notes
+operation
 
-- The node builds the JDBC URL itself from `host`, `port` and `database`; driver options cannot be passed through these fields.
-- `ssl_mode`: `disable` (plain TCP), `require` (TLS without certificate verification), `verify-full` (TLS, chain checked against the JVM trust store, hostname verified). Use `disable` only on loopback or a private network.
-- Result sets are capped by `max_rows` (default 1000, max 10000); binary columns are base64 and LOBs are capped at 1 MiB.
+Overrides config operation when non-blank. EXACT: query, execute, insert.
+Text. Optional.
 
-## Legal
+query
 
-Customer-owned PostgreSQL. [PostgreSQL License](https://www.postgresql.org/about/licence/) of the server you run. StudioQuack does not host PostgreSQL. The customer is the controller of the data the workflow reads or writes (may include PHI). Use a least-privilege database account.
+SQL for query/execute with ? placeholders. Alias: sql.
+Text. Optional.
+
+parameters
+
+Positional values for the ? placeholders. Alias: params.
+List. Optional.
+
+table
+
+Target table for insert.
+Text. Optional.
+
+rows
+
+Array of column to value objects for insert.
+List. Optional.
+
+Output port: output
+
+This port is required. Success: {status:'ok', operation, rows?, columns?, row_count?, truncated?, affected_rows?, data:{value}}. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, REQUEST_FAILED) with data {sql_state, vendor_code} for SQL errors; secrets are redacted.
+
+status
+
+Present on success. EXACT value: 'ok'.
+Text. Optional.
+
+operation
+
+The operation that ran.
+Text. Optional.
+
+rows
+
+Result rows as column to value objects (query, or execute with a result set). Binary values are base64; LOBs are capped at 1 MiB.
+List. Optional.
+
+columns
+
+Column labels in result order (insert: the inserted columns).
+List. Optional.
+
+row_count
+
+Number of rows returned.
+Number. Optional. Default: 0.
+
+truncated
+
+true when max_rows cut the result set.
+Boolean. Optional. Default: false.
+
+affected_rows
+
+Rows changed by execute or insert.
+Number. Optional. Default: 0.
+
+data
+
+data.value = rows for queries, affected_rows otherwise. Never includes secrets.
+Object. Optional.
+
+Settings
+
+Operation
+
+What to run. EXACT: query (SELECT, returns rows), execute (INSERT/UPDATE/DELETE/DDL or a call; returns affected_rows, plus rows when the statement returns a result set), insert (batch-insert input rows into one table in one transaction). Input operation overrides this when non-blank.
+Stored as operation. Required. Choice. Default: query. Allowed values: query, execute, insert.
+
+Host
+
+Database server hostname or IP. Purpose: TCP target. Accepted: hostname, IPv4 or [IPv6]; no scheme, port, path or ?options. Example: 'db.internal.example.com'.
+Stored as host. Required. Text.
+
+Port
+
+TCP port. Default 5432. Accepted: 1 65535.
+Stored as port. Optional. Number. Default: 5432.
+
+Database
+
+Database name. Purpose: the database to connect to. Accepted: letters, digits, _ $ . - (max 128). Example: 'app'.
+Stored as database. Required. Text. Default: postgres.
+
+User
+
+Database login name. Purpose: authenticates the session. Use a least-privilege account.
+Stored as user. Required. Text.
+
+Password
+
+Database password. Stored as a secret; never logged or returned. Redacted from error messages.
+Stored as password. Required. Secret.
+
+SSL Mode
+
+Transport encryption. EXACT: disable (plain TCP, loopback or private network only), require (TLS, server certificate not verified), verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default require.
+Stored as ssl_mode. Optional. Choice. Default: require. Allowed values: disable, require, verify-full.
+
+SQL
+
+SQL statement for query and execute. Purpose: one statement; use ? placeholders for values and put them in parameters, never concatenate input into SQL. Example: SELECT id, total FROM "orders" WHERE customer_id = ? AND total > ?.
+Stored as query. Optional. Value.
+
+Parameters
+
+Positional values for the ? placeholders, in order. Accepted: JSON array of strings, numbers, booleans or null; objects/arrays are sent as JSON text. Example: [42, 100.5].
+Stored as parameters. Optional. List.
+
+Max Rows
+
+Row cap for returned result sets. Purpose: bound memory and output size. Default 1000, max 10000. truncated=true when more rows existed.
+Stored as max_rows. Optional. Number. Default: 1000.
+
+Table
+
+Target table for insert: table, schema.table or database.schema.table. Accepted: identifiers [A-Za-z_][A-Za-z0-9_$]; each part is quoted. Example: 'sales.orders'.
+Stored as table. Optional. Text.
+
+Rows
+
+Rows for insert. Accepted: JSON array of objects (column to value), up to 10000. Columns are the union of all keys; a missing key inserts NULL. All rows commit together or roll back together. Example: [{"id":1,"total":9.5}].
+Stored as rows. Optional. List.
+
+Timeout (seconds)
+
+Connect, login and statement timeout. Default 30, max 300.
+Stored as timeout_seconds. Optional. Number. Default: 30.
+
+When the call fails
+
+Success: {status:'ok', operation, rows?, columns?, row_count?, truncated?, affected_rows?, data:{value}}. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, REQUEST_FAILED) with data {sql_state, vendor_code} for SQL errors; secrets are redacted. Check the error on the error boundary event. INVALID_INPUT means a required field for that operation is missing. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service throttled the call. An error named HTTP_ and a status code means the service returned that status. REQUEST_FAILED means the call did not finish, including a timeout. On success, status is the word ok when this node reports HTTP success. Read data before you trust a body that can carry its own error.

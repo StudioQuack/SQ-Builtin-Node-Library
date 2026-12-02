@@ -1,47 +1,47 @@
-# Parallel Gateway
+PARALLEL GATEWAY
 
-## Overview
+What this node is for
+BPMN Parallel Gateway (AND): unconditional fork/join of sequence flows. All outgoing
+edges are taken together (fork) and all incoming edges must arrive before the join
+continues.
 
-Parallel Gateway (`parallel.gateway`) is the BPMN 2.0 Parallel Gateway (AND). Template version 1.0.0. Category: BPMN Gateways. Node type: `gateway`.
+How it works
+The engine also auto-inserts synthetic forks/joins for high-degree nodes. Gateways
+publish nothing; payloads bypass via the sealed execution context.
 
-BPMN Parallel Gateway (AND): unconditional fork/join of sequence flows. All outgoing edges are taken together (fork) and all incoming edges must arrive before the join continues. The engine also auto-inserts synthetic forks/joins for high-degree nodes. Gateways publish nothing; payloads bypass via the sealed execution context.
+Input port: in
+This port is required. Inbound sequence flow into the parallel gateway. Purpose: receive
+tokens for fork (one arrival) or join (all arrivals); DuckTape may map an upstream field
+onto msg (passthrough). Exact value set: sealed execution context plus optional advisory
+msg object. Usage example: connect upstream OUTPUTs to this INPUT for a join and map
+onto msg.
 
-## BPMN 2.0 semantics
+msg
+Purpose: inbound payload bypass into the sealed store, map an upstream field when this
+gateway should carry that binding. Exact value set: arbitrary JSON object (not emitted
+as an engine variable). Usage example: {"orderId":"O-1"}.
+This field is optional.
+Allowed values: an object.
 
-Notation is a diamond with a plus marker. A fork sends a token down every outgoing path. A join waits until every incoming path has arrived.
+Output port: out
+This port is required. Outbound sequence flow from the parallel gateway. Purpose:
+advisory documentation only, gateways publish nothing; all outgoing edges carry the
+sealed context forward unconditionally. Exact value set: advisory msg (object
+passthrough); condition is N/A for parallel. Usage example: {"msg":{}}.
 
-The catalog maps `parallel.gateway` to a `ParallelGateway`.
+msg
+Purpose: documentation that payloads bypass the gateway via the sealed store, the
+gateway publishes nothing. Exact value set: arbitrary JSON object (advisory only; not
+emitted as an engine variable). Usage example: {"orderId":"O-1"}.
+This field is optional.
+Allowed values: an object.
 
-## Ports
+Settings
 
-| Name | Direction | Value | Required | Connections |
-| --- | --- | --- | --- | --- |
-| In | INPUT | `in` | yes | unlimited |
-| Out | OUTPUT | `out` | yes | unlimited |
+This node has no settings.
 
-### In
-
-Inbound sequence flow into the parallel gateway. Purpose: receive tokens for fork (one arrival) or join (all arrivals); DuckTape may map an upstream field onto msg (passthrough). Exact value set: sealed execution context plus optional advisory msg object. Usage example: connect upstream OUTPUTs to this INPUT for a join and map onto msg.
-
-| Field | Label | Type | Required | Meaning |
-| --- | --- | --- | --- | --- |
-| `msg` | Message (passthrough) | object | no | Purpose: inbound payload bypass into the sealed store — map an upstream field when this gateway should carry that binding. Exact value set: arbitrary JSON object (not emitted as an engine variable). Usage example: {"orderId":"O-1"}. |
-
-### Out
-
-Outbound sequence flow from the parallel gateway. Purpose: advisory documentation only — gateways publish nothing; all outgoing edges carry the sealed context forward unconditionally. Exact value set: advisory msg (object passthrough); condition is N/A for parallel. Usage example: {"msg":{}}.
-
-| Field | Label | Type | Required | Meaning |
-| --- | --- | --- | --- | --- |
-| `msg` | Message (passthrough advisory) | object | no | Purpose: documentation that payloads bypass the gateway via the sealed store — the gateway publishes nothing. Exact value set: arbitrary JSON object (advisory only; not emitted as an engine variable). Usage example: {"orderId":"O-1"}. |
-
-## Configuration Parameters
-
-Parallel Gateway has no configuration parameters.
-
-## Usage notes
-
-- Use one parallel gateway to fork, and a second to join. The join continues only after every incoming path has arrived.
-- Do not put conditions on the outgoing edges. Every edge is taken.
-- The gateway publishes nothing. Downstream nodes read the sealed execution context of the nodes that already ran.
-- The template records a small footprint for this node: 1 CPU, 256 MB RAM, 128 MB disk.
+When the call fails
+When this step does not continue, read the run error. Then check every required setting
+and every required input field above. A name or code that must match another node has to
+match character for character. A gateway with no true branch and no default fails the
+run.

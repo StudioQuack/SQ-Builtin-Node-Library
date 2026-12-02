@@ -1,135 +1,267 @@
-# SEMrush
+SEMRUSH
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/semrush/`
-- **Researched:** 2026-08-20
-- **Official API:** Semrush Analytics / Standard API **v3** (SEO reports on `https://api.semrush.com/`) + Backlinks **v4** (`/apis/v4/backlinks/v1/overview`) + Trends **v3** Traffic Summary. Docs last updated **2026-08-05** (overview) / **2026-07-15** (overview reports).
-- **Docs:** https://developer.semrush.com/api/v4/introduction/semrush-api-overview/ · https://developer.semrush.com/api/v3/seo/overview-reports/ · https://developer.semrush.com/api/v3/analytics/domain-reports/ · https://developer.semrush.com/api/v4/seo/backlinks/ · https://developer.semrush.com/api/v3/trends/api-reference/ · https://developer.semrush.com/api/projects/position-tracking/ · https://developer.semrush.com/api/v4/introduction/api-usage-restrictions/
-- **Auth:** API key query param `key` — secret binding: `api_key`
+What this node is for
 
-## Scope
+Official Semrush Analytics v3 + Backlinks v4 + Trends v3 + Projects Position Tracking at
+https://api.semrush.com. Auth: query key. Calls consume API units.
 
-One node for Semrush **Analytics** reports the catalog lists. Calls consume **API units** (Standard) or Trends units. Do not scrape semrush.com HTML. Do not republish raw datasets to third parties (operator’s contract + Content Policy). Projects Position Tracking (`project.keyword.add`, `project.positionTracking.enable`) are Standard **Projects API** — include only those two project verbs from the catalog.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `domain.overview` | GET | `https://api.semrush.com/?type=domain_rank` | One-database Domain Overview (10 units/line live; 50 historical) |
-| `domain.organic` | GET | `https://api.semrush.com/?type=domain_organic` | Organic keywords for a domain |
-| `domain.adwords` | GET | `https://api.semrush.com/?type=domain_adwords` | Paid keywords |
-| `phrase.this` | GET | `https://api.semrush.com/?type=phrase_this` | Keyword overview for one phrase |
-| `backlinks.overview` | GET | `https://api.semrush.com/apis/v4/backlinks/v1/overview` | v4 backlink aggregates (v3 `/analytics/v1/` is deprecated) |
-| `traffic.summary` | GET | `https://api.semrush.com/analytics/ta/api/v3/summary` | Trends Traffic Summary (1 unit/line) |
-| `project.keyword.add` | PUT | `https://api.semrush.com/management/v1/projects/{campaignID}/keywords?key=` | Add keywords to an existing Position Tracking campaign |
-| `project.positionTracking.enable` | POST | `https://api.semrush.com/management/v1/projects/{projectID}/tracking/enable?key=` | Enable Position Tracking on a project |
+The node sends the API key as a query parameter named key.
 
-`domain.overview` with all databases uses `type=domain_ranks` when input `database` is omitted (official). Prefer `domain_rank` + required `database` to control unit burn.
+Calls go to https://api.semrush.com.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 60
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `domain.overview` | no | |
-| `api_key` | password | yes | empty | yes | Query `key=`. Never on INPUT |
-| `default_database` | string | no | `us` | no | Regional DB code (e.g. `us`, `uk`) |
-| `timeout_seconds` | number | no | `60` | no | Reports can be large |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, rows, … }` or `{ error }` | Parse CSV/JSON; do not log full row PII (rare) |
+Operations
 
-FUNCTION ports: none.
+domain.overview
+One-database Domain Overview (10 units/line live; 50 historical). The node calls GET
+https://api.semrush.com/?type=domain_rank. Required: domain. The query string includes
+domain, database, display_limit, display_offset, display_date, export_columns,
+display_sort, and display_filter.
 
-## Input fields (by operation)
+domain.organic
+Organic keywords for a domain. The node calls GET
+https://api.semrush.com/?type=domain_organic. Required: domain. The query string
+includes domain, database, display_limit, display_offset, display_date, export_columns,
+display_sort, and display_filter.
 
-### Shared Analytics GET (`domain.*`, `phrase.this`)
+domain.adwords
+Paid keywords. The node calls GET https://api.semrush.com/?type=domain_adwords.
+Required: domain. The query string includes domain, database, display_limit,
+display_offset, display_date, export_columns, display_sort, and display_filter.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `domain` | string | domain.* | Hostname without scheme |
-| `phrase` | string | phrase.this | Keyword |
-| `database` | string | overview one-DB / organic / adwords / phrase | Regional DB |
-| `display_limit` | number | no | Official query `display_limit` |
-| `display_offset` | number | no | Pagination |
-| `display_date` | string | no | Historical `YYYYMM15` (costs **5×** units on many reports) |
-| `export_columns` | string | no | Comma-separated column codes |
-| `display_sort` | string | no | Official sort token |
-| `display_filter` | string | no | Official filter expression |
+phrase.this
+Keyword overview for one phrase. The node calls GET
+https://api.semrush.com/?type=phrase_this. Required: phrase. The query string includes
+phrase, database, display_limit, display_offset, display_date, export_columns,
+display_sort, and display_filter.
 
-### `backlinks.overview`
+backlinks.overview
+v4 backlink aggregates (v3 /analytics/v1/ is deprecated). The node calls GET
+https://api.semrush.com/apis/v4/backlinks/v1/overview. Required: target and target_type.
+The query string includes target, target_type, and export_columns.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target` | string | yes | Domain or URL (max 2000 chars) |
-| `target_type` | string | yes | `ROOT_DOMAIN` \| `SUBDOMAIN` \| `SUBFOLDER` \| `PAGE` |
-| `export_columns` | string | no | Subset of v4 fields |
+traffic.summary
+Trends Traffic Summary (1 unit/line). The node calls GET
+https://api.semrush.com/analytics/ta/api/v3/summary. Required: targets. The query string
+includes targets, display_date, country, and export_columns.
 
-### `traffic.summary`
+project.keyword.add
+Add keywords to an existing Position Tracking campaign. The node calls PUT
+https://api.semrush.com/management/v1/projects/{campaign_id}/keywords. Text in braces is
+filled from the setting or the input field with that name. Required: campaign_id. The
+body also includes phrase, keywords, database, and project_id when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `targets` | string | yes | Comma-separated domains (max 200) |
-| `display_date` | string | no | `YYYY-MM-01` |
-| `country` | string | no | Country filter |
-| `export_columns` | string | no | Default visits/users columns |
+project.positionTracking.enable
+Enable Position Tracking on a project. The node calls POST
+https://api.semrush.com/management/v1/projects/{project_id}/tracking/enable. Text in
+braces is filled from the setting or the input field with that name. Required:
+project_id. The body also includes url, tracking_url_type, location_id, database, and
+phrase when those values are set.
 
-### `project.keyword.add`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_id` | string | yes | `{projectId}_{campaignId}` from the Position Tracking URL (official) |
-| `keywords` | array | yes | Official body `{ "keywords": [ { "keyword": "…", "tags": ["…"] } ] }` |
+This port is required. Send one object.
+Per-operation fields. Do not put secrets (key) here.
 
-### `project.positionTracking.enable`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: domain.overview, domain.organic, domain.adwords, phrase.this,
+backlinks.overview, traffic.summary, project.keyword.add, and
+project.positionTracking.enable. Default is domain.overview.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `project_id` | string | yes | Path `{projectID}` |
-| `tracking_url_type` | string | yes | `rootdomain` \| `subdomain` \| `subfolder` \| `url` |
-| `tracking_url` | string | yes | Tracked URL |
-| `location_id` | number | yes | From Universal location search |
-| `weekly_notification` | boolean | no | Default true |
-| `timezone` | number | no | Official integer timezone |
-| `device` | string | no | `desktop` \| `phone` \| `tablet` |
-| `business_name` | string | no | |
+domain
+Hostname without scheme. Required for domain operations. Required for domain.overview,
+domain.organic, and domain.adwords.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-JSON POST to enable (100 API units per request). Docs: https://developer.semrush.com/api/projects/position-tracking/ (fetched 2026-08-20).
+phrase
+Keyword for phrase.this and project.keyword.add. Required for phrase.this.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+database
+Regional DB code (us, uk,.). Required for one-DB overview/organic/adwords/phrase. Used
+when the operation is domain.overview, domain.organic, domain.adwords, phrase.this,
+project.keyword.add, and project.positionTracking.enable.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `format` | string | 2xx | `csv` or `json` |
-| `rows` | array | Analytics 2xx | Parsed objects (header → values). Cap **100_000** rows then `{ error }` |
-| `raw_truncated` | boolean | cap hit | |
-| `overview` | object | backlinks | v4 aggregate metrics |
-| `error` | string | ERROR / 4xx / units | Include unit/auth errors from body |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | |
+display_limit
+Analytics display_limit (rows) on domain operations and phrase.this. Example: 10. Used
+when the operation is domain.overview, domain.organic, domain.adwords, and phrase.this.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-Semrush often returns HTTP 200 with an `ERROR` line in CSV (`ERROR 50 :: NOTHING FOUND`, invalid key, insufficient units). Treat `ERROR` prefix as `{ error }`, not success.
+display_offset
+Analytics display_offset on domain operations and phrase.this. Used when the operation
+is domain.overview, domain.organic, domain.adwords, and phrase.this.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-## Legal
+display_date
+Historical date. Analytics YYYYMM15 (often 5× units). Trends YYYY-MM-01. Used when the
+operation is domain.overview, domain.organic, domain.adwords, phrase.this, and
+traffic.summary.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Terms: https://www.semrush.com/company/legal/terms-of-service/
-- Content Policy: https://www.semrush.com/company/legal/content-policy/ — Semrush content may not be copied, reproduced, **republished**, or distributed unless authorized.
-- API restrictions (2026-08-05): **10 requests/second**, **10 simultaneous** requests per account; **do not cache API data longer than one month** without written consent (ToS §3.3).
-- Standard API needs a Business/Advanced plan **plus purchased API units**. Trends Summary uses Trends units (not the same pool).
-- Tools with **external end users** need Semrush sales approval (`sales@semrush.com`). This node is for the **operator’s** Semrush account only.
-- Do not feed raw Semrush datasets into model training (ToS restriction on using Services content to train AI except official Semrush integrations).
+export_columns
+Comma-separated column codes. Subset of v4 fields. Default visits/users columns. Used
+when the operation is domain.overview, domain.organic, domain.adwords, phrase.this,
+backlinks.overview, and traffic.summary.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+display_sort
+Official sort token. Used when the operation is domain.overview, domain.organic,
+domain.adwords, and phrase.this.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK HTTP GET/PUT/POST. Put `api_key` only in query `key` (or official header if v4 requires it — follow live backlinks doc). Never log the key (redact query string).
-- Rate: serialize to ≤ **10 rps**. On 429 wait `Retry-After` or 1 s.
-- `display_limit` default **10** in this node even if Semrush defaults to 10_000 — unit protection. Operator may raise up to cap.
-- Timeout **60 s**. Response size cap **5_000_000** bytes; fail closed.
-- Retry: 5xx twice; do not retry `ERROR` insufficient units.
-- Empty key / empty domain → `{ error }`, no HTTP.
-- Parse CSV with `;` delimiter as in official examples.
+display_filter
+Official filter expression. Used when the operation is domain.overview, domain.organic,
+domain.adwords, and phrase.this.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+target
+backlinks.overview domain or URL (max 2000 chars). Required for backlinks.overview.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+target_type
+backlinks.overview: ROOT_DOMAIN, SUBDOMAIN, SUBFOLDER, PAGE. Required for
+backlinks.overview.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+targets
+traffic.summary comma-separated domains (max 200). Required for traffic.summary.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+country
+traffic.summary country filter. Used when the operation is traffic.summary.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+project_id
+Semrush project id for positionTracking.enable. Required for
+project.positionTracking.enable.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+campaign_id
+Position Tracking campaign id (projectId_campaignNumber) for project.keyword.add.
+Required for project.keyword.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+keywords
+Keyword strings for project.keyword.add. Official body keywords[]. Example:
+["studioquack", "workflow automation"]. Used when the operation is project.keyword.add.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+url
+Tracking URL for project.positionTracking.enable. Used when the operation is
+project.positionTracking.enable.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+tracking_url_type
+Official tracking URL type for enable. Used when the operation is
+project.positionTracking.enable.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+location_id
+Location id for position tracking enable. From Universal location search. Used when the
+operation is project.positionTracking.enable.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON).
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. PII may be present, do not log bodies.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: domain.overview, domain.organic, domain.adwords, phrase.this,
+backlinks.overview, traffic.summary, project.keyword.add, and
+project.positionTracking.enable. Default is domain.overview.
+
+API key
+Stored as key. Semrush API key. Sent as query key=. Do not put it on the input. Profile
+to API keys. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Database
+Regional DB code sent as query database when input.database is blank (e.g. us, uk).
+Optional. The value is text.
+Allowed values: text. Default is us.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; 0 or less uses the
+default timeout.
+Optional. The value is a number.
+Allowed values: a number. Default is 60.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

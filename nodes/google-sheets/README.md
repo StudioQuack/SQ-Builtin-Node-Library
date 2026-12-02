@@ -1,165 +1,178 @@
-# Google Sheets
+GOOGLE SHEETS
 
-In-process StudioQuack builtin (`templateId` `8a614338-622c-4b2e-b00b-87cf4fa53fa7`, override with `SQ_TEMPLATE_ID_GOOGLE_SHEETS`). Handler: `com.studioquack.nodelibrary.nodes.data.GoogleSheetsNode`.
+What this node is for
 
-## Overview
+This node reads and writes a Google Sheet with a Google Cloud service account. Share the spreadsheet with the service account email. Viewer is enough to read. Editor is required to write, append, or clear. Read and write Google Sheets via Sheets API v4 using a Google Cloud service-account JWT (RS256 bearer grant; no end-user OAuth). Official quota is 300 read and 300 write requests/minute per project, plus 60 read and 60 write requests/minute per user per project (a service account counts as one user).
 
-The node reads and writes a Google spreadsheet through the **official Google Sheets API v4** (`https://sheets.googleapis.com/v4/spreadsheets`). Auth is a **Google Cloud service account** using OAuth 2.0 JWT bearer grant (**RS256**, PKCS8 PEM). There is no end-user OAuth consent screen, no Google client library, and no PyJWT — the handler signs with JDK `KeyFactory` / `Signature` (`SHA256withRSA`).
+How it works
 
-Share the target spreadsheet with the service account’s `client_email` or every API call returns HTTP 403.
+Put the service account key JSON in settings and share the spreadsheet with that account's email. Choose an action. A spreadsheet id on the input overrides the setting. Read and batch read return cell values. Write and append send a two-dimensional list of cells. USER_ENTERED parses formulas and dates the way the sheet UI does. RAW stores the text as you sent it. Append INSERT_ROWS inserts new rows. OVERWRITE writes into the existing grid.
 
-Provider docs:
+Input port: input
 
-- Sheets API v4: [developers.google.com/sheets/api](https://developers.google.com/sheets/api)
-- REST reference: [developers.google.com/sheets/api/reference/rest](https://developers.google.com/sheets/api/reference/rest)
-- Service-account JWT: [developers.google.com/identity/protocols/oauth2/service-account](https://developers.google.com/identity/protocols/oauth2/service-account)
-- Enable the API: [Google Cloud Console](https://console.cloud.google.com/) → APIs & Services → Library → Google Sheets API
-- Google APIs Terms of Service: [developers.google.com/terms](https://developers.google.com/terms)
-- Authorization / scopes: [Sheets API authorizing](https://developers.google.com/workspace/sheets/api/guides/authorizing)
+This port is required. Send one object. One Sheets API v4 operation. Required object (delivered as the input. Choose action, then supply the fields that action needs: range (read/write/append/clear), ranges[] (batch_read), values[][] (write/append). Optional spreadsheet_id overrides the instance config. Optional value_input_option / insert_data_option apply only to write/append. Example: {"action":"read","range":"Sheet1!A1:D10"}.
 
-Typical quota: **300 read and 300 write requests/minute per project**, plus **60 read and 60 write requests/minute per user per project** (https://developers.google.com/workspace/sheets/api/limits). A service account counts as one user. `jobType` is `custom-script-executor`. Needs outbound HTTPS to `oauth2.googleapis.com` and `sheets.googleapis.com`.
+action
+Which Sheets API v4 call to run. EXACT accepted values (case-sensitive): 'read' (default; GET /{spreadsheetId}/values/{range} with valueRenderOption=FORMATTED_VALUE and dateTimeRenderOption=FORMATTED_STRING), 'batch_read' (GET /{spreadsheetId}/values:batchGet with repeated ranges= query params), 'write' (PUT /{spreadsheetId}/values/{range} overwrite), 'append' (POST /{spreadsheetId}/values/{range}:append), 'clear' (POST /{spreadsheetId}/values/{range}:clear body {}), 'get_metadata' (GET /{spreadsheetId}?fields=spreadsheetId,properties.title,sheets.properties). Any other string raises INVALID_INPUT 'Unknown action: the value. Use read, batch_read, write, append, clear, or get_metadata.'. Example: 'read'.
+Optional. Text.
+Allowed values: read, batch_read, write, append, clear, or get_metadata.
 
-The OUTPUT port value is a **map** of the schema fields on success.
+spreadsheet_id
+Spreadsheet id for THIS invoke. Overrides configuration spreadsheet_id when non-blank. Purpose: identify the workbook. Extract the path segment from https://docs.google.com/spreadsheets/d/{THIS_PART}/edit. EXACT accepted values: a string of A-Z a-z 0-9 _ - only, length >= 20, not containing PLACEHOLDER / YOUR_ / EXAMPLE / TODO (case-insensitive). Typical length ~44. Blank/omitted falls back to config. Invalid values fail with 'Invalid spreadsheet_id: …'. Example: '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms'.
+Optional. Text.
+Allowed values: a string of A-Z a-z 0-9 _ - only, length >= 20, not containing PLACEHOLDER / YOUR_ / EXAMPLE / TODO (case-insensitive).
 
-## Ports
+range
+A1 notation range for read, write, append, and clear. Ignored by batch_read (use ranges) and get_metadata. Purpose: select cells. EXACT accepted values: Google A1 strings such as 'Sheet1!A1:D10', 'Sheet1!A:D', 'Keywords_Market!A2:D100', or a named range. this node path-encodes the range (quote safe='') so Sheet1!A1:D10 becomes Sheet1%21A1%3AD10. Required for read/write/append/clear; missing read then "range is required for read action (e.g., 'Sheet1!A1:D10').". Example: 'Sheet1!A1:D10'.
+Optional. Text.
+Allowed values: Google A1 strings such as 'Sheet1!A1:D10', 'Sheet1!A:D', 'Keywords_Market!A2:D100', or a named range.
 
-| Port | Direction | Type | Required | Data flow |
-| --- | --- | --- | --- | --- |
-| `input` | INPUT | object | yes | Action + A1 ranges / 2D `values`. Optional `spreadsheet_id` overrides instance config. Service-account JSON is **not** on this port. |
-| `output` | OUTPUT | object | yes | Success object. Secrets redacted to `***`. |
+ranges
+List of A1 notation ranges for batch_read only. Purpose: fetch several ranges in one HTTP call. EXACT accepted values: a JSON array of strings (must be a list; a comma-separated string is rejected). Each element is one A1 range like range. Required for batch_read; missing/non-list/empty then 'ranges (list of A1 notation strings) is required for batch_read.'. Ignored for other actions. Example: ['Sheet1!A:D', 'Sheet2!A1:B20', 'Summary!A1'].
+Optional. List.
+Allowed values: a JSON array of strings (must be a list; a comma-separated string is rejected).
 
-`DataSupport.readInput` unwraps `inputVariables.input`. Failures raise a BPMN error. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted.
+values
+2D array of cell values for write and append. Purpose: the rows to store. EXACT accepted values: a JSON array of rows, each row a JSON array of cells (string, number, boolean, or empty). Empty list / omitted is treated as missing. Required together with range for write ('range and values (2D array) are required for write action.') and append (same wording with 'append'). Ignored for read/batch_read/clear/get_metadata. Example: [['Name','Score'],['Ada',98],['Bob',71]].
+Optional. List.
+Allowed values: a JSON array of rows, each row a JSON array of cells (string, number, boolean, or empty).
 
-### `input` schema
+value_input_option
+How Google interprets write/append cell input (Sheets valueInputOption). EXACT accepted values: 'USER_ENTERED' (default; formulas like =SUM(A1:A2), dates, and numbers are parsed as if typed in the UI) or 'RAW' (store the literal string/number with no parsing). Blank/omitted then USER_ENTERED. Ignored for read/batch_read/clear/get_metadata. Other strings are forwarded to the API and typically yield HTTP 400. Example: 'USER_ENTERED'.
+Optional. Text.
+Allowed values: 'USER_ENTERED' (default; formulas like =SUM(A1:A2), dates, and numbers are parsed as if typed in the UI) or 'RAW' (store the literal string/number with no parsing).
 
-| Field | Type | Required | Default | Accepted values | Purpose |
-| --- | --- | --- | --- | --- | --- |
-| `action` | string | no | `read` | `read` \| `batch_read` \| `write` \| `append` \| `clear` \| `get_metadata` (case-sensitive) | Which Sheets v4 call to run. Other strings → `INVALID_INPUT` `Unknown action: …`. |
-| `spreadsheet_id` | string | if config blank | config `spreadsheet_id` | `[A-Za-z0-9_-]+`, length ≥ 20, must not contain `PLACEHOLDER` / `YOUR_` / `EXAMPLE` / `TODO` (case-insensitive). Typical ~44 chars from `docs.google.com/spreadsheets/d/{THIS}/edit` | Workbook id for this invoke. |
-| `range` | string | `read`, `write`, `append`, `clear` | — | A1 notation (`Sheet1!A1:D10`, `Sheet1!A:D`, named range). Path-encoded (`!` → `%21`, `:` → `%3A`) | Cell window. Ignored by `batch_read` / `get_metadata`. |
-| `ranges` | list | `batch_read` | — | JSON **array** of A1 strings (a CSV string is rejected) | Repeated `ranges=` on `values:batchGet`. |
-| `values` | list | `write`, `append` | — | 2D JSON array of rows; cells string/number/boolean/empty | Body `values` with `majorDimension=ROWS`. Empty/omitted → missing. |
-| `value_input_option` | string | no | `USER_ENTERED` | `USER_ENTERED` (formulas/dates parsed as typed) \| `RAW` (store literals) | Sheets `valueInputOption` on write/append. Other strings are forwarded (typically HTTP 400). |
-| `insert_data_option` | string | no | `INSERT_ROWS` | `INSERT_ROWS` \| `OVERWRITE` | Sheets `insertDataOption` on **append** only. |
+insert_data_option
+Where append places new rows (Sheets insertDataOption). EXACT accepted values: 'INSERT_ROWS' (default; insert new rows for the data) or 'OVERWRITE' (write into the existing grid starting at the range, overwriting cells). Blank/omitted then INSERT_ROWS. Used only for action='append'. Other strings are forwarded to the API and typically yield HTTP 400. Example: 'INSERT_ROWS'.
+Optional. Text.
+Allowed values: 'INSERT_ROWS' (default; insert new rows for the data) or 'OVERWRITE' (write into the existing grid starting at the range, overwriting cells).
 
-### `output` schema
+Output port: output
 
-| Field | Type | When present | Purpose |
-| --- | --- | --- | --- |
-| `status` | string | success | Always `ok`. |
-| `read_range` | string | `read` | A1 range Google returned (may expand `A:D`). |
-| `major_dimension` | string | `read` | `ROWS` (default) or `COLUMNS`. |
-| `cell_data` | array | `read` | 2D formatted values (`FORMATTED_VALUE` / `FORMATTED_STRING`). `[]` if empty. |
-| `rows_returned` | number | `read` | `len(cell_data)`. |
-| `ranges_returned` | number | `batch_read` | `len(value_ranges)`. |
-| `value_ranges` | array | `batch_read` | `{range, values, rows_returned}` per requested range. |
-| `updated_range` | string | `write`, `append` | Google `updatedRange` / `updates.updatedRange`. |
-| `updated_rows` | number | `write`, `append` | Rows reported updated (0 if omitted). |
-| `updated_columns` | number | `write` only | Columns reported updated. |
-| `updated_cells` | number | `write`, `append` | Cells reported updated. |
-| `cleared_range` | string | `clear` | `clearedRange`, else the requested range. |
-| `title` | string | `get_metadata` | Workbook `properties.title`. |
-| `sheets_count` | number | `get_metadata` | Worksheet count. |
-| `sheets` | array | `get_metadata` | `{sheet_id, title, index, row_count, column_count}`. |
+This port is required. You receive one object. Operation result map. Success objects always include status='ok' plus action-specific fields below. Secrets (private_key, JWT, access_token, raw key JSON) are redacted to redacted. Example success: {"status":"ok","read_range":"Sheet1!A1:D10","major_dimension":"ROWS","cell_data":[["A"]],"rows_returned":1}. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
 
-## Configuration parameters
+status
+Present on success. EXACT accepted value: 'ok'. Example: 'ok'.
+Present on success. Text.
+Allowed values: 'ok'.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `service_account_json` | password | yes |  | yes | Google Cloud service-account key (Required). Purpose: mint a per-request OAuth access token via JWT RS256 (iss=client_email, scope=https://www.googleapis.com/auth/spreadsheets, ... |
-| `spreadsheet_id` | string | no |  | no | Default workbook id when input.spreadsheet_id is blank. INPUT wins. |
-| `action` | select | yes | read | no | read, batch_read, write, append, clear, get_metadata. INPUT action wins. |
-| `range` | string | no |  | no | A1 range for read, write, append, and clear. INPUT wins. |
-| `ranges` | list | no |  | no | JSON array of A1 ranges for batch_read. INPUT wins. |
-| `values` | list | no |  | no | 2D JSON array for write and append. INPUT wins. |
-| `value_input_option` | string | no |  | no | write/append. USER_ENTERED or RAW. Empty uses USER_ENTERED. |
-| `insert_data_option` | string | no |  | no | append only. INSERT_ROWS or OVERWRITE. Empty uses INSERT_ROWS. |
-| `timeout_seconds` | number | no | 25 | no | Per-HTTP connect+read timeout for the token POST and every Sheets call. |
+read_range
+A1 range Google actually returned for action='read' (may expand Sheet1!A:D to Sheet1!A1:D100). Purpose: confirm which cells were read. Example: 'Sheet1!A1:D10'. Absent for other actions.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-## How it works
+major_dimension
+Orientation of cell_data for action='read'. EXACT values from the API: 'ROWS' (default when omitted) or 'COLUMNS'. This node always requests majorDimension ROWS on write/append. Example: 'ROWS'.
+Present when the result includes it. Text.
+Allowed values: from the API: 'ROWS' (default when omitted) or 'COLUMNS'.
 
-1. Dispatch: POST `/invoke` with `templateId` `8a614338-622c-4b2e-b00b-87cf4fa53fa7` → `GoogleSheetsNode`.
-2. Read `service_account_json` (required), `spreadsheet_id`, `timeout_seconds`. Parse the key as JSON object. Validate spreadsheet id (length, charset, reject placeholder tokens).
-3. **JWT RS256 (JDK only):**
-   - Load PKCS8 PEM via `KeyFactory.getInstance("RSA")` + `PKCS8EncodedKeySpec` (literal `\n` in the JSON string is expanded to newlines).
-   - Compact JWS: `base64url({"alg":"RS256","typ":"JWT"}).base64url(payload).base64url(SHA256withRSA)`.
-   - Payload: `iss=client_email`, `scope=https://www.googleapis.com/auth/spreadsheets`, `aud=https://oauth2.googleapis.com/token`, `iat=now`, `exp=now+3600`.
-4. **Token exchange:** POST `application/x-www-form-urlencoded` to `https://oauth2.googleapis.com/token` with `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` and `assertion=<jwt>`. Read `access_token`. **The token is not cached** (stack-local only; next invoke signs again).
-5. Sheets call with `Authorization: Bearer <token>`:
-   - `read` → `GET /v4/spreadsheets/{id}/values/{range}?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`
-   - `batch_read` → `GET /v4/spreadsheets/{id}/values:batchGet?ranges=…`
-   - `write` → `PUT /v4/spreadsheets/{id}/values/{range}?valueInputOption=…`
-   - `append` → `POST /v4/spreadsheets/{id}/values/{range}:append?valueInputOption=…&insertDataOption=…`
-   - `clear` → `POST /v4/spreadsheets/{id}/values/{range}:clear` body `{}`
-   - `get_metadata` → `GET /v4/spreadsheets/{id}?fields=spreadsheetId,properties.title,sheets.properties`
-6. **OUTPUT is the result map.** `dump()` does `DataSupport.ports(body)`. Failures raise a BPMN error (secrets redacted).
+cell_data
+2D array of formatted cell values for action='read' (valueRenderOption=FORMATTED_VALUE, dates as FORMATTED_STRING). Empty array [] when the range has no values. Each inner array is one row. Example: [['Name','Score'],['Ada','98']]. Absent for other actions.
+Present when the result includes it. List.
+Allowed values: A list.
 
-`private_key`, the JWT assertion, `access_token`, and the raw key JSON are added to the redact list and replaced with `***` if they leak into an error string. They are never logged.
+rows_returned
+Count of rows in cell_data for action='read' (len(values), integer >= 0). Example: 12. Absent for other actions (batch_read uses per-range rows_returned inside value_ranges).
+Present when the result includes it. Number.
+Allowed values: A number.
 
-## Security & legal
+ranges_returned
+Number of entries in value_ranges for action='batch_read' (integer >= 0). Example: 2. Absent for other actions.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-This is an **official** Google API. Use is subject to the [Google APIs Terms of Service](https://developers.google.com/terms) and [Sheets API authorization](https://developers.google.com/workspace/sheets/api/guides/authorizing) (scope `https://www.googleapis.com/auth/spreadsheets`).
+value_ranges
+Array of per-range objects for action='batch_read'. Each object: range (string A1), values (2D array, [] if empty), rows_returned (number). Example: [{"range":"Sheet1!A1:B2","values":[["a","b"]],"rows_returned":1}]. Absent for other actions.
+Present when the result includes it. List.
+Allowed values: A list.
 
-- **`service_account_json` is a secret.** Store it only in `configurationParameters` (password). Never put it on `input`, in engine variables, in logs, or in a downstream FUNCTION payload. A leaked key can read/write every spreadsheet shared with that `client_email`.
-- Tokens are minted per invoke and never stored on the instance or in static fields (tenant isolation).
-- Share the workbook with the least privilege that works (Viewer vs Editor). Do not grant the service account domain-wide delegation unless the customer’s Google admin has a separate, documented need.
-- Typical quota: 300 reads and 300 writes/min per project; 60 reads and 60 writes/min per user per project (https://developers.google.com/workspace/sheets/api/limits). HTTP 403 usually means the sheet is not shared or the Sheets API is not enabled; HTTP 429 is quota — back off.
-- Spreadsheet contents may include personal data. Outbound calls leave the customer sandbox toward Google; the customer is the Google Cloud project owner and the data controller for that sheet.
-- PHI: do not put electronic protected health information in a Google Sheet unless the customer’s Google Cloud / BAA posture covers that project. This node does not add extra encryption beyond TLS to Google.
+updated_range
+A1 range Google reports as written for action='write' (updatedRange) or action='append' (updates.updatedRange). Empty string if the API omitted it. Example: 'Sheet1!A1:B3'. Absent for read/clear/get_metadata.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-## Examples
+updated_rows
+Row count reported updated for action='write' (updatedRows) or action='append' (updates.updatedRows). Default 0 when omitted. Example: 3.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-Instance config: `service_account_json` = the key file contents, `spreadsheet_id` = the workbook id, `timeout_seconds` = 25.
+updated_columns
+Column count reported updated for action='write' only (updatedColumns). Default 0 when omitted. Absent for append (python does not surface it). Example: 4.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-### `read`
+updated_cells
+Cell count reported updated for action='write' (updatedCells) or action='append' (updates.updatedCells). Default 0 when omitted. Example: 12.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-Input:
+cleared_range
+A1 range Google reports as cleared for action='clear' (clearedRange, falling back to the requested range). Example: 'Sheet1!A1:D10'. Absent for other actions.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-```json
-{
-  "action": "read",
-  "range": "Sheet1!A1:D10"
-}
-```
+title
+Workbook title for action='get_metadata' (properties.title). Empty string when omitted. Example: 'Q3 Market Keywords'. Absent for other actions.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-OUTPUT port map:
+sheets_count
+Number of worksheets in the workbook for action='get_metadata' (len(sheets)). Integer >= 0. Example: 3.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-```json
-{
-  "status": "ok",
-  "read_range": "Sheet1!A1:D10",
-  "major_dimension": "ROWS",
-  "cell_data": [["Name", "Score"], ["Ada", "98"]],
-  "rows_returned": 2
-}
-```
+sheets
+Worksheet list for action='get_metadata'. Each object: sheet_id (number, Sheets sheetId), title (string), index (number, 0-based tab order), row_count (number from gridProperties.rowCount), column_count (number from gridProperties.columnCount). Example: [{"sheet_id":0,"title":"Sheet1","index":0,"row_count":1000,"column_count":26}].
+Present when the result includes it. List.
+Allowed values: A list.
 
-### `write` and `append`
+Settings
 
-```json
-{
-  "action": "write",
-  "range": "Sheet1!A1:B2",
-  "values": [["Name", "Score"], ["Ada", 98]],
-  "value_input_option": "USER_ENTERED"
-}
-```
+Service Account JSON
+Stored as service_account_json. Google Cloud service-account key (Required). Purpose: mint a per-request OAuth access token via JWT RS256 (iss=client_email, scope=https://www.googleapis.com/auth/spreadsheets, aud=https://oauth2.googleapis.com/token). EXACT accepted values: the full downloaded key JSON as a string, or that object already parsed. Required fields used by this node: client_email, private_key (PEM PKCS8, -----BEGIN PRIVATE KEY-----). Other usual fields (type=service_account, project_id, private_key_id, client_id, token_uri, auth_uri, auth_provider_x509_cert_url, client_x509_cert_url, universe_domain) are accepted and ignored except as documentation. Setup: console.cloud.google.com then create/select project then enable Google Sheets API then IAM then Service accounts then Keys then Add JSON key. Then share the sheet with client_email. Never log this value. Example (truncated): {"type":"service_account","project_id":"my-proj","private_key":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n","client_email":"sheets@my-proj.iam.gserviceaccount.com","token_uri":"https://oauth2.googleapis.com/token"}. Store this as a secret. Keep it off the input.
+Required. Secret text.
+Allowed values: the full downloaded key JSON as a string, or that object already parsed.
 
-```json
-{
-  "action": "append",
-  "range": "Sheet1!A:B",
-  "values": [["Bob", 71]],
-  "insert_data_option": "INSERT_ROWS"
-}
-```
+Default Spreadsheet ID
+Default workbook id when input.spreadsheet_id is blank. Purpose: pin an instance to one spreadsheet. EXACT accepted values: same rules as input.spreadsheet_id (A-Z a-z 0-9 _ -, length >= 20, no PLACEHOLDER/YOUR_/EXAMPLE/TODO). Optional. Get it from docs.google.com/spreadsheets/d/{THIS_PART}/edit. Input overrides this per request. Example: '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms'.
+Optional. Text.
+Allowed values: same rules as input.
 
-Write success: `{ "status": "ok", "updated_range": "Sheet1!A1:B2", "updated_rows": 2, "updated_columns": 2, "updated_cells": 4 }`.
+Action
+Stored as action. Sheets call. EXACT: read, batch_read, write, append, clear, get_metadata.
+Required. Choice. Default is read.
+Allowed values: read, batch_read, write, append, clear, or get_metadata.
 
-### `get_metadata`
+Range
+A1 range for read, write, append, and clear. Example: Sheet1!A1:D10. input wins.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-```json
-{ "action": "get_metadata" }
-```
+Ranges
+JSON array of A1 ranges for batch_read. input wins.
+Optional. List.
+Allowed values: A list. Leave it empty to omit it.
 
-Parsed success includes `title`, `sheets_count`, and `sheets[]` with `sheet_id`, `title`, `index`, `row_count`, `column_count`.
+Values
+Stored as values. 2D JSON array for write and append. Example: [["Name","Score"],["Ada",98]]. input wins.
+Optional. List.
+Allowed values: A list. Leave it empty to omit it.
+
+Value input option
+Stored as value_input_option. write/append. USER_ENTERED or RAW. Empty uses USER_ENTERED.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Insert data option
+Stored as insert_data_option. append only. INSERT_ROWS or OVERWRITE. Empty uses INSERT_ROWS.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-HTTP connect+read timeout for the token POST and every Sheets call. Purpose: bound hung Google APIs. EXACT accepted values: positive integers. Missing, blank, 0, or negative fall back to 25. Does not cache tokens, each invoke also spends this budget on oauth2.googleapis.com/token. Example: 25. Keep at or below the sandbox request budget.
+Optional. Number. Default is 25.
+Allowed values: positive integers.
+
+When the call fails
+
+A missing or invalid service account key fails before the sheet call. If the service account cannot see the spreadsheet, the call is denied. Share the sheet with the service account email. A range that is not A1 notation, or values that are not a list of rows, fails the run. Google also enforces read and write quotas per minute.

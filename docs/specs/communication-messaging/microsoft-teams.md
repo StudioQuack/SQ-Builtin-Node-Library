@@ -1,187 +1,284 @@
-# Microsoft Teams
+MICROSOFT TEAMS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/microsoft-teams/`
-- **Researched:** 2026-08-20
-- **Official API:** Microsoft Graph REST **v1.0** (Teams: teams, channels, chats, chatMessage, Planner tasks)
-- **Docs:** https://learn.microsoft.com/en-us/graph/api/resources/teams-api-overview?view=graph-rest-1.0 · chatMessage: https://learn.microsoft.com/en-us/graph/api/resources/chatmessage?view=graph-rest-1.0 · Channel send: https://learn.microsoft.com/en-us/graph/api/channel-post-messages?view=graph-rest-1.0 · Planner task: https://learn.microsoft.com/en-us/graph/api/plannertask-get?view=graph-rest-1.0 · Change notifications: https://learn.microsoft.com/en-us/graph/teams-change-notification-in-microsoft-teams-overview
-- **Auth:** `oauth2` (delegated — required to **send** messages in v1) or `entra_app_only` (read / Planner / channel CRUD as granted) — secret binding: `oauth_refresh_token` / `client_secret`
+What this node is for
+Microsoft Teams via the official Microsoft Graph v1.0 Teams. Base
+https://graph.microsoft.com/v1.0.
 
-## Scope
+How it works
+Docs: https://learn.microsoft.com/en-us/graph/api/resources/teams-api-overview. Graph
+v1.0. Sending channel/chat messages requires delegated ChannelMessage.Send /
+ChatMessage.Send. Planner update-task/delete-task send If-Match: {if_match} from INPUT
+if_match (the task @odata.etag from get-task). this node (api_spec.json). OUTPUT is
+{status,http_status,data}. Attachments use type file (ref-id). Inbound webhooks:
+selecting the :listen operation (listen) via webhook_key ($webhookKeyRef) + provider
+signing/verification secret (client_state) blocks the canvas INPUT port and compiles as
+a webhook-triggered Message Start (or binds to any Activity's MESSAGE Boundary Event);
+selecting the :send_and_wait operation (send-and-wait) performs the outbound send and
+waits on correlationKey for the matching inbound webhook reply. The usual host is
+https://graph.microsoft.com/v1.0. The access_token setting is sent in the Authorization
+header as a bearer token. If timeout_seconds is empty, the call waits 25 seconds. Each
+operation does one call. The public Teams overview also covers calls, meetings,
+presence, shifts, and tags. This node runs the channel, chat, and member operations
+listed here.
 
-Calls **Microsoft Graph v1.0** for Microsoft Teams channels, channel messages, 1:1/group **chats**, and **Planner** tasks (Teams Planner tabs). Same Entra token pattern as Outlook; JDK HTTP; **no Graph SDK**.
+create-channel
+Sends POST https://graph.microsoft.com/v1.0/teams/{team_id}/channels. This call needs
+team_id, displayName.
 
-`listen` is Graph **subscriptions** on channel/chat messages (and optionally channels). Polling the same resource in a tight loop **violates** Microsoft APIs Terms — Graph documents a **once-per-day** poll cap for change detection; use subscriptions.
+get-channel
+Sends GET https://graph.microsoft.com/v1.0/teams/{team_id}/channels/{channel_id}. This
+call needs team_id, channel_id.
 
-`send-and-wait` is **StudioQuack correlation** (post a message, wait for a reply `chatMessage` notification with `replyToId` / chat id) — not a Graph RPC.
+list-channels
+Sends GET https://graph.microsoft.com/v1.0/teams/{team_id}/channels. This call needs
+team_id.
 
-**v1.0 only.** Do not call `/beta/`.
+update-channel
+Sends PATCH https://graph.microsoft.com/v1.0/teams/{team_id}/channels/{channel_id}. This
+call needs team_id, channel_id.
 
-**Application permissions cannot send ordinary channel/chat messages.** Graph v1.0 allows application `Teamwork.Migrate.All` **only** for **migration mode** import. **DO NOT BUILD** migration-import send for v1. Sending requires **delegated** `ChannelMessage.Send` / `ChatMessage.Send` (signed-in user). App-only may still **list/get** where `ChannelMessage.Read.All` / RSC applies.
+delete-channel
+Sends DELETE https://graph.microsoft.com/v1.0/teams/{team_id}/channels/{channel_id}.
+This call needs team_id, channel_id.
 
-Task ops use **Planner** (`/planner/tasks`, `/planner/plans/{id}/tasks`) on Graph v1.0 — not Outlook `outlookTask` (preview/deprecated) and not Graph beta “task messages”.
+create-channel-message
+Sends POST
+https://graph.microsoft.com/v1.0/teams/{team_id}/channels/{channel_id}/messages. This
+call needs team_id, channel_id, body.
 
-## Operations (`operation` config values)
+list-channel-messages
+Sends GET
+https://graph.microsoft.com/v1.0/teams/{team_id}/channels/{channel_id}/messages. This
+call needs team_id, channel_id.
 
-`{graph}/v1.0`. `{team-id}` = Graph team/group id.
+create-chat-message
+Sends POST https://graph.microsoft.com/v1.0/chats/{chat_id}/messages. This call needs
+chat_id, body.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `create-channel` | POST | `/teams/{team-id}/channels` | `{ displayName, description, membershipType }`. |
-| `get-channel` | GET | `/teams/{team-id}/channels/{channel-id}` | One channel. |
-| `list-channels` | GET | `/teams/{team-id}/channels` | List. |
-| `update-channel` | PATCH | `/teams/{team-id}/channels/{channel-id}` | Rename/description. |
-| `delete-channel` | DELETE | `/teams/{team-id}/channels/{channel-id}` | Delete. |
-| `create-channel-message` | POST | `/teams/{team-id}/channels/{channel-id}/messages` | Send in channel. **Delegated.** Body `{ body: { content, contentType } }`. Hosted contents / file attachments via `hostedContents` + `file` ref-ids (inline images). |
-| `get-channel-message` | GET | `/teams/{team-id}/channels/{channel-id}/messages/{message-id}` | First-class; not in catalog seed. |
-| `list-channel-messages` | GET | `/teams/{team-id}/channels/{channel-id}/messages` | Root messages. `$top` ≤ 50. Date `$filter` required for some poll/delta scenarios. |
-| `create-chat-message` | POST | `/chats/{chat-id}/messages` | Send in an existing chat. Does **not** create the chat. **Delegated.** |
-| `get-chat-message` | GET | `/chats/{chat-id}/messages/{message-id}` | One chat message. |
-| `list-chat-messages` | GET | `/chats/{chat-id}/messages` | `$top` ≤ 50. |
-| `send-and-wait` | POST + correlate | create-*-message then `listen` | StudioQuack wait for reply. |
-| `create-task` | POST | `/planner/tasks` | `{ planId, bucketId, title, assignments }`. Requires `If-Match` on later PATCH. |
-| `get-task` | GET | `/planner/tasks/{id}` | Planner task. |
-| `list-tasks` | GET | `/planner/plans/{plan-id}/tasks` | Tasks in a plan. |
-| `update-task` | PATCH | `/planner/tasks/{id}` | **Requires** `If-Match: {etag}` (`@odata.etag`). |
-| `delete-task` | DELETE | `/planner/tasks/{id}` | Requires `If-Match`. |
-| `listen` | POST | `/subscriptions` | e.g. `/teams/{id}/channels/{id}/messages` or `/chats/{id}/messages`. Max expiration often **1 hour** unless `lifecycleNotificationUrl` is set (Teams messages). |
+get-chat-message
+Sends GET https://graph.microsoft.com/v1.0/chats/{chat_id}/messages/{message_id}. This
+call needs chat_id, message_id.
 
-Do not use Teams as a log file (Graph + Microsoft APIs ToS).
+list-chat-messages
+Sends GET https://graph.microsoft.com/v1.0/chats/{chat_id}/messages. This call needs
+chat_id.
 
-## Configuration parameters
+create-task
+Sends POST https://graph.microsoft.com/v1.0/planner/tasks. This call needs planId,
+title.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `create-channel-message` | no | Chooses the row above. |
-| `auth_type` | select | yes | `oauth2` | no | `oauth2` \| `entra_app_only`. Send-message ops **reject** app-only with a clear `{ error }`. |
-| `tenant_id` | string | yes | — | no | Entra tenant. |
-| `graph_base_url` | string | no | `https://graph.microsoft.com` | no | National clouds as Outlook. |
-| `client_id` | string | yes | — | no | App id. |
-| `client_secret` | password | yes | — | **yes** | Client secret. |
-| `oauth_refresh_token` | password | oauth2 | — | **yes** | Delegated refresh. |
-| `team_id` | string | no | — | no | Default team id. |
-| `channel_id` | string | no | — | no | Default channel id. |
-| `chat_id` | string | no | — | no | Default chat id. |
-| `plan_id` | string | no | — | no | Default Planner plan id for task list/create. |
-| `scopes` | string | no | `ChannelMessage.Send ChatMessage.Send Channel.ReadWrite.All Chat.ReadWrite Tasks.ReadWrite offline_access` | no | Delegated least-privilege set. App-only uses `.default`. |
-| `webhook_client_state` | password | listen | — | **yes** | Graph `clientState`. |
-| `send_and_wait_timeout_seconds` | number | no | `3600` | no | Correlation wait. |
-| `timeout_seconds` | number | no | `30` | no | HTTP timeout. |
-| `max_html_bytes` | number | no | `1048576` | no | Cap outgoing HTML body. |
+get-task
+Sends GET https://graph.microsoft.com/v1.0/planner/tasks/{id}. This call needs id.
 
-## Ports
+list-tasks
+Sends GET https://graph.microsoft.com/v1.0/planner/plans/{planId}/tasks. This call needs
+planId.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | No secrets. Message files are `file` ref-ids. |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No tokens; do not log message HTML. |
+update-task
+Sends PATCH https://graph.microsoft.com/v1.0/planner/tasks/{id}. This call needs id,
+if_match.
 
-FUNCTION ports: none.
+delete-task
+Sends DELETE https://graph.microsoft.com/v1.0/planner/tasks/{id}. This call needs id,
+if_match.
 
-## Input fields (by operation)
+send-and-wait
+send-and-wait waits for an inbound event. It does not send an outbound HTTP call. Use it
+when the workflow should start or resume from that event.
 
-### Channel CRUD
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `team_id` | string | if config blank | Team id. |
-| `channel_id` | string | get/update/delete | Channel id. |
-| `display_name` | string | create | Channel name. |
-| `description` | string | no | Description. |
-| `membership_type` | string | create, no | `standard` \| `private` \| `shared` (v1.0 supported types). |
+Input port: input
+This port is required. One Microsoft Teams operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. File payloads are type file. Example:
+{"operation":"create-channel"}.
 
-### `operation = create-channel-message` / `send-and-wait` (channel)
+operation
+Which official call to run. EXACT values: create-channel, get-channel, list-channels,
+update-channel, delete-channel, create-channel-message, list-channel-messages,
+create-chat-message, get-chat-message, list-chat-messages, create-task, get-task,
+list-tasks, update-task, delete-task, send-and-wait, listen. listen (:listen role) is
+configured on the node via webhook_key ($webhookKeyRef) for inbound webhooks (blocks the
+canvas INPUT port); send-and-wait (:send_and_wait role) sends the outbound message and
+waits on correlationKey for the matching inbound webhook reply. Example: first verb.
+This field is required. The default is create-channel.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `team_id` / `channel_id` | string | yes | Target. |
-| `content` | string | yes | Message body. |
-| `content_type` | string | no | `text` (default) \| `html`. |
-| `attachments` | file[] | no | Hosted content / file share — handler uploads per Graph hosted-contents rules; store as `file` ref-ids never bytes on the wire JSON from the user. |
-| `reply_to_id` | string | no | Thread reply (`replyToId` via POST `.../messages/{id}/replies` if set — **use replies path** when `reply_to_id` present: `POST /teams/{team-id}/channels/{channel-id}/messages/{id}/replies`). |
-| `wait_scope` | string | send-and-wait | `channel_reply` \| `chat`. |
-| `correlation_timeout_seconds` | number | send-and-wait | Override. |
+team_id
+Team id. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = get-channel-message` / `list-channel-messages`
+channel_id
+Channel id. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `team_id` / `channel_id` | string | yes | Target. |
-| `message_id` | string | get | Message id. |
-| `top` | number | list | 1–50; default 20. |
-| `filter` | string | list, no | `$filter` on `lastModifiedDateTime` / `createdDateTime` (`gt`/`lt`). |
-| `next_link` | string | list, no | `@odata.nextLink` (must match `graph_base_url`). |
+chat_id
+Chat id (does not create the chat). Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### Chat messages
+message_id
+Chat message id. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `chat_id` | string | yes | Existing chat id (from Graph, not created here in v1). |
-| `message_id` | string | get | Message id. |
-| `content` / `content_type` | string | create | Same as channel. |
-| `attachments` | file[] | no | File ref-ids. |
-| `top` / `next_link` | number/string | list | Paging. |
+displayName
+Channel display name. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### Planner tasks
+planId
+Planner plan id. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `plan_id` | string | create/list | Plan id. |
-| `bucket_id` | string | create, no | Bucket. |
-| `title` | string | create | Title. |
-| `assignments` | object | no | `{ "{user-guid}": { "@odata.type": "#microsoft.graph.plannerAssignment", "orderHint": " !" } }`. |
-| `due_datetime` | string | no | ISO-8601. |
-| `percent_complete` | number | update, no | 0–100. |
-| `task_id` | string | get/update/delete | Task id. |
-| `etag` | string | update/delete | `@odata.etag` from GET. Missing → `{ error: "etag_required" }`. |
+title
+Task title. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = listen`
+id
+Planner task id. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `start` \| `renew` \| `stop` \| `event`. |
-| `resource` | string | start | `channel_messages` \| `chat_messages` \| `channels`. Mapped to Graph resource URLs using `team_id`/`channel_id`/`chat_id`. |
-| `include_resource_data` | boolean | no | Default false (ids + follow-up GET). Rich notifications need encryption certificates — **out of v1**. |
-| `subscription_id` | string | renew/stop | Id. |
+if_match
+Planner concurrency token for update-task and delete-task. Pass the task @odata.etag
+from get-task as-is (including W/"..."). Sent as If-Match. A 412 means the etag is
+stale, GET again. Purpose: operation input.
+This field is optional.
+Allowed values: any text.
 
-Teams message subscriptions: if `expirationDateTime` > 1 hour, Graph requires `lifecycleNotificationUrl`. Set both URLs to StudioQuack ingress.
+description
+Request-body parameter description for operations: create-channel, update-channel.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+membershipType
+create-channel only. EXACT: standard, private, unknownFutureValue. Default standard.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `error` | string | failure | Graph error. App-only send → `delegated_token_required`. |
-| `http_status` | number | HTTP error | Status. |
-| `channel_id` | string | channel ops | Channel id. |
-| `channels` | array | list-channels | `{ id, displayName, membershipType }`. |
-| `message_id` | string | messages | ChatMessage id. |
-| `etag` | string | tasks | Planner etag for next PATCH. |
-| `messages` | array | list * messages | `{ id, createdDateTime, from_user_id, hasAttachments }` — strip HTML from logs. |
-| `next_link` | string | lists | OData next. |
-| `task_id` | string | tasks | Planner id. |
-| `tasks` | array | list-tasks | `{ id, title, percentComplete, planId }`. |
-| `subscription_id` | string | listen start | Persist. |
-| `expiration_datetime` | string | listen | Renew before this. |
-| `event` | object | listen event | `{ changeType, resource, message_id }`. |
-| `reply_message_id` | string | send-and-wait | Correlated reply. |
+body
+Graph chatMessage.body {contentType, content}, required by create-channel-message and
+create-chat-message. contentType EXACT: text, html. Example:
+{"contentType":"html","content":"<p>Hi</p>"}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Legal
+subject
+Channel-message subject (create-channel-message). Chat messages ignore subject. Example:
+Standup notes.
+This field is optional.
+Allowed values: any text.
 
-- Microsoft APIs Terms of Use: https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use
-- Do not poll for changes more than once per day; use subscriptions. Do not use Teams as a logfile.
-- Throttling (examples): GET channel ~1 rps per channel; list channels ~4 rps per team; POST channel ~4 rps per team. Full tables: https://learn.microsoft.com/en-us/graph/throttling-limits
-- Channel/chat content is personal data / possible PHI. RSC vs tenant-wide `*.Read.All` — prefer least privilege.
-- Admin consent for application permissions. Personal Microsoft accounts are **not** supported for these APIs.
+bucketId
+Request-body parameter bucketId for operation: create-task.
+This field is optional.
+Allowed values: any text.
 
-## Implementation notes
+assignments
+Planner assignments map for create-task / update-task. Keys are user ids; value
+{"@odata.type":"microsoft.graph.plannerAssignment","orderHint":" !"}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-- JDK HTTP. Token same as Outlook node (shared helper OK). Paths always `/v1.0/…`.
-- Send ops: if `auth_type=entra_app_only` → `{ error: "delegated_token_required" }` without calling Graph (except documented migration, which we do not build).
-- Timeouts 30s. Retry 429 with `Retry-After`; Teams 4 rps resource limits are easy to hit — backoff.
-- Planner PATCH/DELETE without matching etag → 412. Surface `{ error: "etag_mismatch", http_status: 412 }`.
-- Message attachments: Graph hosted content APIs; bytes from file store; OUTPUT never includes raw HTML dumps in logs.
-- `listen` validationToken handshake identical to Outlook.
-- Errors → OUTPUT `{ error }`; never throw past dispatch.
-- Never log client secrets, message bodies, or hosted-content bytes.
+percentComplete
+Planner percentComplete 0 to 100 for update-task. Example: 50.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+$top
+Page size for list-channel-messages and list-chat-messages. Positive integer, Graph max
+50. Example: 20.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Inbound
+webhook events (:listen) and matched webhook replies (:send_and_wait) emit normalized
+event data on output. Secrets never appear. Errors raise a BPMN error for the error
+boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED);
+secrets are redacted.
+
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
+
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+Settings
+
+Operation
+Default operation when INPUT omits operation. EXACT: create-channel, get-channel,
+list-channels, update-channel, delete-channel, create-channel-message,
+list-channel-messages, create-chat-message, get-chat-message, list-chat-messages,
+create-task, get-task, list-tasks, update-task, delete-task, send-and-wait, listen.
+Selecting listen (:listen role) reveals webhook_key ($webhookKeyRef) and provider
+verification fields (client_state), blocks the canvas INPUT port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event; selecting
+send-and-wait (:send_and_wait role) reveals the same webhook fields, sends the outbound
+message, and waits on correlationKey for the matching inbound webhook reply.
+This setting is required. The default is create-channel.
+Allowed values: create-channel (Create Channel), get-channel (Get Channel),
+list-channels (List Channels), update-channel (Update Channel), delete-channel (Delete
+Channel), create-channel-message (Create Channel Message), list-channel-messages (List
+Channel Messages), create-chat-message (Create Chat Message), get-chat-message (Get Chat
+Message), list-chat-messages (List Chat Messages), create-task (Create Task), get-task
+(Get Task), list-tasks (List Tasks), update-task (Update Task), delete-task (Delete
+Task), send-and-wait (Send & Wait), or listen (Listen (Incoming)), which waits for an
+inbound event.
+
+Graph access token
+Stored name: access_token. Microsoft Graph access token. Header Authorization: Bearer.
+StudioQuack secret. Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
+
+team_id
+Default team id when input omits team_id.
+This setting is optional.
+Allowed values: any text.
+
+chat_id
+Default chat id when input omits chat_id.
+This setting is optional.
+Allowed values: any text.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
+
+Webhook Key
+Stored name: webhook_key. Engine Webhook API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node. Keep it as a secret. Do not put it on the input.
+This setting is optional.
+Allowed values: a webhook key from this product.
+
+Graph Client State
+Stored name: client_state. Microsoft Graph subscription clientState verified in constant
+time against inbound notification value[any].clientState. Never logged. Keep it as a
+secret. Do not put it on the input.
+This setting is optional.
+Allowed values: a secret value.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

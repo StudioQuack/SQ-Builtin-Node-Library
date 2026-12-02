@@ -1,124 +1,144 @@
-# Google Pub/Sub
+GOOGLE PUB/SUB
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/google-pubsub/`
-- **Researched:** 2026-08-20
-- **Official API:** Cloud Pub/Sub **REST v1**, host `https://pubsub.googleapis.com`. Discovery: Pub/Sub API v1.
-- **Docs:** https://cloud.google.com/pubsub/docs/reference/rest · Publish: https://cloud.google.com/pubsub/docs/reference/rest/v1/projects.topics/publish · Pull: https://cloud.google.com/pubsub/docs/reference/rest/v1/projects.subscriptions/pull · Acknowledge: https://cloud.google.com/pubsub/docs/reference/rest/v1/projects.subscriptions/acknowledge · Pull vs StreamingPull: https://cloud.google.com/pubsub/docs/pull · IAM: https://cloud.google.com/pubsub/docs/access-control · Quotas: https://cloud.google.com/pubsub/quotas
-- **Auth:** `oauth2` | `serviceAccount` — secret binding: `oauthAccessToken` or `privateKeyPem`
+What this node is for
 
-## Scope
+This node is for Google Pub/Sub. Google Cloud Pub/Sub REST v1.
+Official Cloud Pub/Sub REST v1 at https://pubsub.googleapis.com.
+topic.publish POST /v1/projects/{projectId}/topics/{topic}:publish; subscription.pull POST /v1/projects/{projectId}/subscriptions/{subscription}:pull.
+Receives Cloud Pub/Sub HTTP push deliveries (not StreamingPull).
+Auth Bearer oauth_access_token.
+Customer owns the GCP project.
 
-Call **Google Cloud Pub/Sub REST v1** with a customer-owned GCP project. One node for publish, pull, and listen-as-pull-loop.
+How it works
 
-**StreamingPull is gRPC**, not a REST method. This node’s `trigger.listen` is a **REST `subscriptions.pull` loop** (JDK HTTPS). Do not require a gRPC stack.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting oauth_access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://pubsub.googleapis.com.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port. The incoming request must carry the secret in the authorization header.
 
-Push subscriptions (Pub/Sub POSTs to a public HTTPS endpoint) are **out of scope** — same NAT problem as SNS. Do not create push configs from this node.
+Operations
 
-## Operations (`operation` config values)
+topic.publish
+POST https://pubsub.googleapis.com/v1/projects/{projectId}/topics/{topic}:publish
+Required fields: projectId, topic, messages.
+Body fields: messages.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `topic.publish` | POST | `/v1/{topic}:publish` · `topic` = `projects/{project}/topics/{topic}` | Publish one or more messages |
-| `subscription.pull` | POST | `/v1/{subscription}:pull` · `subscription` = `projects/{project}/subscriptions/{sub}` | One unary pull |
-| `trigger.listen` | POST | same `…:pull` in a loop, then `…:acknowledge` | Wait for a message within this invoke |
+subscription.pull
+POST https://pubsub.googleapis.com/v1/projects/{projectId}/subscriptions/{subscription}:pull
+Required fields: projectId, subscription, maxMessages.
+Body fields: maxMessages, returnImmediately.
 
-Acknowledge (used by pull/listen, not a catalog operation): `POST /v1/{subscription}:acknowledge`.
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-OAuth scopes published on publish/pull: `https://www.googleapis.com/auth/pubsub` or `https://www.googleapis.com/auth/cloud-platform`.
 
-## Configuration parameters
+Input port: input
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `topic.publish` | no | Row above |
-| `auth` | select | yes | `serviceAccount` | no | `oauth2` (pre-issued access token) \| `serviceAccount` (JWT assertion) |
-| `projectId` | string | yes | | no | GCP project id in resource names |
-| `clientEmail` | string | if `serviceAccount` | no | Service account email |
-| `privateKeyPem` | password | if `serviceAccount` | yes | PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`). Daemon secret. Never a host path or JSON file path |
-| `oauthAccessToken` | password | if `oauth2` | yes | Bearer access token. Operator-supplied; this node does not run an interactive OAuth UI |
-| `tokenEndpoint` | string | no | `https://oauth2.googleapis.com/token` | no | Official Google OAuth 2.0 token URL (service-account JWT grant) |
-| `topicId` | string | if publish | | no | Topic id (not the full resource name). Combined as `projects/{projectId}/topics/{topicId}` |
-| `subscriptionId` | string | if pull/listen | | no | Subscription id → `projects/{projectId}/subscriptions/{subscriptionId}` |
-| `connectTimeoutSeconds` | number | no | `10` | no | TLS connect |
-| `requestTimeoutSeconds` | number | no | `30` | no | Per HTTP call. Pull may block server-side; keep this ≥ expected wait |
-| `listenTimeoutSeconds` | number | no | `25` | no | Overall listen cap. Max `120` |
-| `maxPayloadBytes` | number | no | `10485760` | no | Official `data` field max **10 MB**. Fail closed if exceeded |
-| `maxRetries` | number | no | `3` | no | Retry 429 / 5xx / network only |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+Do not put oauth_access_token here.
 
-## Ports
+operation
+Optional. Text. Overrides config operation when non-blank. Do not put oauth_access_token here. Example: 'topic.publish'.
+Allowed values: topic.publish (Topic Publish), subscription.pull (Subscription Pull), or trigger.listen (Listen (Incoming)).
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No PEM / tokens |
-| `output` | OUTPUT | object — success or `{ error }` | No secrets |
+topic
+Optional. Text. Topic id (not the full resource name). Path {topic}.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is topic.publish.
 
-FUNCTION ports: none.
+subscription
+Optional. Text. Subscription id. Path {subscription}.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is subscription.pull.
 
-## Input fields (by operation)
+messages
+Optional. A list. Official PubsubMessage array. Each data must be Base64. Optional attributes, orderingKey.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Required when the operation is topic.publish.
 
-### `operation = topic.publish`
+maxMessages
+Optional. A number. Unary pull batch size. Official required positive integer. Default 1 if omitted server-side may 400, send a number.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Required when the operation is subscription.pull.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `topicId` | string | no | Override config |
-| `data` | string | yes | Message payload UTF-8. Encoded as Base64 in JSON `messages[].data` per REST |
-| `dataBase64` | string | no | If set, use as `data` already Base64 |
-| `attributes` | object | no | String map. Official: ≤ 100 attributes, key ≤ 256 B, value ≤ 1024 B |
-| `orderingKey` | string | no | Optional ordering key (throughput cap 1 MBps per key) |
+returnImmediately
+Optional. Yes or no. PullRequest.returnImmediately. subscription.pull. true returns even when the backlog is empty (discouraged).
+Allowed values: yes or no.
+Stored default: no.
+Also sent on subscription.pull as body.
 
-Publish request body: `{ "messages": [ { "data": "<base64>", "attributes": { }, "orderingKey": "" } ] }`. Response: `{ "messageIds": [ "…" ] }`.
+Output port: output
 
-### `operation = subscription.pull`
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `subscriptionId` | string | no | Override |
-| `maxMessages` | number | no | Official required positive integer. Default 1. Unary pull response max **1000 messages / 10 MB** |
-| `returnImmediately` | boolean | no | **Do not set true.** Official field is **deprecated** and harms pull performance |
-| `autoAck` | boolean | no | Default **true**: `acknowledge` after successful OUTPUT |
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-### `operation = trigger.listen`
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `subscriptionId` | string | no | Override |
-| `maxMessages` | number | no | Default 1 |
-| `autoAck` | boolean | no | Default **true** |
+data
+Returned when the call succeeds. An object. Provider JSON. Never includes secrets.
+Allowed values: an object.
 
-## Output fields (by operation)
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` or `empty` |
-| `messageIds` | list | publish | Server ids, same order as messages |
-| `messages` | list | pull / listen | Each: `ackId`, `messageId`, `data` (UTF-8 if valid), `dataBase64`, `attributes`, `publishTime` |
-| `ackIds` | list | pull / listen if not auto-acked | For a later ack (not a catalog op — auto-ack is the default) |
-| `error` | string | failure | HTTP status + Pub/Sub error reason, no token/PEM |
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: topic.publish (Topic Publish), subscription.pull (Subscription Pull), or trigger.listen (Listen (Incoming)).
+Default: topic.publish.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-## `trigger.listen` mapping (poll vs connection)
+OAuth access token
+Required. Secret text. Google OAuth 2.0 access token. Sent as Authorization: Bearer. StudioQuack secret. Never on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-1. Loop REST `POST …:pull` with `maxMessages` until a non-empty `receivedMessages` **or** `listenTimeoutSeconds`. Then `POST …:acknowledge` with those `ackIds` if `autoAck`.
-2. This is an **HTTP poll loop**, not StreamingPull. A stateful instance reuses TLS connections.
-3. Do not open a push endpoint on the daemon.
+Project ID
+Required. Text. Stored name: projectId. GCP project id in the resource path projects/{projectId}/ and similar values.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-StreamingPull (bidirectional gRPC) is documented for high throughput; it is **not** this node’s listen implementation.
+Default topic
+Optional. Text. Stored name: topic. Default topic id (not the full name) when INPUT topic is empty. topic.publish.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-## Legal
+Default subscription
+Optional. Text. Stored name: subscription. Default subscription id when INPUT subscription is empty. subscription.pull.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-- Google APIs Terms of Service: https://developers.google.com/terms
-- Google Cloud Terms: https://cloud.google.com/terms
-- IAM: publisher role `roles/pubsub.publisher` (`pubsub.topics.publish`); subscriber `roles/pubsub.subscriber` (`pubsub.subscriptions.consume`). https://cloud.google.com/pubsub/docs/access-control
-- Quotas (regional publisher/subscriber throughput, 10 MB message `data`): https://cloud.google.com/pubsub/quotas
-- Message `data` and attributes may be PII/PHI. Customer owns the GCP project. Do not log payloads.
-- Official REST only. No scrape of Cloud Console.
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
 
-## Implementation notes
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
 
-- JDK HTTPS. Service-account auth: RS256 JWT (`iss`=`clientEmail`, `scope`=`https://www.googleapis.com/auth/pubsub`, `aud`=`tokenEndpoint`) → `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`. Cache access token until `exp` minus 60 s. Never persist the PEM outside the daemon secret store.
-- Timeouts: connect 10 s; pull HTTP timeout must cover server wait (do not set `returnImmediately=true`).
-- Size: reject publish if decoded `data` > 10 MB or `maxPayloadBytes`.
-- Retry: 429 / 503 / 500 / network with backoff + jitter. Honor `Retry-After`. Do not retry 401/403/404 without a single token refresh on 401 for service-account mode.
-- Errors → `{ error }` on OUTPUT. Never throw past dispatch.
-- Customer owns the project. Secrets in the daemon. No host FS paths.
+Pub/Sub Push Auth Token
+Optional. Secret text. Stored name: webhook_secret. Provider webhook secret verified in constant time against inbound header Authorization. Never logged.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Webhook Auth Header Name
+Optional. Text. Stored name: webhook_header_name. HTTP header name carrying the provider webhook secret (default: Authorization).
+Allowed values: text, unless the description above names a tighter set.
+Default: Authorization.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

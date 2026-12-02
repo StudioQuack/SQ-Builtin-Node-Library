@@ -1,272 +1,379 @@
-# Microsoft Outlook
+MICROSOFT OUTLOOK
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/microsoft-outlook/`
-- **Researched:** 2026-08-20
-- **Official API:** Microsoft Graph REST **v1.0** (mail, calendar, contacts)
-- **Docs:** https://learn.microsoft.com/en-us/graph/api/resources/mail-api-overview?view=graph-rest-1.0
-- **Auth:** `oauth2` (delegated) or `entra_app_only` (client credentials) — secret binding: `oauth_refresh_token` / `client_secret`
+What this node is for
+Microsoft Outlook via the official Microsoft Graph v1.0 mail/calendar/contacts. Base
+https://graph.microsoft.com/v1.0.
 
-## Scope
+How it works
+Docs: https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0 and
+https://learn.microsoft.com/en-us/graph/api/resources/mail-api-overview. Graph v1.0 only
+(no beta). All paths use /me (delegated, a signed-in user). App-only /
+client-credentials MUST call /users/{id, userPrincipalName}/... instead of /me (/me
+returns 400 'only valid with delegated authentication'). This node does not swap the
+path. Mailbox data is personal data. Admin consent for app-only Mail.Send. this node
+(api_spec.json). OUTPUT is {status,http_status,data}. Attachments use type file
+(ref-id). Inbound webhooks: selecting the :listen operation (listen) via webhook_key
+($webhookKeyRef) + provider signing/verification secret (client_state) blocks the canvas
+INPUT port and compiles as a webhook-triggered Message Start (or binds to any Activity's
+MESSAGE Boundary Event); selecting the :send_and_wait operation (send-and-wait) performs
+the outbound send and waits on correlationKey for the matching inbound webhook reply.
+The usual host is https://graph.microsoft.com/v1.0. The access_token setting is sent in
+the Authorization header as a bearer token. If timeout_seconds is empty, the call waits
+25 seconds. Each operation does one call. The public Graph sendMail method is POST
+/me/sendMail with a bearer token. This node uses that call for send, and the other mail
+operations listed here.
 
-Calls **Microsoft Graph v1.0** (`https://graph.microsoft.com/v1.0` or a national-cloud base) for Outlook **mail**, **mail folders**, **calendars**, and **personal contacts**. Paths use `/me/…` when the token is delegated, or `/users/{user_id}/…` for app-only (application permissions + admin consent). JDK HTTP only — no Microsoft Graph SDK.
+send-message
+Sends POST https://graph.microsoft.com/v1.0/me/sendMail. This call has no required input
+fields of its own.
 
-`listen` is Graph **change notifications**: `POST /v1.0/subscriptions` against message (and optionally calendar/contact) resources, with the StudioQuack webhook ingress as `notificationUrl`. `send-and-wait` is **StudioQuack correlation** (send, then wait for an inbound reply notification matching `conversationId` / `internetMessageId`) — **not** a Graph RPC.
+reply-message
+Sends POST https://graph.microsoft.com/v1.0/me/messages/{id}/reply. This call needs id.
 
-**v1.0 only.** Graph **beta** mail/calendar/contact verbs are **DO NOT BUILD** for this node (including deprecated `outlookTask` / To-Do-on-Outlook preview listed as preview on the throttling page). In-place archive mailboxes are unsupported by Graph.
+get-message
+Sends GET https://graph.microsoft.com/v1.0/me/messages/{id}. This call needs id.
 
-## Operations (`operation` config values)
+list-messages
+Sends GET https://graph.microsoft.com/v1.0/me/messages. This call has no required input
+fields of its own.
 
-Base: `{graph}/v1.0` + `/me` or `/users/{user_id}`.
+update-message
+Sends PATCH https://graph.microsoft.com/v1.0/me/messages/{id}. This call needs id.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `send-message` | POST | `/me/sendMail` | Send immediately. JSON `message` + optional `saveToSentItems`. Returns 202, empty body. |
-| `send-and-wait` | POST + correlate | `/me/sendMail` then wait on `listen` | Send, then StudioQuack waits for an inbound reply event (same conversation). Not a vendor method. |
-| `reply-message` | POST | `/me/messages/{id}/reply` | Reply (body `comment` + optional `message`). Or `createReply` + `send` if the workflow needs a draft first — v1 uses `/reply`. |
-| `get-message` | GET | `/me/messages/{id}` | One message. `$select` to avoid huge HTML bodies when possible. |
-| `list-messages` | GET | `/me/messages` or `/me/mailFolders/{id}/messages` | OData `$filter`, `$top` (≤ 1000, default 10), `$skip` / `@odata.nextLink`, `$orderby`. |
-| `update-message` | PATCH | `/me/messages/{id}` | Categories, `isRead`, flag, subject (drafts). |
-| `delete-message` | DELETE | `/me/messages/{id}` | Move to Deleted Items (soft). |
-| `move-message` | POST | `/me/messages/{id}/move` | Body `{ destinationId }` (folder id or well-known name). |
-| `create-draft` | POST | `/me/messages` | Draft in Drafts (JSON or MIME). |
-| `send-draft` | POST | `/me/messages/{id}/send` | Send existing draft → 202. |
-| `get-draft` | GET | `/me/messages/{id}` | Same as get; caller supplies a draft id. |
-| `update-draft` | PATCH | `/me/messages/{id}` | Edit a draft. |
-| `delete-draft` | DELETE | `/me/messages/{id}` | Delete a draft. |
-| `add-attachment` | POST | `/me/messages/{id}/attachments` | `fileAttachment`: `name`, `contentType`, `contentBytes` built from a `file` ref-id. ≤ 3 MB this path; larger → upload session **DO NOT BUILD in v1 of this node** (use Graph upload session in a later revision). |
-| `get-attachment` | GET | `/me/messages/{id}/attachments/{attId}` | Metadata. Prefer `download-attachment` for bytes. |
-| `list-attachments` | GET | `/me/messages/{id}/attachments` | Attachment metadata list. |
-| `download-attachment` | GET | `/me/messages/{id}/attachments/{attId}/$value` | Bytes → platform `file` ref-id. Never inline on OUTPUT. |
-| `create-folder` | POST | `/me/mailFolders` or `/me/mailFolders/{id}/childFolders` | `{ displayName }`. |
-| `get-folder` | GET | `/me/mailFolders/{id}` | Well-known names: `Inbox`, `Drafts`, `SentItems`, `DeletedItems`. |
-| `list-folders` | GET | `/me/mailFolders` | `$top`, child folders via `/mailFolders/{id}/childFolders`. |
-| `update-folder` | PATCH | `/me/mailFolders/{id}` | Rename. |
-| `delete-folder` | DELETE | `/me/mailFolders/{id}` | Delete folder. |
-| `create-calendar` | POST | `/me/calendars` | `{ name }`. v1.0. |
-| `get-calendar` | GET | `/me/calendars/{id}` | One calendar. |
-| `list-calendars` | GET | `/me/calendars` | List. |
-| `update-calendar` | PATCH | `/me/calendars/{id}` | `{ name, color, … }`. |
-| `delete-calendar` | DELETE | `/me/calendars/{id}` | Delete (not the default calendar). |
-| `create-contact` | POST | `/me/contacts` | `contact` resource (`givenName`, `emailAddresses`, …). |
-| `get-contact` | GET | `/me/contacts/{id}` | One contact. |
-| `list-contacts` | GET | `/me/contacts` | `$filter`, paging. |
-| `update-contact` | PATCH | `/me/contacts/{id}` | Patch contact. |
-| `delete-contact` | DELETE | `/me/contacts/{id}` | Delete contact. |
-| `listen` | POST | `/subscriptions` | Graph change notifications. Resource e.g. `/users/{id}/messages`. Client-state secret. |
+delete-message
+Sends DELETE https://graph.microsoft.com/v1.0/me/messages/{id}. This call needs id.
 
-Message ids are **not** stable across move/copy unless the app uses [immutable ids](https://learn.microsoft.com/en-us/graph/outlook-immutable-id) (`Prefer: IdType="ImmutableId"`). Default: Graph ids may change after `move-message`.
+move-message
+Sends POST https://graph.microsoft.com/v1.0/me/messages/{id}/move. This call needs id,
+destinationId.
 
-## Configuration parameters
+create-draft
+Sends POST https://graph.microsoft.com/v1.0/me/messages. This call has no required input
+fields of its own.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-message` | no | Chooses the row above. |
-| `auth_type` | select | yes | `oauth2` | no | `oauth2` (delegated, `/me`) \| `entra_app_only` (client credentials). |
-| `tenant_id` | string | yes | — | no | Entra tenant GUID or `common` / `consumers` / `organizations` (delegated only). App-only needs a real tenant. |
-| `graph_base_url` | string | no | `https://graph.microsoft.com` | no | Commercial default. US Gov: `https://graph.microsoft.us`. China: `https://microsoftgraph.chinacloudapi.cn`. |
-| `client_id` | string | yes | — | no | Entra app (client) id. |
-| `client_secret` | password | yes | — | **yes** | Entra client secret. Never logged. |
-| `oauth_refresh_token` | password | if `oauth2` | — | **yes** | Refresh token with `offline_access`. |
-| `mailbox_user_id` | string | if `entra_app_only` | — | no | UPN or GUID for `/users/{id}`. Ignored for delegated (`/me`). |
-| `scopes` | string | no | `Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite offline_access` | no | Space-separated. App-only uses `.default` against the app’s Graph roles (`Mail.Send`, `Mail.ReadWrite`, …). |
-| `prefer_immutable_ids` | boolean | no | `true` | no | Send `Prefer: IdType="ImmutableId"` on mail calls. |
-| `webhook_client_state` | password | `listen` | — | **yes** | Graph `clientState`; echoed on notifications. Compare constant-time. |
-| `subscription_resource` | string | `listen` | `messages` | no | `messages` \| `mailFolders('Inbox')/messages` \| `calendars` \| `contacts`. Mapped to a Graph resource path. |
-| `subscription_expiration_minutes` | number | no | `4230` | no | Graph max for Outlook items is ~3 days. Renew before expiry. |
-| `send_and_wait_timeout_seconds` | number | no | `3600` | no | StudioQuack wait budget for `send-and-wait`. Not a Graph timeout. |
-| `timeout_seconds` | number | no | `30` | no | Per Graph HTTP call. Attachments download uses `download_timeout_seconds`. |
-| `download_timeout_seconds` | number | no | `120` | no | `$value` download. |
-| `max_attachment_bytes` | number | no | `3145728` | no | 3 MiB cap for `add-attachment` (simple POST). Over → `{ error }` (upload session out of v1). |
+send-draft
+Sends POST https://graph.microsoft.com/v1.0/me/messages/{id}/send. This call needs id.
 
-## Ports
+get-draft
+Sends GET https://graph.microsoft.com/v1.0/me/messages/{id}. This call needs id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. `file` ref-ids for attachments. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | No tokens, no HTML bodies in logs. |
+update-draft
+Sends PATCH https://graph.microsoft.com/v1.0/me/messages/{id}. This call needs id.
 
-FUNCTION ports: none.
+delete-draft
+Sends DELETE https://graph.microsoft.com/v1.0/me/messages/{id}. This call needs id.
 
-## Input fields (by operation)
+add-attachment
+Sends POST https://graph.microsoft.com/v1.0/me/messages/{id}/attachments. This call
+needs id, name.
 
-Shared JSON message body (`send-message`, `send-and-wait`, `create-draft`, `update-draft`):
+get-attachment
+Sends GET https://graph.microsoft.com/v1.0/me/messages/{id}/attachments/{attachment_id}.
+This call needs id, attachment_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `subject` | string | send: yes | Subject. |
-| `body` | string | send: yes | Body content. |
-| `body_content_type` | string | no | `HTML` (default) \| `Text`. |
-| `to` | string | send: yes | Comma-separated SMTP addresses → `toRecipients`. |
-| `cc` | string | no | Cc. |
-| `bcc` | string | no | Bcc. |
-| `importance` | string | no | `low` \| `normal` \| `high`. |
-| `save_to_sent_items` | boolean | no | Default `true` on `sendMail`. |
-| `attachments` | file[] | no | File ref-ids. Each becomes a `fileAttachment` (≤ `max_attachment_bytes` each). |
+list-attachments
+Sends GET https://graph.microsoft.com/v1.0/me/messages/{id}/attachments. This call needs
+id.
 
-### `operation = send-message`
+download-attachment
+Sends GET
+https://graph.microsoft.com/v1.0/me/messages/{id}/attachments/{attachment_id}/$value.
+This call needs id, attachment_id.
 
-Shared message table. Optional `reply_to` (SMTP).
+create-folder
+Sends POST https://graph.microsoft.com/v1.0/me/mailFolders. This call needs displayName.
 
-### `operation = send-and-wait`
+get-folder
+Sends GET https://graph.microsoft.com/v1.0/me/mailFolders/{id}. This call needs id.
 
-Same as `send-message`, plus:
+list-folders
+Sends GET https://graph.microsoft.com/v1.0/me/mailFolders. This call has no required
+input fields of its own.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `correlation_timeout_seconds` | number | no | Overrides config wait. StudioQuack holds the token until a matching inbound message arrives on `listen` (`conversationId` equals the sent message’s conversation, or `inReplyTo` / `internetMessageId`). |
-| `correlation_mailbox` | string | no | Mailbox to watch if different from sender. |
+update-folder
+Sends PATCH https://graph.microsoft.com/v1.0/me/mailFolders/{id}. This call needs id.
 
-On timeout: `{ error: "send_and_wait_timeout" }` (no throw).
+delete-folder
+Sends DELETE https://graph.microsoft.com/v1.0/me/mailFolders/{id}. This call needs id.
 
-### `operation = reply-message`
+create-calendar
+Sends POST https://graph.microsoft.com/v1.0/me/calendars. This call needs name.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Graph message id. |
-| `comment` | string | yes | Reply comment (Graph `reply` body). |
-| `reply_all` | boolean | no | If true, POST `/replyAll` instead of `/reply`. |
+get-calendar
+Sends GET https://graph.microsoft.com/v1.0/me/calendars/{id}. This call needs id.
 
-### `operation = get-message` / `get-draft` / `update-message` / `update-draft` / `delete-message` / `delete-draft` / `send-draft`
+list-calendars
+Sends GET https://graph.microsoft.com/v1.0/me/calendars. This call has no required input
+fields of its own.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Graph id. |
-| `select` | string | get only | OData `$select` (e.g. `id,subject,from,isRead,conversationId`). |
+update-calendar
+Sends PATCH https://graph.microsoft.com/v1.0/me/calendars/{id}. This call needs id.
 
-`update-message` / `update-draft` also accept `is_read` (boolean), `categories` (comma-separated), `subject`, `body`, `body_content_type`.
+delete-calendar
+Sends DELETE https://graph.microsoft.com/v1.0/me/calendars/{id}. This call needs id.
 
-### `operation = list-messages`
+create-contact
+Sends POST https://graph.microsoft.com/v1.0/me/contacts. This call has no required input
+fields of its own.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `folder_id` | string | no | Well-known or folder id. Empty → mailbox-wide `/messages`. |
-| `filter` | string | no | OData `$filter` (e.g. `isRead eq false`). |
-| `search` | string | no | `$search` (cannot mix with `$filter` on some resources — if both set, `{ error }`). |
-| `top` | number | no | 1–1000; default 25. |
-| `skip` | number | no | Offset. Prefer `next_link`. |
-| `next_link` | string | no | Full `@odata.nextLink` from a previous page (must start with `graph_base_url`). |
-| `order_by` | string | no | e.g. `receivedDateTime desc`. |
+get-contact
+Sends GET https://graph.microsoft.com/v1.0/me/contacts/{id}. This call needs id.
 
-### `operation = move-message`
+list-contacts
+Sends GET https://graph.microsoft.com/v1.0/me/contacts. This call has no required input
+fields of its own.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Message to move. |
-| `destination_folder_id` | string | yes | Folder id or well-known name (`Archive`, `Inbox`, …). |
+update-contact
+Sends PATCH https://graph.microsoft.com/v1.0/me/contacts/{id}. This call needs id.
 
-### `operation = add-attachment`
+delete-contact
+Sends DELETE https://graph.microsoft.com/v1.0/me/contacts/{id}. This call needs id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Parent (usually a draft). |
-| `file` | file | yes | Platform ref-id. |
-| `content_type` | string | no | MIME type; default from store metadata. |
-| `name` | string | no | Attachment filename. |
+send-and-wait
+send-and-wait waits for an inbound event. It does not send an outbound HTTP call. Use it
+when the workflow should start or resume from that event.
 
-### `operation = get-attachment` / `download-attachment`
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Parent. |
-| `attachment_id` | string | yes | Attachment id. |
-| `filename` | string | download, no | Stored name. |
+Input port: input
+This port is required. One Microsoft Outlook operation. Set operation plus the fields
+that operation needs. Do not put secrets on this port. File payloads are type file.
+Example: {"operation":"send-message"}.
 
-### `operation = list-attachments`
+operation
+Which official call to run. EXACT values: send-message, reply-message, get-message,
+list-messages, update-message, delete-message, move-message, create-draft, send-draft,
+get-draft, update-draft, delete-draft, add-attachment, get-attachment, list-attachments,
+download-attachment, create-folder, get-folder, list-folders, update-folder,
+delete-folder, create-calendar, get-calendar, list-calendars, update-calendar,
+delete-calendar, create-contact, get-contact, list-contacts, update-contact,
+delete-contact, send-and-wait, listen. listen (:listen role) is configured on the node
+via webhook_key ($webhookKeyRef) for inbound webhooks (blocks the canvas INPUT port);
+send-and-wait (:send_and_wait role) sends the outbound message and waits on
+correlationKey for the matching inbound webhook reply. Example: first verb.
+This field is required. The default is send-message.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | Parent. |
+id
+Graph resource id (message, folder, calendar, contact). Purpose: operation input. Omit
+when unused.
+This field is optional.
+Allowed values: any text.
 
-### Folders
+attachment_id
+Attachment id for get/download-attachment. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `folder_id` | string | get/update/delete | Target folder. |
-| `display_name` | string | create/update | Folder name. |
-| `parent_folder_id` | string | create, no | If set, POST childFolders. |
+destinationId
+Destination mailFolder id for move-message. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### Calendars
+displayName
+Folder display name. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `calendar_id` | string | get/update/delete | Calendar id. |
-| `name` | string | create | Calendar name. |
-| `color` | string | update, no | Graph calendar color enum / auto. |
+name
+Calendar name or attachment name. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### Contacts
+subject
+Message subject for send-message (sent as message.subject), create-draft, update-draft,
+update-message. Example: Meet for lunch?
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | string | get/update/delete | Contact id. |
-| `given_name` | string | create | Given name. |
-| `surname` | string | no | Surname. |
-| `email` | string | no | Primary SMTP → `emailAddresses[0]`. |
-| `business_phones` | string | no | Comma-separated. |
-| `company_name` | string | no | Company. |
-| `filter` | string | list, no | OData `$filter`. |
-| `top` | number | list, no | Page size. |
-| `next_link` | string | list, no | Next page URL. |
+message
+Full Graph Message object for send-message / reply-message. Escape hatch: on
+send-message the subject, body, toRecipients, ccRecipients and bccRecipients fields are
+merged into it. Example:
+{"subject":"Hi","body":{"contentType":"Text","content":"Hello"},"toRecipients":[{"emailAddress":{"address":"ada@example.com"}}]}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### `operation = listen`
+saveToSentItems
+send-message only. Save a copy in Sent Items. Official default true. Example: false.
+This field is optional. The default is true.
+Allowed values: yes or no.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `start` (create subscription) \| `renew` \| `stop` (DELETE `/subscriptions/{id}`) \| `event` (ingress already validated). |
-| `subscription_id` | string | renew/stop | Graph subscription id. |
-| `change_types` | string | no | Default `created,updated`. Graph: `created,updated,deleted`. |
+comment
+Reply comment (plain text) for reply-message. Graph comment field. Example: Thanks,
+agreed.
+This field is optional.
+Allowed values: any text.
 
-Graph sends a validation POST with `validationToken` query param — ingress must respond **plain text** 200 with that token within ~10s.
+body
+Graph itemBody {contentType, content} (contentType EXACT: Text, HTML) for send-message
+(sent as message.body), update-message, create-draft, update-draft. Example:
+{"contentType":"HTML","content":"<p>Hi</p>"}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Output fields (by operation)
+isRead
+update-message only. Mark the message read/unread. Example: true.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `error` | string | failure | `Outlook Graph Error: HTTP {code}` or validation. No tokens, no message HTML. |
-| `http_status` | number | HTTP error | Vendor status. |
-| `message_id` | string | mail writes/gets | Graph id (immutable if Prefer set). |
-| `conversation_id` | string | send/get | For `send-and-wait` correlation. |
-| `internet_message_id` | string | get/send (if returned) | RFC Message-ID. |
-| `subject` | string | get | Subject. Do not log. |
-| `is_read` | boolean | get/update | Read flag. |
-| `from` | string | get | Sender SMTP. |
-| `web_link` | string | get | Outlook on the web link. |
-| `messages` | array | list-messages | Slim rows: `id`, `subject`, `from`, `receivedDateTime`, `isRead`, `hasAttachments`, `conversationId`. |
-| `next_link` | string | lists | `@odata.nextLink`. |
-| `attachment_id` | string | add/get attachment | Graph attachment id. |
-| `attachments` | array | list-attachments | `{ id, name, contentType, size, isInline }` — no `contentBytes`. |
-| `file` | file | download-attachment | Platform ref-id. |
-| `folder_id` | string | folder ops | Folder id. |
-| `folders` | array | list-folders | `{ id, displayName, totalItemCount, unreadItemCount }`. |
-| `calendar_id` | string | calendar ops | Calendar id. |
-| `calendars` | array | list-calendars | `{ id, name, owner }`. |
-| `contact_id` | string | contact ops | Contact id. |
-| `contacts` | array | list-contacts | `{ id, displayName, email }`. |
-| `subscription_id` | string | listen start/renew | Persist and renew. |
-| `expiration_datetime` | string | listen start/renew | Graph `expirationDateTime`. |
-| `event` | object | listen `event` | `{ change_type, resource, resource_data }` — `resourceData` is often ids only unless rich notifications (encryption) are configured. **v1: ids only; follow-up GET.** |
-| `reply_message_id` | string | send-and-wait success | Inbound reply id. |
+categories
+update-message category strings. Example: ["Blue category"].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-## Legal
+toRecipients
+Graph Recipient list for send-message (sent as message.toRecipients; at least one
+recipient needed), create-draft, update-draft. Example:
+[{"emailAddress":{"address":"ada@example.com"}}].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-- Microsoft APIs Terms of Use: https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use
-- Graph permissions: `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Contacts.ReadWrite`. Application permissions need **admin consent**. Application `Mail.Send` can send as any user in the tenant unless an Exchange application access policy restricts it — document that blast radius to operators.
-- Throttling (Outlook): **10,000 requests / 10 minutes / app+mailbox**, **4 concurrent** requests per mailbox, **150 MB upload / 5 minutes**. https://learn.microsoft.com/en-us/graph/throttling-limits
-- Mailbox data is personal data. Possible PHI. National clouds keep data in-region when `graph_base_url` is set correctly; the customer is the data controller.
-- Do not use mailbox APIs as a log sink. Prohibited: scraping Outlook Web, accessing in-place archives.
+ccRecipients
+Cc Recipient list for send-message, create-draft, update-draft. Same shape as
+toRecipients.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-## Implementation notes
+bccRecipients
+Bcc Recipient list for send-message, create-draft, update-draft. Same shape as
+toRecipients.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-- JDK HTTP. Token URL: `https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token` (or national login hosts). Delegated: `grant_type=refresh_token`. App-only: `grant_type=client_credentials&scope={graph_base_url}/.default`.
-- Headers: `Authorization: Bearer`, `Content-Type: application/json`, optional `Prefer: IdType="ImmutableId"`, `Prefer: outlook.body-content-type="text"` when stripping HTML is desired.
-- `sendMail` / `send` success = **202** with empty body → `{ status: "ok" }`. Treat that as success, not an error.
-- Timeouts: 30s JSON, 120s attachment `$value`. Cap download to a configured max (default 25 MiB) or `{ error: "attachment_too_large" }`.
-- Retry: 429/503 with `Retry-After` (seconds). Exponential backoff cap 32s, max 4 tries. No retry on 400/401/403/404. 401 → one token refresh then retry once.
-- Errors → `{ error, http_status }` on OUTPUT; never throw past dispatch.
-- Logs: Graph path template, status, sizes. Never log `client_secret`, refresh tokens, message `body.content`, or attachment bytes.
-- `listen` renewal: Outlook message subscriptions max ~ **3 days**. A daemon/workflow timer must PATCH `expirationDateTime`. Lifecycle notifications: if Graph requires `lifecycleNotificationUrl` for long subscriptions, set it to the same ingress.
-- `send-and-wait`: after 202, store `conversationId` from a follow-up GET of the Sent Item if sendMail does not return the message (it does not). Implementation: GET `/me/mailFolders/SentItems/messages?$filter=internetMessageId eq …` or include `internetMessageHeaders` — simplest path: `create-draft` + `send-draft` so the id is known before send. **Implementer: prefer draft-then-send for correlation.**
-- Large attachments (>3 MB): out of v1 (`createUploadSession` exists on Graph v1.0 for messages — first-class but heavier). Flag for a later revision; v1 returns a clear error pointing at the cap.
-- Graph **beta** URL (`/beta/`) must not be used.
+contentType
+add-attachment MIME type, and optional Graph itemBody.contentType when included inside
+message/body. EXACT for mail: Text, HTML. Example: HTML.
+This field is optional.
+Allowed values: any text.
+
+contentBytes
+Request-body parameter contentBytes for operation: add-attachment.
+This field is optional.
+Allowed values: any text.
+
+@odata.type
+Request-body parameter @odata.type for operation: add-attachment.
+This field is optional.
+Allowed values: any text.
+
+givenName
+Request-body parameter givenName for operations: create-contact, update-contact.
+This field is optional.
+Allowed values: any text.
+
+surname
+Request-body parameter surname for operations: create-contact, update-contact.
+This field is optional.
+Allowed values: any text.
+
+emailAddresses
+Request-body parameter emailAddresses for operations: create-contact, update-contact.
+This field is optional.
+Allowed values: any text.
+
+$top
+Query-string parameter $top for operation: list-messages.
+This field is optional.
+Allowed values: any text.
+
+$filter
+Query-string parameter $filter for operation: list-messages.
+This field is optional.
+Allowed values: any text.
+
+$select
+Query-string parameter $select for operation: list-messages.
+This field is optional.
+Allowed values: any text.
+
+$skip
+Query-string parameter $skip for operation: list-messages.
+This field is optional.
+Allowed values: any text.
+
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Inbound
+webhook events (:listen) and matched webhook replies (:send_and_wait) emit normalized
+event data on output. Secrets never appear. Errors raise a BPMN error for the error
+boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED);
+secrets are redacted.
+
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
+
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+Settings
+
+Operation
+Default operation when INPUT omits operation. EXACT: send-message, reply-message,
+get-message, list-messages, update-message, delete-message, move-message, create-draft,
+send-draft, get-draft, update-draft, delete-draft, add-attachment, get-attachment,
+list-attachments, download-attachment, create-folder, get-folder, list-folders,
+update-folder, delete-folder, create-calendar, get-calendar, list-calendars,
+update-calendar, delete-calendar, create-contact, get-contact, list-contacts,
+update-contact, delete-contact, send-and-wait, listen. Selecting listen (:listen role)
+reveals webhook_key ($webhookKeyRef) and provider verification fields (client_state),
+blocks the canvas INPUT port, and compiles as a webhook-triggered Message Start or
+Activity MESSAGE Boundary Event; selecting send-and-wait (:send_and_wait role) reveals
+the same webhook fields, sends the outbound message, and waits on correlationKey for the
+matching inbound webhook reply.
+This setting is required. The default is send-message.
+Allowed values: send-message (Send Message), reply-message (Reply Message), get-message
+(Get Message), list-messages (List Messages), update-message (Update Message),
+delete-message (Delete Message), move-message (Move Message), create-draft (Create
+Draft), send-draft (Send Draft), get-draft (Get Draft), update-draft (Update Draft),
+delete-draft (Delete Draft), add-attachment (Add Attachment), get-attachment (Get
+Attachment), list-attachments (List Attachments), download-attachment (Download
+Attachment), create-folder (Create Folder), get-folder (Get Folder), list-folders (List
+Folders), update-folder (Update Folder), delete-folder (Delete Folder), create-calendar
+(Create Calendar), get-calendar (Get Calendar), list-calendars (List Calendars),
+update-calendar (Update Calendar), delete-calendar (Delete Calendar), create-contact
+(Create Contact), get-contact (Get Contact), list-contacts (List Contacts),
+update-contact (Update Contact), delete-contact (Delete Contact), send-and-wait (Send &
+Wait), or listen (Listen (Incoming)), which waits for an inbound event.
+
+Graph access token
+Stored name: access_token. Microsoft Graph delegated or app-only access token. Header
+Authorization: Bearer. Scopes Mail.ReadWrite Mail.Send Calendars.ReadWrite
+Contacts.ReadWrite as needed. StudioQuack secret. Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
+
+Webhook Key
+Stored name: webhook_key. Engine Webhook API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node. Keep it as a secret. Do not put it on the input.
+This setting is optional.
+Allowed values: a webhook key from this product.
+
+Graph Client State
+Stored name: client_state. Microsoft Graph subscription clientState verified against
+inbound value[any].clientState. Never logged. Keep it as a secret. Do not put it on the
+input.
+This setting is optional.
+Allowed values: a secret value.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

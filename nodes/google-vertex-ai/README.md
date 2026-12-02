@@ -1,70 +1,282 @@
-# Google Vertex AI
+GOOGLE VERTEX AI
 
-Official Vertex AI node (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_GOOGLE_VERTEX_AI`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
 
-## Official API
+This node calls a model on Vertex AI in your own Google Cloud project for chat, embeddings, or a predict request. The credential is an OAuth access token for that project. operation selects generateContent, embedContent, or Predict. Auth is operator-supplied OAuth access_token (Bearer).
 
-- **Name / version:** Vertex AI / Gemini Enterprise Agent Platform REST **v1** (current documented REST as of 2026-08-20).
-- **Origin:** `https://aiplatform.googleapis.com` (global host; regional `{location}-aiplatform.googleapis.com` is also documented).
-- **Docs:** [publishers.models generateContent](https://cloud.google.com/vertex-ai/docs/reference/rest/v1/projects.locations.publishers.models/generateContent) · [Generative AI docs](https://cloud.google.com/vertex-ai/generative-ai/docs) · [Vertex AI REST](https://cloud.google.com/vertex-ai/docs/reference/rest)
-- **Auth:** StudioQuack secret `access_token` → `Authorization: Bearer`. Operator-minted OAuth token (`https://www.googleapis.com/auth/cloud-platform`). **OfficialApiNode cannot sign service-account JSON.** Never on INPUT. Never logged.
+How it works
 
-## Scope
+The node calls https://aiplatform.googleapis.com. The access token in settings is sent as a Bearer authorization header. Set the operation on the node, or send operation on the input to override it. A blank field is left out of the request. The reply is on the output port.
 
-Enterprise Gemini (and Model Garden publishers) on **Google Cloud**, distinct from AI Studio Gemini. Ports are **IN `llm_input` / OUT `llm_output`** only. **No extra FUNCTION ports.**
+chat
+Sends POST https://aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/{publisher}/models/{model}:generateContent. You must send messages.
 
-Dropped catalog verb: `tune_job`. `tuningJobs.create` is real REST, but the body is a nested TuningJob resource OfficialApiNode cannot spec as flat `bodyFrom`. Do not call `generativelanguage.googleapis.com` from this node.
+embeddings
+Sends POST https://aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/{publisher}/models/{model}:embedContent. No input field is required beyond the settings.
 
-## Operations
+predict
+Sends POST https://aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/{publisher}/models/{model}:predict. You must send instances.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `chat` | POST | `/v1/projects/{project}/locations/{location}/publishers/{publisher}/models/{model}:generateContent` | Agent model / multimodal / tools |
-| `embeddings` | POST | `…/models/{model}:embedContent` | Gemini embedding models on Vertex |
-| `predict` | POST | `…/models/{model}:predict` | Model Garden publishers that still document Predict |
+Input port: llm_input
 
-## Ports
+This port is required. Send one object. v2 LLM request so this node can sit on the AI Agent model FUNCTION port. Shape: {messages, contents?, tools?, instances?, parameters?, file?}. Multimodal parts use type file (platform ref-id) or gs:// URIs. Do not put access_token here.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | `llm_input` | `{messages, contents?, tools?, instances?, file?}`. File/image use type `file`. |
-| `llm_output` | OUTPUT | `llm_output` | `{status, data}` . Secrets redacted. |
+messages
+Conversation for operation=chat. Vertex REST field is contents (role user or model). the connector does not remap. Example: [{"role":"user","content":"Hello"}].
+Optional. Object. Required when you run chat.
+Allowed values: One object. Leave it empty to omit it.
 
-## Configuration parameters
+contents
+GenerateContentRequest.contents for a faithful REST body.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | chat | no | Official Vertex verb. EXACT values: chat / embeddings / predict. Default chat = POST …/models/{model}:generateContent. |
-| `access_token` | password | yes |  | yes | GCP OAuth 2.0 access token (cloud-platform). Sent as Authorization Bearer. Mint with gcloud or your SA outside this node — OfficialApiNode cannot sign service-account JSON. Neve... |
-| `project` | string | yes |  | no | GCP project id (path). Required for every operation. |
-| `location` | string | yes | us-central1 | no | Region in the resource path (e.g. us-central1). Must match model availability. |
-| `publisher` | string | no | google | no | Path publishers/{publisher}. Default google. |
-| `model` | string | no | gemini-3.7-flash | no | Model id without publishers/ prefix. Default gemini-3.7-flash (current Vertex / Agent Platform Flash). Same Gemini 3.x ids as the Gemini API: gemini-3.7-flash, gemini-3.6-flash,... |
-| `generationConfig` | string | no |  | no | Request-body parameter `generationConfig` for operation: chat. |
-| `messages` | object | no |  | no | Conversation for operation=chat. Vertex REST field is contents (role user/model). OfficialApiNode does not remap. Example: [{"role":"user","content":"Hello"}]. |
-| `cachedContent` | string | no |  | no | Request-body parameter `cachedContent` for operation: chat. |
-| `contents` | object | no |  | no | GenerateContentRequest.contents for a faithful REST body. |
-| `systemInstruction` | string | no |  | no | Request-body parameter `systemInstruction` for operation: chat. |
-| `tools` | list | no |  | no | Optional function declarations. Omit or [] sends no tools. |
-| `safetySettings` | string | no |  | no | Request-body parameter `safetySettings` for operation: chat. |
-| `toolConfig` | string | no |  | no | Request-body parameter `toolConfig` for operation: chat. |
-| `labels` | string | no |  | no | Request-body parameter `labels` for operation: chat. |
-| `embedContentConfig` | object | no |  | no | Embedding options object (taskType, title, outputDimensionality, autoTruncate) for operation: embeddings. Replaces the deprecated top-level fields. |
-| `content` | string | no |  | no | Request-body parameter `content` for operation: embeddings. |
-| `instances` | list | no |  | no | PredictRequest.instances for operation=predict. No raw file bytes — text or gs:// URIs. |
-| `parameters` | object | no |  | no | Request-body parameter `parameters` for operation: predict. |
-| `timeout_seconds` | number | no | 300 | no | HTTP timeout. Default 300. Floor 1. |
-| `stream` | select | no | true | no | Purpose: controls whether Google Vertex AI requests a streamed completion and fans live deltas through helper emitPartial. Canonical flag. When true the node POSTs stream:true, ... |
+tools
+Optional function declarations. Omit or [] sends no tools.
+Optional. List.
+Allowed values: A list. Leave it empty to omit it.
 
-## Legal
+instances
+PredictRequest.instances for operation=predict. No raw file bytes, text or gs:// URIs.
+Optional. List. Required when you run predict.
+Allowed values: A list. Leave it empty to omit it.
 
-- [Google Cloud Terms](https://cloud.google.com/terms)
-- [Service Specific Terms](https://cloud.google.com/terms/service-terms) (Generative AI Services)
-- Data is processed in the configured location. Customer is GCP project owner/controller. PHI requires a BAA covering that project. Official-API-first: no scrape of Cloud Console.
+file
+a stored file reference for multimodal generateContent parts. Never inline bytes.
+Optional. File reference.
+Allowed values: A file reference the product already stores, not the raw file bytes. Leave it empty to omit it.
 
-## Implementation notes
+inputFiles
+user-uploaded files and voice clips for the model Send a stored file reference, not the raw bytes.
+Optional. File reference.
+Allowed values: A file reference the product already stores, not the raw file bytes. Leave it empty to omit it.
 
-- JDK HTTP via `OfficialApiNode`. Auth type `bearer` / `access_token`.
-- Vertex REST uses `contents`; OfficialApiNode does not remap v2 `messages`.
-- Regional hostname `{location}-aiplatform.googleapis.com` is not interpolated (single `baseUrl`). Global `aiplatform.googleapis.com` is the documented generateContent host in current REST examples.
-- HTTP 4xx/5xx Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted.  Never log `access_token`.
+kind
+On each item in inputFiles, file kind: image, document, audio, or video.
+Optional. Choice.
+Allowed values: image, document, audio, or video.
+
+mime_type
+On each item in inputFiles, rFC 1521 media type, e.g. application/pdf, image/png
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+source
+On each item in inputFiles, how the payload is carried: base64 or url.
+Optional. Choice.
+Allowed values: base64 or url.
+
+data
+On each item in inputFiles, base64-encoded payload (when source=base64) or absolute URL (when source=url)
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+name
+On each item in inputFiles, original filename, surfaced as the upload name
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+systemInstruction
+The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+generationConfig
+The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+safetySettings
+The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+toolConfig
+The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+labels
+The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+cachedContent
+The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+content
+The node sends it in the JSON body for embeddings. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+embedContentConfig
+Embedding options object for operation embeddings, sent as body field embedContentConfig (replaces the deprecated top-level taskType / title / outputDimensionality). Keys: taskType (RETRIEVAL_QUERY or RETRIEVAL_DOCUMENT or SEMANTIC_SIMILARITY or CLASSIFICATION or CLUSTERING or QUESTION_ANSWERING or FACT_VERIFICATION or CODE_RETRIEVAL_QUERY), title (only with RETRIEVAL_DOCUMENT), outputDimensionality (integer), autoTruncate (boolean). Example: {"taskType":"RETRIEVAL_DOCUMENT","title":"Handbook","outputDimensionality":768}.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
+
+parameters
+The node sends it in the JSON body for predict. Leave it blank to omit it.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
+
+Output port: llm_output
+
+This port is required. You receive one object. v2 LLM response envelope. Success includes status/data from the connector. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx. Absent on failure.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
+
+data
+Parsed Vertex JSON (GenerateContentResponse, EmbedContentResponse, or PredictResponse).
+Present when the result includes it. Object.
+Allowed values: One object.
+
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+Present when the result includes it. Object.
+Allowed values: One object.
+
+outputFiles
+files produced by the model, e.g. generated images/audio This is a stored file reference, not the raw bytes.
+Present when the result includes it. File reference.
+Allowed values: A file reference the product already stores, not the raw file bytes.
+
+kind
+On each item in outputFiles, file kind: image, document, audio, or video.
+Present when the result includes it. Choice.
+Allowed values: image, document, audio, or video.
+
+mime_type
+On each item in outputFiles, rFC 1521 media type, e.g. application/pdf, image/png
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
+
+source
+On each item in outputFiles, how the payload is carried: base64 or url.
+Present when the result includes it. Choice.
+Allowed values: base64 or url.
+
+outputFiles.data
+On each item in outputFiles, base64-encoded payload (when source=base64) or absolute URL (when source=url)
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
+
+name
+On each item in outputFiles, original filename, surfaced as the upload name
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
+
+Settings
+
+Operation
+Stored as operation. Official Vertex verb. EXACT values: chat or embeddings or predict. Default chat = POST …/models/{model}:generateContent.
+Required. Choice. Default is chat.
+Allowed values: chat, embeddings, or predict.
+
+Access token
+GCP OAuth 2.0 access token (cloud-platform). Sent as Authorization Bearer. Mint with gcloud or your SA outside this node, the connector cannot sign service-account JSON. Never logged. Empty then error 'access_token is required'. Store this as a secret. Keep it off the input.
+Required. Secret text.
+Allowed values: Secret text. Keep it in settings.
+
+Project
+GCP project id (path). Required for every operation.
+Required. Text.
+Allowed values: Text this field accepts.
+
+Location
+Stored as location. Region in the resource path (e.g. us-central1). Must match model availability.
+Required. Text. Default is us-central1.
+Allowed values: Text this field accepts.
+
+Publisher
+Path publishers/{publisher}. Default google.
+Optional. Text. Default is google.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Model
+Stored as model. Model id without publishers/ prefix. Default gemini-3.7-flash (current Vertex / Agent Platform Flash). Same Gemini 3.x ids as the Gemini API: gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash, gemini-3.5-flash-lite, gemini-3.1-pro-preview. gemini-2.5-flash / gemini-2.5-pro retire 2026-10-20. Verify live Model Garden list. Docs: https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/locations .
+Optional. Text. Default is gemini-3.7-flash.
+Allowed values: gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash, gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-3.1-pro-preview, gemini-3-flash-preview, gemini-2.5-flash, gemini-2.5-pro, gemini-2.5-flash-lite, gemini-3.1-flash-image, or gemini-3-pro-image.
+
+Generationconfig
+Stored as generationConfig. The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Messages
+Stored as messages. Conversation for operation=chat. Vertex REST field is contents (role user or model). the connector does not remap. Example: [{"role":"user","content":"Hello"}].
+Optional. Object. Required when you run chat.
+Allowed values: One object. Leave it empty to omit it.
+
+Cachedcontent
+Stored as cachedContent. The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Contents
+GenerateContentRequest.contents for a faithful REST body.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
+
+Systeminstruction
+Stored as systemInstruction. The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Tools
+Optional function declarations. Omit or [] sends no tools.
+Optional. List.
+Allowed values: A list. Leave it empty to omit it.
+
+Safetysettings
+Stored as safetySettings. The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Toolconfig
+Stored as toolConfig. The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Labels
+Stored as labels. The node sends it in the JSON body for chat. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Embedcontentconfig
+Embedding options object for operation embeddings, sent as body field embedContentConfig (replaces the deprecated top-level taskType / title / outputDimensionality). Keys: taskType (RETRIEVAL_QUERY or RETRIEVAL_DOCUMENT or SEMANTIC_SIMILARITY or CLASSIFICATION or CLUSTERING or QUESTION_ANSWERING or FACT_VERIFICATION or CODE_RETRIEVAL_QUERY), title (only with RETRIEVAL_DOCUMENT), outputDimensionality (integer), autoTruncate (boolean). Example: {"taskType":"RETRIEVAL_DOCUMENT","title":"Handbook","outputDimensionality":768}.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
+
+Content
+Stored as content. The node sends it in the JSON body for embeddings. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Instances
+PredictRequest.instances for operation=predict. No raw file bytes, text or gs:// URIs.
+Optional. List. Required when you run predict.
+Allowed values: A list. Leave it empty to omit it.
+
+Parameters
+Stored as parameters. The node sends it in the JSON body for predict. Leave it blank to omit it.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. HTTP timeout. Default 300. Floor 1.
+Optional. Number. Default is 300.
+Allowed values: A number. Leave it empty to omit it.
+
+Stream
+Purpose: controls whether Google Vertex AI requests a streamed completion and fans live deltas through helper emitPartial. Canonical flag. When true the node POSTs stream:true, parses SSE data: lines, emitPartial("thinking", delta) for reasoning/thinking and emitPartial("answer", delta) for content; thoughts also appear on llm_output.result.thoughts / thinking; finish_reason, usage and tool_calls are assembled at the end. Accepted: select true or false. Default: true. Invalid/blank then true. Example: true.
+Optional. Choice. Default is true.
+Allowed values: true or false.
+
+When the call fails
+
+Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted. Check the credential in settings, the operation you chose, and every field that operation requires. A 401 or 403 means the credential is missing or not permitted. A 404 means an id or address does not match. A 429 means the provider rate limit was hit. A timeout means the provider did not answer inside the timeout setting. The error text leaves secrets out.

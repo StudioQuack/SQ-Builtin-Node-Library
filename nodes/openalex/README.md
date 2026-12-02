@@ -1,175 +1,93 @@
-# OpenAlex Search
+OpenAlex Search
 
-In-process StudioQuack builtin (`templateId` `58e4aa32-8830-4a65-b5df-849823282972`, override with `SQ_TEMPLATE_ID_OPENALEX`). Handler: `com.studioquack.nodelibrary.nodes.data.OpenalexNode`.
+What this node is for
 
-## Overview
+Searches the OpenAlex scholarly catalog at https://api.openalex.org for works and authors, or fetches one work by identifier. Purpose: paper/author discovery, citation counts, open-access URLs, and reconstructed abstracts inside a StudioQuack workflow. EXACT accepted input.action values (case-sensitive): 'search_works' (default; GET /works), 'get_work' (GET /works/{id}), 'search_authors' (GET /authors).
 
-The node searches the OpenAlex scholarly catalog, fetches one work by identifier, or searches authors. It is a read-only HTTPS client for the **official OpenAlex REST API** at `https://api.openalex.org`. There is no scraping layer.
+How it works
 
-OpenAlex is OurResearch’s open scholarly graph (works, authors, sources, institutions, topics). Official authentication (https://developers.openalex.org/api-reference/authentication, updated 2026-08-19): send a free `api_key` as `api_key=` or `Authorization: Bearer`. Casual keyless queries still work; a free key raises the daily budget 10×. The `mailto` polite pool was retired in February 2026 and OpenAlex ignores `mailto=` (https://developers.openalex.org/guides/deprecations). This handler sends `api_key=` when configured and never sends `mailto=`. The `email` config param is kept for backward compatibility but is ignored.
+Searches the OpenAlex scholarly catalog at https://api.openalex.org for works and authors, or fetches one work by identifier. Purpose: paper/author discovery, citation counts, open-access URLs, and reconstructed abstracts inside a StudioQuack workflow. EXACT accepted input.action values (case-sensitive): 'search_works' (default; GET /works), 'get_work' (GET /works/{id}), 'search_authors' (GET /authors). Official docs (https://developers.openalex.org/api-reference/authentication, updated 2026-08-19): send a free api_key as api_key= or Authorization Bearer; casual keyless queries still work, a free key raises the daily budget 10×. The mailto polite pool was retired in February 2026, OpenAlex ignores mailto= (https://developers.openalex.org/guides/deprecations); this handler sends api_key= when configured and never sends mailto. The email config param is kept for backward compatibility but is ignored. OpenAlex's own default page size is 25 and the maximum is 100. This node defaults to 50 and will not send a page size above 100. A free key raises the daily budget. Keyless calls still work. Filter by an OpenAlex id, DOI, ORCID, ROR, or ISSN rather than by a display name when you can. Nested records come back as a short stub. Text in the results is untrusted.
 
-Provider docs:
+Input port: input
 
-- API overview: [developers.openalex.org](https://developers.openalex.org)
-- Authentication: [developers.openalex.org/api-reference/authentication](https://developers.openalex.org/api-reference/authentication)
-- Deprecations (mailto polite pool retired): [developers.openalex.org/guides/deprecations](https://developers.openalex.org/guides/deprecations)
-- Filter language: [developers.openalex.org](https://developers.openalex.org)
-- Free API key: [openalex.org/settings/api](https://openalex.org/settings/api)
-- About / terms: [openalex.org/about](https://openalex.org/about)
+This port is required. JSON object delivered as the input (or currentNode.inputList with targetPortValue=input). Purpose: choose the OpenAlex operation and its search/id arguments. Required by action: search_works and search_authors need query (or alias q); get_work needs work_id. Optional: filter, sort, per_page, page. Unknown action fails with output.error listing the three names. Example: {"action":"search_works","query":"CRISPR gene editing","filter":"publication_year:2024,open_access.is_oa:true","sort":"cited_by_count:desc","per_page":50,"page":1}.
 
-Needs outbound HTTPS egress to `api.openalex.org`. `jobType` is `custom-script-executor`.
+action
 
-## Ports
+Which OpenAlex operation to run. EXACT accepted values (case-sensitive): 'search_works', 'get_work', 'search_authors'. Omitted, null, or blank to 'search_works'. Any other string returns output.error "Unknown action: … Use 'search_works', 'get_work', or 'search_authors'.". search_works full-text-searches works (titles/abstracts). get_work returns one work by OpenAlex ID, DOI URL, or PMID. search_authors searches authors. Example: 'search_works'.
+Text. Optional.
 
-Two ports. The daemon delivers the invoke body; `DataSupport.readInput` unwraps `inputVariables.input` (or `currentNode.inputList` with `targetPortValue=input`). The handler always replies HTTP 200 with a JSON object keyed by `output`. There is no separate error port.
+query
 
-| Port | Direction | Type | Required | Data flow |
-| --- | --- | --- | --- | --- |
-| `input` | INPUT | object | yes | Per-invoke action + search/id fields. Auth is **not** on this port. |
-| `output` | OUTPUT | object | yes | Success payload (`status=ok`) or `{error: string}`. Never contains `api_key`. |
+Full-text search string sent as OpenAlex query param search. Purpose: required for search_works and search_authors; ignored for get_work. Alias: q is used when query is omitted or blank (same as Python query or q). Accepted: any non-empty UTF-8 string; OpenAlex matches titles and abstracts. Empty/missing on search_works to error 'query is required for search_works action.'; on search_authors to 'query is required for search_authors action.'. Example: 'transformer attention is all you need'.
+Text. Optional.
 
-### `input` schema
+work_id
 
-| Field | Type | Required | Default | Accepted values | Purpose |
-| --- | --- | --- | --- | --- | --- |
-| `action` | string | no | `search_works` | `search_works` \| `get_work` \| `search_authors` (case-sensitive) | Dispatch. Blank/omit → `search_works`. Any other string → `output.error`. |
-| `query` | string | for search actions | — | non-empty UTF-8 | OpenAlex `search=` for `search_works` / `search_authors`. Alias `q` when `query` is blank. |
-| `q` | string | no | — | same as `query` | Alias for `query`. |
-| `work_id` | string | for `get_work` | — | OpenAlex id (`W2741809807`), OpenAlex URL, DOI URL (`https://doi.org/…`), or `pmid:21994122` | Path segment of `GET /works/{id}` (URL-encoded). |
-| `filter` | string | no | omitted | OpenAlex filter expression; comma-separated clauses | Sent as `filter=` on search actions. Not sent for `get_work`. |
-| `sort` | string | no | `relevance_score:desc` | `field:direction`, e.g. `cited_by_count:desc`, `publication_date:desc` | Sent as `sort=` on `search_works` only. |
-| `per_page` | number | no | `50` | integer; handler sends `min(value, 100)` | Page size for search actions. |
-| `page` | number | no | `1` | 1-based integer | Offset page for search actions. Cursor pagination is not implemented. |
+Identifier of a single work for action=get_work. Purpose: path segment of GET /works/{work_id} (URL-encoded by the handler). EXACT accepted forms OpenAlex documents: OpenAlex work id ('W2741809807'), OpenAlex URL ('https://openalex.org/W2741809807'), DOI URL ('https://doi.org/10.1038/s41586-021-03819-2'), or PMID ('pmid:21994122'). Required when action is get_work; ignored otherwise. Missing/blank to error 'work_id is required. Use OpenAlex ID, DOI URL, or PMID.'. Example: 'W2741809807'.
+Text. Optional.
 
-### `output` schema
+filter
 
-| Field | Type | When present | Purpose |
-| --- | --- | --- | --- |
-| `status` | string | success | Always `ok`. Absent on failure. |
-| `action` | string | success | Echo of the dispatched action. |
-| `query` | string | `search_works`, `search_authors` | The search string that was sent. |
-| `total_results` | number | search actions | OpenAlex `meta.count` (catalog total, not this page). |
-| `works_returned` | number | `search_works` | `works.length` (0–100). |
-| `authors_returned` | number | `search_authors` | `authors.length`. |
-| `page` | number | `search_works` | Echo of the requested page. |
-| `works` | array | `search_works` | Shaped work objects (not raw OpenAlex entities). |
-| `work` | object | `get_work` | Raw OpenAlex work JSON. |
-| `authors` | array | `search_authors` | Shaped author objects. |
-| `error` | string | failure only | Validation or `OpenAlex API Error: …`. HTTP 403/429 append quota/key hints. |
+OpenAlex filter query param. Purpose: narrow search_works and search_authors (not sent for get_work). Accepted: OpenAlex filter-expression language; multiple clauses comma-separated. Common tokens: publication_year:YYYY, type:journal-article, book-chapter, proceedings-article, ..., open_access.is_oa:true, false, cited_by_count:>N, authorships.institutions.country_code:US. Blank/omitted to the param is omitted. Example: 'publication_year:2024,type:journal-article,open_access.is_oa:true'.
+Text. Optional.
 
-Shaped `works[]` keys: `openalex_id`, `doi` (`https://doi.org/` prefix stripped), `title`, `authors[]` (display names), `institutions[]` (unique, first 10), `publication_date`, `publication_year`, `source`, `type`, `cited_by_count`, `is_oa`, `oa_url`, `topics[]` (first 5 `display_name`), `keywords[]` (first 10 `display_name`), `abstract` (reconstructed inverted index, max 2000 chars), `referenced_works_count`.
+sort
 
-Shaped `authors[]` keys: `openalex_id`, `display_name`, `works_count`, `cited_by_count`, `h_index` (`summary_stats.h_index`), `affiliations[]` (first 5), `topics[]` (first 5).
+OpenAlex sort query param for search_works only (search_authors does not send sort). Purpose: order work hits. EXACT common values: 'relevance_score:desc' (default when omitted/blank), 'cited_by_count:desc', 'cited_by_count:asc', 'publication_date:desc', 'publication_date:asc', 'publication_year:desc'. Format is field:direction. Example: 'cited_by_count:desc'.
+Text. Optional.
 
-## Configuration parameters
+per_page
 
-Instance `configurationParameters` only. Do not put secrets on `input`.
+Page size for search_works and search_authors. Purpose: OpenAlex per_page query param. Accepted: JSON number or numeric string. Default: 50 when omitted/blank. The handler sends min(per_page, 100); OpenAlex rejects values above 100. Pair with page for offset pagination (this node does not send a cursor). Ignored by get_work. Example: 25.
+Number. Optional. Default: 50.
 
-| Name | Type | Required | Default | Accepted values | Purpose |
-| --- | --- | --- | --- | --- | --- |
-| `api_key` | password | no | `""` (blank) | OpenAlex API key from [openalex.org/settings/api](https://openalex.org/settings/api) | When non-blank after trim, sent as query `api_key=`. Never logged or returned. Recommended for any real scale. |
-| `email` | string | no | `""` | contact email | **Deprecated / ignored.** OpenAlex retired the mailto polite pool in Feb 2026 and ignores `mailto=`. Kept so existing instances do not break. Prefer `api_key`. |
-| `timeout_seconds` | number | no | `25` | positive integer (seconds). `0`, negative, or blank → 25 | Connect+read timeout for each OpenAlex GET. Keep at or below the sandbox request budget. |
+page
 
-Blank `api_key` → unauthenticated casual budget (official docs). The deprecated `email` field does not change that.
+1-based page index for search_works and search_authors. Purpose: OpenAlex page query param together with per_page. Accepted: JSON number or numeric string. Default: 1 when omitted/blank. OpenAlex offset pagination is limited (deep pages past ~10k hits should use cursor in a later revision, this node only sends page). Ignored by get_work. Example: 2.
+Number. Optional. Default: 1.
 
-## How it works
+Output port: output
 
-1. The library listener receives POST `/invoke`. `NodeLibraryApp` reads `templateId` and looks up `OpenalexNode` in `NodeRegistry` (`Data2NodeHandlers.register`). Unknown ids return HTTP 200 `{error:"unknown templateId: …"}`.
-2. `handle` reads config (`api_key`, `timeout_seconds`) and input (`action`, `query`/`q`, `work_id`, `filter`, `sort`, `per_page`, `page`). `email` is present on the instance for compatibility and is not read.
-3. Dispatch on `action`:
-   - `search_works` → `GET https://api.openalex.org/works?search=&per_page=&page=&sort=&filter=`
-   - `get_work` → `GET https://api.openalex.org/works/{urlEncoded(work_id)}`
-   - `search_authors` → `GET https://api.openalex.org/authors?search=&per_page=&page=&filter=` (no `sort`)
-4. `authParams` sends `api_key=` when the key is non-blank; otherwise no auth query param. `mailto=` is never sent.
-5. Search hits are shaped. Abstracts are rebuilt from OpenAlex `abstract_inverted_index` (word → position list): tokens sorted by position, joined with spaces, then **capped at 2000 characters**. Empty index → empty string.
-6. Failures stay on `output.error` (handler never throws). HTTP 403 appends a free-key hint; HTTP 429 appends a rate-limit hint (daily budget or 100 req/s). `api_key` literals are redacted.
+This port is required. Single OUTPUT port output (the only reply key). Purpose: success payload or failure object. Success always includes status='ok' and action. search_works adds query, total_results, works_returned, page, works[]. get_work adds work (raw OpenAlex work JSON). search_authors adds query, total_results, authors_returned, authors[]. Never contains api_key. Example success: {"status":"ok","action":"search_works","query":"CRISPR","total_results":12000,"works_returned":50,"page":1,"works":[]}. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_, REQUEST_FAILED); secrets are redacted.
 
-OpenAlex `concepts` is deprecated; filter with topics/keywords. Offset `page` is what this node sends; cursor pagination for >10k hits is not implemented.
+status
 
-## Security & legal
+Success marker. EXACT accepted value on the happy path: 'ok'. Absent when the handler failed (failures use the error field instead of status). Example: 'ok'.
+Text. Required.
 
-This is an **official** public API. Follow [OpenAlex about / license](https://openalex.org/about) and [authentication](https://developers.openalex.org/api-reference/authentication).
+works_returned
 
-- Prefer a free API key. `mailto` is ignored by OpenAlex (polite pool retired Feb 2026).
-- Daily budget is usage-based; a free key is 10× the keyless budget. HTTP 429 is a stop signal (daily budget or >100 req/s) — do not tight-loop.
-- `api_key` lives only in `configurationParameters` (password). It is never logged, never copied onto `output`, and is redacted from error strings.
-- The node is read-only. It does not write the catalog.
-- Outbound calls leave the customer sandbox toward `api.openalex.org`. The customer owns that egress and any personal data in queries (author names).
+Count of shaped work objects in this response (works.length), not the catalog total. Present for search_works. Accepted: integer 0 100. Example: 50.
+Number. Optional. Default: 0.
 
-## Examples
+total_results
 
-### `search_works`
+OpenAlex meta.count, total matching entities in the catalog, not this page. Present for search_works and search_authors. Accepted: non-negative integer (may exceed 10k). Example: 184320.
+Number. Optional. Default: 0.
 
-Instance config: `api_key` set (recommended); `timeout_seconds` = 25.
+works
 
-Input:
+Array of shaped work objects for search_works (not raw OpenAlex entities). Each object keys: openalex_id (string URL), doi (https://doi.org/ prefix stripped), title, authors[] (display names), institutions[] (unique, first 10), publication_date, publication_year (number or null), source (primary_location.source.display_name), type, cited_by_count, is_oa, oa_url, topics[] (first 5 display_name), keywords[] (first 10 display_name), abstract (reconstructed from abstract_inverted_index, max 2000 chars), referenced_works_count. Example item: {"openalex_id":"https://openalex.org/W2741809807","doi":"10.1038/nature12373","title":"A paper","authors":["Ada Lovelace"],"cited_by_count":100}.
+List. Optional.
 
-```json
-{
-  "action": "search_works",
-  "query": "large language models",
-  "filter": "publication_year:2024,open_access.is_oa:true",
-  "sort": "cited_by_count:desc",
-  "per_page": 25,
-  "page": 1
-}
-```
+authors
 
-Output (shape):
+Array of shaped author objects for search_authors. Each object keys: openalex_id, display_name, works_count, cited_by_count, h_index (from summary_stats.h_index), affiliations[] (first 5 institution.display_name), topics[] (first 5 display_name). Absent on search_works and get_work. Example item: {"openalex_id":"https://openalex.org/A5023888391","display_name":"Geoffrey Hinton","works_count":200,"cited_by_count":400000,"h_index":150,"affiliations":["University of Toronto"],"topics":["Artificial intelligence"]}.
+List. Optional.
 
-```json
-{
-  "status": "ok",
-  "action": "search_works",
-  "query": "large language models",
-  "total_results": 184320,
-  "works_returned": 25,
-  "page": 1,
-  "works": [
-    {
-      "openalex_id": "https://openalex.org/W2741809807",
-      "doi": "10.1038/nature12373",
-      "title": "Example paper",
-      "authors": ["Ada Lovelace"],
-      "institutions": ["University of Example"],
-      "publication_date": "2024-03-01",
-      "publication_year": 2024,
-      "source": "Nature",
-      "type": "article",
-      "cited_by_count": 1200,
-      "is_oa": true,
-      "oa_url": "https://example.edu/pdf",
-      "topics": ["Natural language processing"],
-      "keywords": ["transformer"],
-      "abstract": "Reconstructed abstract text…",
-      "referenced_works_count": 42
-    }
-  ]
-}
-```
+Settings
 
-### `get_work`
+API Key (Optional)
 
-```json
-{
-  "action": "get_work",
-  "work_id": "W2741809807"
-}
-```
+OpenAlex API key from https://openalex.org/settings/api. Purpose: authenticate list/search calls (recommended for any real scale; official docs last updated 2026-08-19). Type: password. EXACT accepted: a non-blank API key string, sent as the api_key query param. Blank/omitted: the request is unauthenticated (casual keyless budget). The deprecated email config param is ignored and is never sent as mailto=. Prefer a free api_key. Never logged or returned on output. Example: 'oa-xxxxxxxx' (placeholder, paste the real key on the instance).
+Stored as api_key. Optional. Secret.
 
-Success: `{ "status": "ok", "action": "get_work", "work": { /* raw OpenAlex work */ } }`.
+Timeout (seconds)
 
-`work_id` also accepts `https://doi.org/10.1038/s41586-021-03819-2` or `pmid:21994122`.
+HTTP request timeout in seconds for each OpenAlex GET (request timeout on the shared no-cookie client). Purpose: bound a hung api.openalex.org call. Accepted: positive number or numeric string. Default: 25. 0, negative, or blank fall back to 25. Example: 40. Keep at or below the daemon sandbox request budget so the node fails first with 'OpenAlex API Error: …' rather than the whole job being killed.
+Stored as timeout_seconds. Optional. Number. Default: 25.
 
-### `search_authors`
+When the call fails
 
-```json
-{
-  "action": "search_authors",
-  "query": "Geoffrey Hinton",
-  "per_page": 10
-}
-```
-
-Success includes `authors[]` with `display_name`, `works_count`, `cited_by_count`, `h_index`, `affiliations`, `topics`.
+Single OUTPUT port output (the only reply key). Purpose: success payload or failure object. Success always includes status='ok' and action. search_works adds query, total_results, works_returned, page, works[]. get_work adds work (raw OpenAlex work JSON). search_authors adds query, total_results, authors_returned, authors[]. Never contains api_key. Example success: {"status":"ok","action":"search_works","query":"CRISPR","total_results":12000,"works_returned":50,"page":1,"works":[]}. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_, REQUEST_FAILED); secrets are redacted. Check the error on the error boundary event. INVALID_INPUT means a required field for that operation is missing. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service throttled the call. An error named HTTP_ and a status code means the service returned that status. REQUEST_FAILED means the call did not finish, including a timeout. On success, status is the word ok when this node reports HTTP success. Read data before you trust a body that can carry its own error.

@@ -1,136 +1,172 @@
-# Yotpo
+YOTPO
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/yotpo/`
-- **Researched:** 2026-08-20
-- **Official API:** **Two products, one node.** (1) Yotpo **Core API v3** + Reviews/UGC **v1** on `https://api.yotpo.com`. (2) Yotpo **Loyalty & Referrals API v2** on `https://loyalty.yotpo.com`.
-- **Docs:** Core: https://core-api.yotpo.com/reference (updated 2026-06-23). Reviews (merchant): https://apidocs.yotpo.com/reference/about-merchant-reviews. Loyalty: https://loyaltyapi.yotpo.com/reference/welcome
-- **Auth:** Reviews/Core: query `utoken` minted outside StudioQuack (`POST /oauth/token`). Loyalty: headers `X-GUID` + `X-API-KEY` from the Loyalty admin (different credentials).
+What this node is for
+This node lists reviews, creates a review, sends orders into Yotpo, and adjusts loyalty points. Reviews and orders use api.yotpo.com. Loyalty points use a different host, loyalty.yotpo.com. Review the text before you publish it again anywhere else.
 
-## Scope
+How it works
+Review list is GET /v1/apps/ and the app key /reviews. The current Yotpo reviews page authenticates with the header X-Yotpo-Token and calls the store id a path parameter. This node does not send that header. It sends the token as the query parameter utoken, and it puts the app key in the path. That is how the node is defined. The reviews page also accepts since_date and deleted. This node does not send those.
 
-One node for Yotpo **Reviews** (UGC) and **Loyalty & Referrals**. They are **separate official APIs** with separate auth; namespace operations (`review_*` vs `loyalty_*` vs Core `order_send`). Do not call retired Yotpo SMS/Email/Subscriptions surfaces.
+The reviews page says a list returns at most 100 reviews, the default count is 10, and the data can lag by about an hour. The same limits are on this node. The call is limited by Yotpo to 5000 requests a minute for each app key.
 
-UGC: moderate before republish. Never log reviewer email or review body in daemon logs.
+A new review is POST /v1/widget/reviews. The app key is sent in the body as appkey.
 
-## Operations (`operation` config values)
+Orders are POST /core/v3/stores/ and the app key /orders.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `review_list` | GET | `/v1/apps/{store_id}/reviews` | List merchant reviews (Reviews API). Cap ~100 per page; ~1 h data delay per docs |
-| `review_create` | POST | `/v1/widget/reviews` | Create a review (async; recommended). Sends verification email to the reviewer per Yotpo |
-| `order_send` | POST | `/core/v3/stores/{store_id}/orders` | Sync an order to Core (review-request eligibility; not older than 6 months) |
-| `loyalty_adjust` | POST | `/api/v2/points/adjust` | Adjust Loyalty points (`https://loyalty.yotpo.com`) |
-| `trigger` | inbound POST | Core webhook subscription | Reviews / order / loyalty webhook topics registered via Core webhook targets |
+Loyalty adjust is POST https://loyalty.yotpo.com/api/v2/points/adjust. That call does not use the reviews token. It sends X-GUID from the loyalty GUID and X-API-KEY from the loyalty API key. Reviews calls ignore those two settings.
 
-Token mint is out of band: https://core-api.yotpo.com/reference/yotpo-authentication (`app_key` + store secret → `utoken`). Bind the minted `utoken` as a StudioQuack secret. The engine does not mint tokens.
+If you choose trigger, the node does not call Yotpo. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-## Configuration parameters
+If the input leaves operation blank, the operation setting is used.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `review_list` | no | Chooses the row above |
-| `app_key` | string | yes | empty | no | Store ID / app key (path `{store_id}`). Not a password but treat as account id |
-| `utoken` | password | yes | empty | yes | Reviews/Core query `utoken` minted outside StudioQuack |
-| `loyalty_guid` | string | no | empty | no | Loyalty `X-GUID`. Required for `loyalty_adjust` |
-| `loyalty_api_key` | password | no | empty | yes | Loyalty `X-API-KEY`. Required for `loyalty_adjust` |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1 s |
+Input port: input
+This port is required for the HTTP calls. Send one object.
 
-## Ports
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: review_list, review_create, order_send, loyalty_adjust, trigger.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. Reviewer email/body are PII |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include secrets or utoken |
+page
+Which page of reviews to read. Optional. Sent on review_list. The first page is 1.
+Allowed values: a number.
 
-FUNCTION ports: none.
+count
+How many reviews on the page. Optional. Sent on review_list. Default 10. Maximum 100.
+Allowed values: a number from 1 to 100.
 
-## Input fields (by operation)
+since_id
+Where the review list should start. Optional. Sent on review_list. The reviews page describes this as the lowest id of the reviews that come back.
+Allowed values: a review id.
 
-### `operation = review_list`
+app_key
+The store id. Optional on the input. The App Key setting is the usual source. On review_create the value is sent in the body as appkey. On review_list and order_send it is the path.
+Allowed values: the Yotpo store id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page |
-| `count` | number | no | Page size (default 10; recommend ≤ 100) |
-| `since_id` | string | no | Lowest review id |
-| `since_date` | string | no | Created-after (date) |
-| `since_updated_at` | string | no | Updated-after |
-| `deleted` | boolean | no | Include unpublished |
-| `review_id` | string | no | Filter `id` |
+sku
+The product id for a new review. Optional on the port. Required for review_create.
+Allowed values: letters, digits, underscore, and hyphen. Use yotpo_site_reviews for a review of the site rather than a product.
 
-### `operation = review_create`
+product_title
+The product title on a new review. Optional. Yotpo widget docs require it.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sku` | string | yes | Product id on the store, or `yotpo_site_reviews` for a site review |
-| `product_title` | string | yes | Product title |
-| `product_url` | string | yes | Product URL |
-| `display_name` | string | yes | Reviewer display name |
-| `email` | string | yes | Reviewer email (PII — never log) |
-| `review_content` | string | yes | Body (PII — never log) |
-| `review_title` | string | yes | Title |
-| `review_score` | number | yes | Star score |
-| `domain` | string | no | Account domain |
+product_url
+The product page on a new review. Optional. Yotpo widget docs require it.
+Allowed values: an address.
 
-### `operation = order_send`
+product_description
+A product description on a new review. Optional.
+Allowed values: text.
 
-JSON body is `{ "order": { … } }` (Core API examples). Map the fields below into that wrapper.
+product_image_url
+A product image on a new review. Optional.
+Allowed values: an address.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `external_id` | string | yes | Merchant order id |
-| `order_date` | string | yes | ISO-8601; not > 6 months past/future |
-| `line_items` | array | yes | `{ quantity, external_product_id, … }` |
-| `customer` | object | yes | Checkout customer (`external_id`, `email`, names) — PII |
-| `fulfillments` | array | no | Fulfillment + tracking (no PAN) |
+display_name
+The name shown on the review. Optional. Required unless you are using a reviewer token, which this node does not send.
+Allowed values: text.
 
-### `operation = loyalty_adjust`
+email
+The reviewer email. Optional on the port. Required for review_create unless a reviewer token is used. This node does not send a reviewer token, so send the email. This is personal data. Do not log it.
+Allowed values: an email address.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customer_email` | string | conditional | Required if no `customer_id` |
-| `customer_id` | string | conditional | Merchant customer id |
-| `point_adjustment_amount` | number | yes | Signed integer (positive add, negative remove) |
-| `apply_adjustment_to_points_earned` | boolean | no | Lifetime-earned flag per Loyalty docs |
-| `history_title` | string | no | History label |
-| `visible_to_customer` | boolean | no | Default true |
+review_title
+The review title. Optional. Sent on review_create.
+Allowed values: text.
 
-### `operation = trigger`
+review_content
+The review text. Optional on the port. Required for review_create.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `headers` | object | yes | Inbound webhook headers |
-| `raw_body` | string | yes | Raw JSON body |
-| `topic` | string | no | Filter (e.g. review created / updated per Core topics) |
+review_score
+The star score. Optional on the port. Required for review_create. The stored default is 0, which is not a valid score.
+Allowed values: a number from 1 to 5.
 
-## Output fields (by operation)
+domain
+The account domain. Optional. Sent on review_create.
+Allowed values: a hostname, such as shop.example.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `reviews` | array | `review_list` | `{ id, score, sku, created_at, … }` — omit email/content from logs |
-| `review_id` | number | `review_create` | Provider review id when present |
-| `yotpo_order_id` | string | `order_send` | `order.yotpo_id` |
-| `adjustment` | object | `loyalty_adjust` | Loyalty action id / type (`manual_adjustment`) |
-| `event` | object | `trigger` | Topic + resource ids only |
-| `error` | string | failure | Actionable, no secrets |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor ratelimit headers; else 60 / 30 |
+is_incentivized
+Whether the reviewer got something for the review. Optional. Sent on review_create. Default false.
+Allowed values: true or false. True means a sample, a coupon, or a loyalty reward.
 
-## Legal
+incentive_type
+What the reviewer received. Optional. Sent on review_create when is_incentivized is true.
+Allowed values: free_product, coupon, loyalty_points, paid_promotion, employee_review, or other.
 
-- Terms: https://www.yotpo.com/terms-and-conditions/
-- Reviews list: **5,000 req/min per app key**; widget create has separate limits. Loyalty 423 = resource locked — backoff, do not tight-loop.
-- Reviewer email/content are PII. Moderate UGC before republishing on other channels. Merchant is responsible for incentivized-review disclosure.
-- Official-API-first: no scrape of yotpo widgets or admin.
+orders
+The orders to send. Optional. Sent on order_send.
+Allowed values: a list. Each item has order_id, order_date, a customer with email, first_name, and last_name, and line_items. Each line item has sku, name, and quantity.
 
-## Implementation notes
+customer_email
+The customer email for a points change. Optional. Sent on loyalty_adjust. This is personal data. Do not log it.
+Allowed values: an email address.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Reviews/Core: bind minted `utoken`; sent as query `utoken`. Loyalty: `X-GUID` + `X-API-KEY`.
-- Empty Reviews `utoken` → `{ error }` — no HTTP. `loyalty_adjust` without Loyalty keys → `{ error }` — no HTTP.
-- Body cap **1_000_000** bytes. Timeout default 30 s.
-- Honor `ratelimit-remaining` / `x-ratelimit-remaining-minute`. 429 → `retry_after_seconds: 60`. Do not auto-retry in-handler.
-- Logs: operation, store id, HTTP status, counts — never secret, utoken, reviewer email, or review body.
+customer_id
+The Yotpo customer id for a points change. Optional. Sent on loyalty_adjust.
+Allowed values: the loyalty customer id.
+
+point_adjustment_amount
+How many points to add or remove. Optional. Sent on loyalty_adjust. The stored default is 0.
+Allowed values: a number. Positive adds points. Negative removes points.
+
+history_title
+The title stored on the loyalty history row. Optional. Sent on loyalty_adjust.
+Allowed values: text, such as Workflow bonus.
+
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
+
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Yotpo returns a status from 200 to 299.
+
+http_status
+The status code from Yotpo.
+Allowed values: a number. The stored default before a call is 0.
+
+data
+The parsed body, or the webhook event. Reviews and orders contain personal data. Do not write those values to a log.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. The call used when input operation is blank. Default review_list.
+Allowed values: review_list, review_create, order_send, loyalty_adjust, trigger.
+
+App Key
+Required. The Yotpo store id, also called the app key. Used in the path for review list and order send, and as appkey on review create when the input does not set app_key.
+Allowed values: the store id from Yotpo.
+
+Utoken
+Required on this node. A token minted outside this node with POST /oauth/token, using the app key and the store secret. Review list sends it as the query utoken. Never log it. The current reviews page shows a header named X-Yotpo-Token instead. This node still sends the query.
+Allowed values: the utoken.
+
+Loyalty GUID
+Optional. Required in practice for loyalty_adjust. Sent as X-GUID on that call only. Reviews calls ignore it. Never log it.
+Allowed values: the GUID from Yotpo Loyalty and Referrals settings.
+
+Loyalty API Key
+Optional on the form. Required for loyalty_adjust. Sent as X-API-KEY on that call only. This is not the reviews utoken. Never log it.
+Allowed values: the loyalty API key from Loyalty settings.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the tokens are removed from the message.
+
+INVALID_INPUT means a review is missing sku, email, review_content, or review_score, the score is outside 1 to 5, or count is above 100. Loyalty adjust needs the loyalty GUID, the loyalty API key, and a customer email or customer id.
+
+AUTH_FAILED means utoken was rejected on a reviews call, or the loyalty GUID or loyalty API key was rejected on a points change. Mint a new utoken if the reviews list returns unauthorized. The node will still send it as a query parameter.
+
+RATE_LIMITED means Yotpo asked you to slow down. Review list is capped at 5000 requests a minute for each app key.
+
+A name that starts with HTTP_ and a status number means Yotpo returned an error status. Read http_status. An empty review list can also mean the hour lag on the reviews page, not a bad token.
+
+REQUEST_FAILED means the call did not finish, such as a timeout. Loyalty and reviews are different hosts, so check which operation failed.

@@ -1,235 +1,418 @@
-# TikTok Ads
+TIKTOK ADS
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/tiktok-ads/`
-- **Researched:** 2026-08-20
-- **Official API:** TikTok Marketing API / TikTok API for Business **v1.3** (`/open_api/v1.3/`)
-- **Docs:** https://business-api.tiktok.com/portal/docs — Marketing API https://business-api.tiktok.com/portal/docs/marketing-api/v1.3 — rate limits https://business-api.tiktok.com/portal/docs/rate-limits/v1.3
-- **Auth:** oauth2 — secret bindings: `appSecret`, `accessToken`, `refreshToken`
+What this node is for
 
-## Scope
+This node is for TikTok Ads. TikTok Ads, Marketing API v1.3.
+TikTok Marketing API v1.3 at https://business-api.tiktok.com.
+Docs: https://business-api.tiktok.com/portal/docs.
+Campaign/adgroup/ad use official named fields.
+pixel.track uses event_source + data[].
+Header Access-Token.
 
-One node for TikTok **Ads Manager** (campaigns, ad groups, ads, reporting, Instant Form leads, Events API). Base origin **`https://business-api.tiktok.com`**. Path version is **`v1.3`** (confirmed 2026-08-20: migrate-to-v1.3 docs, rate-limits/v1.3, create-ads/v1.3). Header `Access-Token` (not `Authorization: Bearer`). One OAuth grant can cover many `advertiser_id`s. **Customer owns the TikTok for Business / Business Center account.** Do not scrape Ads Manager HTML. Do not call Organic / Business Messaging APIs from this node.
+How it works
 
-`pixel.track` uses **Events API 2.0** `POST /open_api/v1.3/event/track/` (current). Legacy `POST /open_api/v1.3/pixel/track/` is not the default.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Access-Token header.
+The base address is https://business-api.tiktok.com.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-`trigger.listen` calls the official **Subscription API** so TikTok POSTs lead / ad-review (and related) events to StudioQuack message-event ingress: `POST /open_api/v1.3/subscription/subscribe/` (v1.3 rename of `/v1.2/subscription/subscribe/`). Docs: https://business-api.tiktok.com/portal/docs/create-a-subscription/v1.3
+Operations
 
-## Operations (`operation` config values)
+advertiser.list
+GET https://business-api.tiktok.com/open_api/v1.3/oauth2/advertiser/get/
+Required fields: none.
+Query fields: app_id, secret.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `advertiser.list` | GET | `/open_api/v1.3/oauth2/advertiser/get/` | Advertisers authorized for this token |
-| `campaign.create` | POST | `/open_api/v1.3/campaign/create/` | Create a campaign |
-| `campaign.get` | GET | `/open_api/v1.3/campaign/get/` | One/few campaigns (`filtering` / ids) |
-| `campaign.list` | GET | `/open_api/v1.3/campaign/get/` | Page campaigns for an advertiser |
-| `adgroup.create` | POST | `/open_api/v1.3/adgroup/create/` | Create an ad group |
-| `adgroup.list` | GET | `/open_api/v1.3/adgroup/get/` | List ad groups |
-| `ad.create` | POST | `/open_api/v1.3/ad/create/` | Create an ad (manual ads) |
-| `ad.list` | GET | `/open_api/v1.3/ad/get/` | List ads |
-| `report.get` | GET | `/open_api/v1.3/report/integrated/get/` | Integrated reporting |
-| `pixel.track` | POST | `/open_api/v1.3/event/track/` | Server-side conversion (Events 2.0) |
-| `lead.list` | POST then GET | `/open_api/v1.3/page/lead/task/` then `/open_api/v1.3/page/lead/task/download/` | Instant Form leads (async task) |
-| `trigger.listen` | POST | `/open_api/v1.3/subscription/subscribe/` | Subscribe `LEAD` / ad-review / etc. → SQ ingress (`callback_url`) |
+campaign.create
+POST https://business-api.tiktok.com/open_api/v1.3/campaign/create/
+Required fields: advertiser_id, campaign_name, objective_type.
+Body fields: advertiser_id, campaign_name, objective_type, budget_mode, budget, operation_status.
 
-Retired: v1.2 paths (`/v1.2/…`, `/pages/leads/task/`). Numeric ids in v1.2 are **strings** in v1.3.
+campaign.get
+GET https://business-api.tiktok.com/open_api/v1.3/campaign/get/
+Required fields: advertiser_id.
+Query fields: advertiser_id, filtering, fields, page, page_size.
 
-## Configuration parameters
+campaign.list
+GET https://business-api.tiktok.com/open_api/v1.3/campaign/get/
+Required fields: advertiser_id.
+Query fields: advertiser_id, filtering, fields, page, page_size.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `advertiser.list` | no | Chooses the row above |
-| `appId` | string | yes | | no | Developer app id |
-| `appSecret` | password | yes | | yes | App secret (token exchange / refresh only) |
-| `accessToken` | password | yes | | yes | Header `Access-Token` |
-| `refreshToken` | password | no | | yes | OAuth refresh |
-| `advertiserId` | string | no | | no | Default `advertiser_id` (string in v1.3) |
-| `timeout_seconds` | number | no | `30` | no | Connect + read timeout. Floor 1 s. |
+adgroup.create
+POST https://business-api.tiktok.com/open_api/v1.3/adgroup/create/
+Required fields: advertiser_id, campaign_id, adgroup_name.
+Body fields: advertiser_id, campaign_id, adgroup_name, placement_type, budget, bid_type, optimization_goal, location_ids, billing_event, schedule_type, schedule_start_time.
 
-## Ports
+adgroup.list
+GET https://business-api.tiktok.com/open_api/v1.3/adgroup/get/
+Required fields: advertiser_id.
+Query fields: advertiser_id, filtering, fields, page, page_size.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No tokens |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo tokens or lead PII in logs |
+ad.create
+POST https://business-api.tiktok.com/open_api/v1.3/ad/create/
+Required fields: advertiser_id, adgroup_id, ad_name, creatives.
+Body fields: advertiser_id, adgroup_id, ad_name, creatives, tracking_pixel_id.
 
-FUNCTION ports: none.
+ad.list
+GET https://business-api.tiktok.com/open_api/v1.3/ad/get/
+Required fields: advertiser_id.
+Query fields: advertiser_id, filtering, fields, page, page_size.
 
-## Input fields (by operation)
+report.get
+GET https://business-api.tiktok.com/open_api/v1.3/report/integrated/get/
+Required fields: advertiser_id, report_type, data_level, dimensions, metrics, start_date, end_date.
+Query fields: advertiser_id, report_type, data_level, dimensions, metrics, start_date, end_date, page, page_size.
 
-### `operation = advertiser.list`
+pixel.track
+POST https://business-api.tiktok.com/open_api/v1.3/event/track/
+Required fields: event_source, event_source_id, event.
+Body fields: event_source, event_source_id, data, test_event_code, partner_name, event, event_time, event_id, user, properties, page.
+data is sent as data[0].
+event is sent as data[0].event.
+event_time is sent as data[0].event_time.
+event_id is sent as data[0].event_id.
+user is sent as data[0].user.
+properties is sent as data[0].properties.
+page is sent as data[0].page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none)* | | | Token-scoped advertiser list |
+lead.list
+POST https://business-api.tiktok.com/open_api/v1.3/page/lead/task/
+Required fields: advertiser_id.
+Body fields: advertiser_id, library_id, ad_id, page_id.
 
-### `operation = campaign.create`
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `advertiser_id` | string | yes* | Else config `advertiserId` |
-| `campaign_name` | string | yes | Name |
-| `objective_type` | string | yes | e.g. `TRAFFIC`, `LEAD_GENERATION`, `WEB_CONVERSIONS` |
-| `budget_mode` | string | no | As documented for the objective |
-| `budget` | number | no | Campaign budget when required |
-| `operation_status` | string | no | e.g. `ENABLE` / `DISABLE` |
 
-### `operation = campaign.get`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `advertiser_id` | string | yes* | Else config |
-| `campaign_ids` | string[] | yes | v1.3 string ids |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+advertiser_id may come from config.
 
-### `operation = campaign.list` | `adgroup.list` | `ad.list`
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values:
+advertiser.list (Advertiser List)
+campaign.create (Campaign Create)
+campaign.get (Campaign Get)
+campaign.list (Campaign List)
+adgroup.create (Adgroup Create)
+adgroup.list (Adgroup List)
+ad.create (Ad Create)
+ad.list (Ad List)
+report.get (Report Get)
+pixel.track (Pixel Track)
+lead.list (Lead List)
+trigger.listen (Listen (Incoming))
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `advertiser_id` | string | yes* | Else config |
-| `page` | number | no | Page ≥ 1 |
-| `page_size` | number | no | Clamp to documented max |
-| `filtering` | object | no | Provider filter object (ids, status) |
+advertiser_id
+Optional. Text. Advertiser id (string in v1.3). GET query can use config advertiser_id. POST body fields (create / pixel.track / lead.list) must be on INPUT.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is campaign.create, campaign.get, campaign.list, adgroup.create, adgroup.list, ad.create, ad.list, report.get, or lead.list.
 
-### `operation = adgroup.create`
+campaign_id
+Optional. Text. Parent campaign id for adgroup.create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is adgroup.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `advertiser_id` | string | yes* | Else config |
-| `campaign_id` | string | yes | Parent campaign |
-| `adgroup_name` | string | yes | Name |
-| `placement_type` / `budget` / `bid_type` / `optimization_goal` | mixed | no | Required set depends on objective — pass through documented fields |
-| `location_ids` | string[] | no | Targeting; also used to pick lead-download region |
+adgroup_id
+Optional. Text. Parent ad group id for ad.create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is ad.create.
 
-### `operation = ad.create`
+campaign_name
+Optional. Text. Name for campaign.create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is campaign.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `advertiser_id` | string | yes* | Else config |
-| `adgroup_id` | string | yes | Parent ad group |
-| `ad_name` | string | yes | Name |
-| `creatives` | object | yes | Creative payload as `/ad/create/` documents |
-| `tracking_pixel_id` | string | no | Pixel for offsite tracking |
+adgroup_name
+Optional. Text. Name for adgroup.create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is adgroup.create.
 
-### `operation = report.get`
+ad_name
+Optional. Text. Name for ad.create.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is ad.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `advertiser_id` | string | yes* | Else config |
-| `report_type` | string | yes | e.g. `BASIC` |
-| `data_level` | string | yes | `AUCTION_CAMPAIGN` / `AUCTION_ADGROUP` / `AUCTION_AD` as documented |
-| `dimensions` | string[] | yes | Report dimensions |
-| `metrics` | string[] | yes | Report metrics |
-| `start_date` / `end_date` | string | yes | `YYYY-MM-DD` |
-| `page` / `page_size` | number | no | Pagination |
+objective_type
+Optional. Text. Campaign objective. Example: TRAFFIC or LEAD_GENERATION or WEB_CONVERSIONS.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is campaign.create.
 
-### `operation = pixel.track`
+budget_mode
+Optional. Text. Budget mode as documented for the objective.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `event_source` | string | yes | `WEB` / `APP` / `OFFLINE` / `CRM` |
-| `event_source_id` | string | yes | Pixel code, app id, offline id, or CRM event id |
-| `data` | object[] | yes | Events: `event`, `event_time`, `event_id`, `user` (hashed), `properties`. Minimize PII; hash emails/phones per Events API rules |
-| `test_event_code` | string | no | Events Manager test code |
+budget
+Optional. A number. Campaign or ad-group budget when required.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on campaign.create as body, adgroup.create as body.
 
-### `operation = lead.list`
+creatives
+Optional. An object. Creative payload for ad.create as /ad/create/ documents.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is ad.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `advertiser_id` | string | yes* | Or `library_id` after Business Center transfer |
-| `library_id` | string | no | Mutually exclusive with advertiser for migrated libraries |
-| `ad_id` | string | no | Either `ad_id` or `page_id` |
-| `page_id` | string | no | Instant Form id (`business_type=LEAD_GEN`) |
-| `lead_region` | string | no | Header `x-lead-region`: `eu` for EEA/CH/UK storage, `us` otherwise (official lead-task docs). Do not use deprecated `ads.us.tiktok.com` host |
+filtering
+Optional. An object. Provider filter object (ids, status) for list/get.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on campaign.get as query, campaign.list as query, adgroup.list as query, ad.list as query.
 
-Handler: POST task (omit `task_id`) → poll same path with `task_id` until `SUCCEED` → GET download. Cap wait; on timeout `{ error }` with `task_id`.
+page
+Optional. An object. pixel.track page object {url, referrer}. Wired to data[0].page.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on campaign.get as query, campaign.list as query, adgroup.list as query, ad.list as query, report.get as query, pixel.track as body.
 
-### `operation = trigger.listen`
+page_size
+Optional. A number. Page size; clamp to documented max.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on campaign.get as query, campaign.list as query, adgroup.list as query, ad.list as query, report.get as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `callback_url` | string | yes | HTTPS SQ message-event URL (v1.3 name; was `url` in v1.2) |
-| `subscribe_entity` | string | yes | Official entity, e.g. `LEAD`, `CREATIVE_FATIGUE` (and other enums on the subscribe page) |
-| `advertiser_id` | string | no | Inside `subscription_detail`; Admin access required for `LEAD` |
-| `library_id` / `page_id` / `ad_id` / `adgroup_id` | string | no | As documented per `subscribe_entity` / `lead_source` |
-| `lead_source` | string | no | When `subscribe_entity=LEAD` (Instant Form vs `DIRECT_MESSAGE`) |
+report_type
+Optional. Text. report.get. Example: BASIC.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is report.get.
 
-Body also sends config `appId` + `appSecret` (`secret`) and `subscription_detail.access_token`. Callback URL must be HTTPS and return 200 quickly.
+data_level
+Optional. Text. report.get. Example: AUCTION_CAMPAIGN or AUCTION_ADGROUP or AUCTION_AD.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is report.get.
 
-## Output fields (by operation)
+dimensions
+Optional. An object. report.get dimension list.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is report.get.
 
-### `advertiser.list`
+metrics
+Optional. An object. report.get metric list.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is report.get.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | TikTok `code=0` | `ok` |
-| `advertisers` | object[] | success | `advertiser_id`, `advertiser_name` |
-| `error` | string | failure | Actionable; no token |
+start_date
+Optional. Text. report.get YYYY-MM-DD.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is report.get.
 
-### `campaign.create` | `adgroup.create` | `ad.create`
+end_date
+Optional. Text. report.get YYYY-MM-DD.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is report.get.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | `code=0` | `ok` |
-| `id` | string | success | Created entity id (`campaign_id` / `adgroup_id` / `ad_id`) |
-| `data` | object | success | Provider entity (no secrets) |
-| `error` | string | failure | Includes TikTok `code` / `message` |
+event_source
+Optional. Text. pixel.track event_source. web or app or offline or crm. Required.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pixel.track.
 
-### `campaign.get` | `campaign.list` | `adgroup.list` | `ad.list` | `report.get`
+event_source_id
+Optional. Text. pixel.track pixel/app id. Required.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pixel.track.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | `code=0` | `ok` |
-| `list` | object[] | success | Rows (campaigns/adgroups/ads/report) |
-| `page_info` | object | when present | `page`, `page_size`, `total_number` |
-| `error` | string | failure | |
+data
+Optional. An object. pixel.track one event object escape hatch merged into data[0]. Named event/event_time/event_id/user/properties/page win. Example: {"event":"CompletePayment","event_time":1710000000}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on pixel.track as body.
 
-### `pixel.track`
+ad_id
+Optional. Text. lead.list Instant Form ad id.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.list as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | `code=0` | `ok` |
-| `request_id` | string | success | Correlation id |
-| `error` | string | failure | Never log event `user` payloads |
+page_id
+Optional. Text. lead.list Instant Form page id.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.list as body.
 
-### `lead.list`
+app_id
+Optional. Text. Optional developer app id for advertiser.list query.
+Allowed values: text. Leave it empty to omit it.
+Also sent on advertiser.list as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `task_id` | string | always after create | Download task id |
-| `leads` | object[] | download ok | Instant Form answers (**PII** — do not log) |
-| `error` | string | failure | |
+operation_status
+Optional. Text. Request-body parameter operation_status for operation: campaign.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on campaign.create as body.
 
-### `trigger.listen`
+fields
+Optional. An object. Query-string parameter fields for operations: campaign.get, campaign.list, adgroup.list, ad.list.
+Allowed values: an object. Leave it empty when you are not setting it.
+Also sent on campaign.get as query, campaign.list as query, adgroup.list as query, ad.list as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | `code=0` | `ok` |
-| `subscription_id` | string | success | v1.3 string id |
-| `subscription` | object | success | Echo of entity / callback (no secrets) |
-| `error` | string | failure | Never return `secret` |
+placement_type
+Optional. Text. Request-body parameter placement_type for operation: adgroup.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on adgroup.create as body.
 
-HTTP 200 with TikTok `code != 0` is a failure → `{ error }` (e.g. `40100` throttle).
+bid_type
+Optional. Text. Request-body parameter bid_type for operation: adgroup.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on adgroup.create as body.
 
-## Legal
+optimization_goal
+Optional. Text. Request-body parameter optimization_goal for operation: adgroup.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on adgroup.create as body.
 
-- Portal / Business API: https://business-api.tiktok.com/portal/docs
-- Subscription (v1.3): https://business-api.tiktok.com/portal/docs/create-a-subscription/v1.3
-- Lead download: https://business-api.tiktok.com/portal/docs/create-a-lead-download-task/v1.3
-- Business Products (Data) Terms apply to Events API: do not send sensitive data (health, government id, precise location beyond policy).
-- Ads / app review: developer app + Marketing API permissions; published marketplace apps follow TikTok for Business policies.
-- Rate limits (v1.3): app-level Basic **10 QPS / 600 QPM / 864,000 QPD**; Advanced/Premium/Ultimate higher. Throttle returns `"code": 40100`. QPM suspension ~5 minutes; QPD resets 00:00 UTC.
-- Instant Form leads and Events `user` objects are PII. Customer owns the ad account and consent. Never log tokens, emails, phones, or form answers.
-- Official-API-first: `business-api.tiktok.com/open_api/v1.3/` only.
+location_ids
+Optional. A list. Request-body parameter location_ids for operation: adgroup.create.
+Allowed values: a list. Leave it empty when you are not setting it.
+Also sent on adgroup.create as body.
 
-## Implementation notes
+tracking_pixel_id
+Optional. Text. Request-body parameter tracking_pixel_id for operation: ad.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on ad.create as body.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. No vendor SDK.
-- Headers: `Access-Token: {accessToken}`, `Content-Type: application/json`, `User-Agent: StudioQuack/1.0`.
-- Empty token → `{ error }` no HTTP.
-- Body cap **1_000_000** bytes. Timeout default 30 s (floor 1). Lead download may use 60 s read.
-- 429 / `code=40100` → `{ error, http_status, retry_after_seconds }` (300 if QPM; honor provider otherwise). 5xx / timeout → `retry_after_seconds: 30`. Do not tight-loop.
-- Logs: operation, advertiser_id, TikTok `code`, sizes — never tokens, lead fields, or hashed identifiers.
-- Lead tasks: send `x-lead-region: eu` or `us` as documented; stay on `business-api.tiktok.com`.
-- **DO NOT BUILD** in this task.
+test_event_code
+Optional. Text. pixel.track test_event_code from Events Manager test tab. Omit for production.
+Allowed values: text. Leave it empty to omit it.
+Also sent on pixel.track as body.
+
+library_id
+Optional. Text. Request-body parameter library_id for operation: lead.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on lead.list as body.
+
+partner_name
+Optional. Text. pixel.track partner_name when sending via a partner integration.
+Allowed values: text. Leave it empty to omit it.
+Also sent on pixel.track as body.
+
+event
+Optional. Text. pixel.track Events API event name. Wired to data[0].event. Example: CompletePayment or PlaceAnOrder or ViewContent.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pixel.track.
+
+event_time
+Optional. A number. pixel.track unix seconds. Wired to data[0].event_time.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on pixel.track as body.
+
+event_id
+Optional. Text. pixel.track dedup id. Wired to data[0].event_id.
+Allowed values: text. Leave it empty to omit it.
+Also sent on pixel.track as body.
+
+user
+Optional. An object. pixel.track user object (hashed email/phone, ip, user_agent, and similar values). Wired to data[0].user. Never log.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on pixel.track as body.
+
+properties
+Optional. An object. pixel.track event properties {currency, value, and similar values}. Wired to data[0].properties.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on pixel.track as body.
+
+billing_event
+Optional. Text. Billing event for adgroup.create (e.g. CPC, CPM, OCPM).
+Allowed values: text. Leave it empty to omit it.
+Also sent on adgroup.create as body.
+
+schedule_type
+Optional. Text. Schedule type for adgroup.create (e.g. SCHEDULE_FROM_NOW, SCHEDULE_START_END).
+Allowed values: text. Leave it empty to omit it.
+Also sent on adgroup.create as body.
+
+schedule_start_time
+Optional. Text. Schedule start time for adgroup.create (UTC). Example: 2026-01-01 00:00:00.
+Allowed values: text. Leave it empty to omit it.
+Also sent on adgroup.create as body.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Provider JSON. May contain PII, never log values.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+advertiser.list (Advertiser List)
+campaign.create (Campaign Create)
+campaign.get (Campaign Get)
+campaign.list (Campaign List)
+adgroup.create (Adgroup Create)
+adgroup.list (Adgroup List)
+ad.create (Ad Create)
+ad.list (Ad List)
+report.get (Report Get)
+pixel.track (Pixel Track)
+lead.list (Lead List)
+trigger.listen (Listen (Incoming))
+Default: advertiser.list.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
+
+Access token
+Required. Secret text. TikTok Marketing API access token (StudioQuack secret). Sent as header Access-Token. Never log or place on INPUT. Developer portal: https://business-api.tiktok.com/portal/docs.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Advertiser id
+Optional. Text. Default advertiser_id (v1.3 string). Overridable on INPUT.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Billing Event
+Optional. Text. Billing event for adgroup.create (e.g. CPC, CPM, OCPM).
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Schedule Type
+Optional. Text. Schedule type for adgroup.create (e.g. SCHEDULE_FROM_NOW, SCHEDULE_START_END).
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Schedule Start Time
+Optional. Text. Schedule start time for adgroup.create (UTC). Example: 2026-01-01 00:00:00.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Secret
+Optional. Secret text. TikTok app secret for advertiser.list (/oauth2/advertiser/get requires app_id+secret). StudioQuack secret. Never log. Never put on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 30. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 30.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

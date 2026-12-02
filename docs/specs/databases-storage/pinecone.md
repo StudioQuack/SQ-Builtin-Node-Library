@@ -1,151 +1,254 @@
-# Pinecone
+PINECONE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/pinecone/`
-- **Researched:** 2026-08-20
-- **Official API:** Pinecone REST **2026-04** (control plane `api.pinecone.io` + data plane index host)
-- **Docs:** https://docs.pinecone.io/reference/api/versioning
-- **Auth:** `apiKey` — secret binding: `apiKey`
+What this node is for
 
-## Scope
+This node is for Pinecone. Pinecone, indexes and vectors (REST 2026-04).
+Official Pinecone REST 2026-04.
+Control plane https://api.pinecone.io (index.list/create/delete).
+Data-plane vector operations use https://{host} (index host from describe_index).
+Auth: Api-Key from secret api_key.
+Every request sends X-Pinecone-Api-Version: 2026-04.
 
-Manages indexes on the Pinecone **control plane** and reads/writes vectors on the **data plane**. Control plane host is `https://api.pinecone.io`. Data plane host is the index `host` from create/list/describe (e.g. `{index}.svc.{region}.pinecone.io`) — never send vector bodies to `api.pinecone.io`. Every request must include `Api-Key` and **`X-Pinecone-Api-Version: 2026-04`** (verified 2026-08-20; omitting the header falls back to the oldest supported stable version). The customer owns the Pinecone project and indexes. Catalog `environment` is legacy (pre-serverless init); do not send it as a header. Do not use unofficial proxies or scrape the console.
+How it works
 
-This node is the only Pinecone vector-store spec (not duplicated under AI & ML).
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the Api-Key header.
+The base address is https://api.pinecone.io.
+Every request also sends X-Pinecone-Api-Version set to 2026-04.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `index.create` | POST | `https://api.pinecone.io/indexes` | Create a serverless (or pod) index |
-| `index.list` | GET | `https://api.pinecone.io/indexes` | List indexes in the project |
-| `index.delete` | DELETE | `https://api.pinecone.io/indexes/{index_name}` | Delete an index (HTTP 202 accepted) |
-| `vector.upsert` | POST | `https://{indexHost}/vectors/upsert` | Upsert ≤ 1000 vectors per request |
-| `vector.query` | POST | `https://{indexHost}/query` | Nearest-neighbor search |
-| `vector.fetch` | GET | `https://{indexHost}/vectors/fetch` | Fetch by `ids` query params |
-| `vector.delete` | POST | `https://{indexHost}/vectors/delete` | Delete by ids or metadata filter |
-| `vector.update` | POST | `https://{indexHost}/vectors/update` | Update vector and/or metadata by id |
+index.list
+GET https://api.pinecone.io/indexes
+Required fields: none.
 
-## Configuration parameters
+index.create
+POST https://api.pinecone.io/indexes
+Required fields: name, spec.
+Body fields: name, dimension, metric, spec, vector_type, deletion_protection, tags.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `vector.query` | no | Chooses the row above |
-| `auth` | select | yes | `apiKey` | no | `apiKey` only |
-| `apiKey` | password | yes | | yes | Project API key (`Api-Key` header) |
-| `indexHost` | string | data-plane ops | | no | Data plane host from index describe/list (no scheme or with `https://`) |
-| `environment` | string | no | | no | **Legacy.** Ignore for REST 2026-04. Do not send. |
-| `requestTimeoutMs` | number | no | `30000` | no | Per HTTP call timeout |
+index.delete
+DELETE https://api.pinecone.io/indexes/{name}
+Required fields: name.
 
-## Ports
+vector.upsert
+POST https://{host}/vectors/upsert
+Required fields: vectors.
+Body fields: vectors, namespace.
+This operation uses its own base address, shown above.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Vectors are number arrays, not files |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo `Api-Key` |
+vector.query
+POST https://{host}/query
+Required fields: none.
+Body fields: vector, id, topK, namespace, filter, includeValues, includeMetadata, sparseVector.
+This operation uses its own base address, shown above.
 
-FUNCTION ports: none.
+vector.fetch
+GET https://{host}/vectors/fetch
+Required fields: ids.
+Query fields: ids, namespace.
+This operation uses its own base address, shown above.
 
-## Input fields (by operation)
+vector.delete
+POST https://{host}/vectors/delete
+Required fields: none.
+Body fields: ids, deleteAll, namespace, filter.
+This operation uses its own base address, shown above.
 
-### `operation = index.create`
+vector.update
+POST https://{host}/vectors/update
+Required fields: id.
+Body fields: id, values, setMetadata, namespace, sparseValues.
+This operation uses its own base address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Index name |
-| `dimension` | number | yes (dense) | Vector dimension |
-| `metric` | string | yes | e.g. `cosine`, `euclidean`, `dotproduct` |
-| `cloud` | string | serverless | `aws` \| `gcp` \| `azure` inside `spec.serverless` |
-| `region` | string | serverless | e.g. `us-east-1` |
-| `spec` | object | no | Full official `spec` if not using cloud/region shortcuts |
 
-### `operation = index.list`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none)* | | | Uses API key only |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+Do not put api_key here.
 
-### `operation = index.delete`
+operation
+Optional. Text. Overrides config operation when non-blank. Do not put api_key here. Example: 'index.list'.
+Allowed values:
+index.list
+index.create
+index.delete
+vector.upsert
+vector.query
+vector.fetch
+vector.delete
+vector.update
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Index name to delete |
+name
+Optional. Text. Index name for index.create and index.delete. Path {name} on delete.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is index.create or index.delete.
 
-### `operation = vector.upsert`
+host
+Optional. Text. Index data-plane host for vector operations (from describe_index.host, no scheme). Example: my-index-abc.svc.aped-4627-b74a.pinecone.io. Required on vector operations when config host is empty.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vectors` | array | yes | `{ id, values: number[], metadata? }[]` — max 1000 |
-| `namespace` | string | no | Namespace (default empty) |
+dimension
+Optional. A number. Dense vector dimension for index.create. Official CreateIndexRequest: required when vector_type is dense (default); omit for sparse. Range 1-20000.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on index.create as body.
 
-### `operation = vector.query`
+metric
+Optional. Text. Similarity metric for index.create. Dense defaults to cosine. Sparse requires dotproduct.
+Allowed values: cosine, euclidean, or dotproduct.
+Also sent on index.create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vector` | array | yes* | Query embedding (`number[]`) |
-| `id` | string | yes* | Query by existing vector id instead of `vector` |
-| `topK` | number | yes | Neighbors to return (`top_k`) |
-| `namespace` | string | no | Namespace |
-| `filter` | object | no | Metadata filter |
-| `includeValues` | boolean | no | Return embeddings |
-| `includeMetadata` | boolean | no | Return metadata |
+spec
+Optional. An object. Official spec object. Required. Docs: https://docs.pinecone.io/reference/api/2026-04/control-plane/create_index.
+Allowed values: ly one of serverless.{cloud,region}, pod, or byoc.
+Stored default: an empty object.
+Required when the operation is index.create.
 
-\*One of `vector` or `id`.
+vector_type
+Optional. Text. index.create vector_type. Default dense. Sparse: omit dimension; metric must be dotproduct.
+Allowed values: dense or sparse.
+Also sent on index.create as body.
 
-### `operation = vector.fetch`
+vectors
+Optional. A list. vector.upsert records: {id, values, metadata?}[]. Official max 1000 records or 2 MB per request. Do not log values.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Required when the operation is vector.upsert.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ids` | array | yes | Vector ids (`ids` query params; no spaces in ids) |
-| `namespace` | string | no | Namespace |
+vector
+Optional. A list. Query embedding number[] for vector.query (or use id).
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on vector.query as body.
 
-### `operation = vector.delete`
+id
+Optional. Text. Existing vector id for query-by-id or vector.update.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is vector.update.
+Also sent on vector.query as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ids` | array | one of ids/filter/deleteAll | Ids to delete |
-| `filter` | object | one of | Metadata filter delete |
-| `deleteAll` | boolean | one of | Delete all in the namespace |
-| `namespace` | string | no | Namespace |
+ids
+Optional. Text. vector.fetch query param.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is vector.fetch.
+Also sent on vector.delete as body.
 
-### `operation = vector.update`
+namespace
+Optional. Text. Optional namespace (default empty).
+Allowed values: text. Leave it empty to omit it.
+Also sent on vector.upsert as body, vector.query as body, vector.fetch as query, vector.delete as body, vector.update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Record id |
-| `values` | array | no | Replacement dense vector (`number[]`) |
-| `setMetadata` | object | no | Metadata fields to set |
-| `namespace` | string | no | Namespace |
+topK
+Optional. A number. Neighbors for vector.query (official JSON topK).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on vector.query as body.
 
-## Output fields (by operation)
+filter
+Optional. An object. Metadata filter for query/delete.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on vector.query as body, vector.delete as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `SUCCEEDED` |
-| `indexes` | array | list | Index models including `host` |
-| `index` | object | create | Created index (capture `host` for data plane) |
-| `upsertedCount` | number | upsert | From upsert response |
-| `matches` | array | query | `{ id, score, values?, metadata? }` |
-| `vectors` | object | fetch | Map of id → record |
-| `error` | object | failure | `{ message, httpStatus, code }` — no API key |
+values
+Optional. A list. Replacement dense vector for vector.update.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on vector.update as body.
 
-## Legal
+setMetadata
+Optional. An object. Metadata fields to set on vector.update.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on vector.update as body.
 
-- Pinecone Master Subscription Agreement: https://www.pinecone.io/legal/master-subscription-agreement/
-- Auth: https://docs.pinecone.io/reference/api/authentication
-- Versioning: https://docs.pinecone.io/reference/api/versioning
-- Usage and storage are billed to the customer’s Pinecone project. **Unverified (2026-08-20)** per-plan RPS/quota numbers — read current Pinecone limits at implement time.
-- Embeddings and metadata may be personal data. Residency follows the index cloud/region in `spec.serverless`.
-- Official REST 2026-04 only.
+deletion_protection
+Optional. Text. Request-body parameter deletion_protection for operation: index.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on index.create as body.
 
-## Implementation notes
+tags
+Optional. Text. Request-body parameter tags for operation: index.create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on index.create as body.
 
-- JDK HTTP only. Allow `api.pinecone.io` and `*.pinecone.io` (data plane).
-- Headers on **every** call: `Api-Key: {apiKey}`, `X-Pinecone-Api-Version: 2026-04`, `Content-Type: application/json` on POST.
-- Resolve `indexHost` from config or from list/create `host`. Require it for vector ops.
-- Timeouts: connect 10s; `requestTimeoutMs` (query/upsert may need 30s+).
-- Retry 429 (`RESOURCE_EXHAUSTED` / `QUOTA_EXCEEDED`) and 5xx with jitter. Do not retry 401/403/404. Upsert batches: split at 1000.
-- Cap request/response size (default 4 MiB). Reject oversized `values` arrays before send.
-- Errors → `{ error }`. Never log `Api-Key` or vector `values`. Log operation, index name, HTTP status, counts, byte sizes.
-- INPUT embeddings are JSON numbers, not files. Do not read host filesystem paths.
+includeValues
+Optional. Text. Request-body parameter includeValues for operation: vector.query.
+Allowed values: text. Leave it empty to omit it.
+Also sent on vector.query as body.
+
+includeMetadata
+Optional. Text. Request-body parameter includeMetadata for operation: vector.query.
+Allowed values: text. Leave it empty to omit it.
+Also sent on vector.query as body.
+
+sparseVector
+Optional. Text. Request-body parameter sparseVector for operation: vector.query.
+Allowed values: text. Leave it empty to omit it.
+Also sent on vector.query as body.
+
+deleteAll
+Optional. Text. Request-body parameter deleteAll for operation: vector.delete.
+Allowed values: text. Leave it empty to omit it.
+Also sent on vector.delete as body.
+
+sparseValues
+Optional. Text. Request-body parameter sparseValues for operation: vector.update.
+Allowed values: text. Leave it empty to omit it.
+Also sent on vector.update as body.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Provider JSON. Never includes secrets.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values:
+index.list
+index.create
+index.delete
+vector.upsert
+vector.query
+vector.fetch
+vector.delete
+vector.update
+Default: index.list.
+
+API key
+Required. Secret text. Pinecone project API key. Sent as header Api-Key. StudioQuack secret. Never on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Index host
+Optional. Text. Stored name: host. Default Pinecone index host for vector operations (describe_index.host). INPUT host wins. Example: my-index-abc.svc.aped-4627-b74a.pinecone.io.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

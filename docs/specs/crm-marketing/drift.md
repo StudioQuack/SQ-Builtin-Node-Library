@@ -1,181 +1,236 @@
-# Drift
+DRIFT
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/drift/`
-- **Researched:** 2026-08-20
-- **Official API:** Drift REST (Salesloft-owned). Host **`https://driftapi.com`**. No numeric version in the path; current developer portal is **devdocs.drift.com** (fetched 2026-08-20).
-- **Docs:** https://devdocs.drift.com/docs/using-drift-apis · backend: https://devdocs.drift.com/docs/platform-apis · auth: https://devdocs.drift.com/docs/authentication-and-scopes · index: https://devdocs.drift.com/llms.txt
-- **Auth:** OAuth 2.0 authorization code (`POST https://driftapi.com/oauth2/token`) **or** Personal Access Token — secret bindings: `clientSecret`, `accessToken`, `refreshToken`. Header `Authorization: Bearer`.
+What this node is for
 
-## Scope
+Official Drift backend at https://driftapi.com (live 2026-08-20). Contacts are visitors,
+not seats. Configure the app Events URL for inbound webhooks.
 
-**Confirmed live (2026-08-20):** Salesloft still publishes Drift backend APIs at `driftapi.com` and `devdocs.drift.com`. Contacts (end users / visitors — **not** seat holders), conversations, messages, custom attribute catalog, and app webhooks. SCIM (`/scim/Users`) is IT provisioning — out of this node.
+How it works
 
-One node. Catalog `contact.customAttributes` = list attribute **definitions** (`GET /contacts/attributes`), not a free-form dump of every PII attribute on a person. `trigger.listen` uses the Drift **app Events URL** (dev.drift.com) pointing at StudioQuack ingress; verify `X-Verification-Token`. Do not scrape app.drift.com.
+Choose the operation in the settings or send it on the input. The input value is the one
+that runs when it is present.
 
-Unauthenticated probe 2026-08-20: both `https://driftapi.com/conversations/list` and `https://api.drift.com/conversations/list` return **HTTP 401** `WWW-Authenticate: Bearer` (Kong). Use **`https://driftapi.com`** as the single base (same as contacts/messages). Do not dual-call.
+The node sends the Access token on the Authorization header, with the prefix Bearer.
 
-## Operations (`operation` config values)
+Calls go to https://driftapi.com.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `contact.create` | POST | `/contacts` | Create; required `attributes.email` |
-| `contact.get` | GET | `/contacts/{contactId}` or `/contacts?email=` | By id (one) or email (list) |
-| `contact.update` | PATCH | `/contacts/{contactId}` | Patch `attributes` |
-| `contact.delete` | DELETE | `/contacts/{contactId}` | Delete contact |
-| `contact.customAttributes` | GET | `/contacts/attributes` | Attribute schema (`all_contact_read` scope) |
-| `conversation.list` | GET | `/conversations/list` | Page conversations (`limit` ≤ 100, `page_token`, `statusId`) |
-| `message.send` | POST | `/conversations/{conversationId}/messages` | Chat or private note |
-| `trigger.listen` | — | App Events URL (dev.drift.com) | Subscribe to event types |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-Dropped: `conversation_status_updated` webhook (deprecated). Do not use guessable `externalId` values.
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Configuration parameters
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `contact.get` | no | Chooses the row above |
-| `clientId` | string | if oauth | | no | Drift app client id |
-| `clientSecret` | password | if oauth | | yes | OAuth secret |
-| `accessToken` | password | yes | | yes | Bearer |
-| `refreshToken` | password | no | | yes | OAuth refresh |
-| `verificationToken` | password | trigger.listen | | yes | App verification token (compare to header/body `token`) |
-| `timeoutMs` | number | no | `30000` | no | Read timeout |
-| `maxResponseBytes` | number | no | `1048576` | no | Response cap |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-## Ports
+Operations
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo Bearer or verification token |
+contact.create
+Create; required attributes.email. The node calls POST https://driftapi.com/contacts.
+Required: email. The body also includes attributes, externalId, and name when those
+values are set. Placement: email is placed at attributes.email, name is placed at
+attributes.name, and externalId is placed at attributes.externalId.
 
-FUNCTION ports: none.
+contact.get
+By id (one) or email (list). The node calls GET
+https://driftapi.com/contacts/{contactId}. Text in braces is filled from the setting or
+the input field with that name. Required: contactId.
 
-## Input fields (by operation)
+contact.update
+Patch attributes. The node calls PATCH https://driftapi.com/contacts/{contactId}. Text
+in braces is filled from the setting or the input field with that name. Required:
+contactId. The body also includes attributes, name, and email when those values are set.
+Placement: name is placed at attributes.name and email is placed at attributes.email.
 
-### `operation = contact.create`
+contact.delete
+Delete contact. The node calls DELETE https://driftapi.com/contacts/{contactId}. Text in
+braces is filled from the setting or the input field with that name. Required:
+contactId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Unique unless `externalId` overrides |
-| `externalId` | string | no | Unguessable id for `drift.identify` |
-| `name` | string | no | Display name |
-| `attributes` | object | no | Extra attributes — minimize |
+contact.customAttributes
+Attribute schema (all_contact_read scope). The node calls GET
+https://driftapi.com/contacts/attributes.
 
-### `operation = contact.get`
+conversation.list
+Page conversations (limit at most 100, page_token, statusId). The node calls GET
+https://driftapi.com/conversations/list. The query string includes limit, page_token,
+and statusId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contactId` | number | if no email | Drift contact id |
-| `email` | string | if no id | May return multiple |
-| `idType` | string | no | `external` when looking up by your id |
-| `externalId` | string | with idType | Query `id=` |
+message.send
+Chat or private note. The node calls POST
+https://driftapi.com/conversations/{conversationId}/messages. Text in braces is filled
+from the setting or the input field with that name. Required: conversationId and body.
+The body also includes type and attributes when those values are set. The node always
+sends type to chat.
 
-### `operation = contact.update`
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contactId` | number | yes | Contact id |
-| `attributes` | object | yes | Patch map (success only if something changed) |
+Input port: input
 
-### `operation = contact.delete`
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. No tokens.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contactId` | number | yes | Contact id |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional. The value is text.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get),
+contact.update (Contact Update), contact.delete (Contact Delete),
+contact.customAttributes (Contact CustomAttributes), conversation.list (Conversation
+List), message.send (Message Send), and trigger.listen (Listen (Incoming)). Default is
+contact.create.
 
-### `operation = conversation.list`
+contactId
+Drift contact id. Contact id. Required for contact.get, contact.update, and
+contact.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Max 100, default 25 |
-| `statusId` | number | no | `1` OPEN, `2` CLOSED, `3` PENDING |
-| `pageToken` | string | no | Empty on first page |
+email
+Contact email (PII); required by contact.create. Sent as attributes.email on
+contact.create and contact.update. Example: jane@example.com. Required for
+contact.create. On contact.create the node places it at attributes.email. On
+contact.update the node places it at attributes.email.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = message.send`
+conversationId
+Conversation id for message.send. Required for message.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `conversationId` | number | yes | Conversation |
-| `type` | select | yes | `chat` or `private_note` |
-| `body` | string | no | HTML (no JavaScript) |
-| `userId` | number | no | Agent; default bot user |
-| `buttons` | object[] | no | Reply buttons |
+body
+Chat message text for message.send. Official Drift body (the message, not a generic
+blob). Example: Thanks for writing in. Required for message.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Conversation transcripts and attachments exist on other endpoints — **out of catalog**; do not add silent download of recordings.
+externalId
+Your system's id for the contact on contact.create, sent as attributes.externalId.
+Example: crm-10042. Used when the operation is contact.create. On contact.create the
+node places it at attributes.externalId.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+name
+Contact display name on contact.create and contact.update, sent as attributes.name.
+Example: Jane Doe. Used when the operation is contact.create and contact.update. On
+contact.create the node places it at attributes.name. On contact.update the node places
+it at attributes.name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `eventTypes` | string[] | yes | Subset of current types: `contact_identified`, `contact_updated`, `new_message`, `new_conversation`, `conversation_push`, … (skip deprecated `conversation_status_updated`) |
-| `requestUrl` | string | yes | HTTPS ingress — operator also pastes this into the Drift app Events field |
+attributes
+Drift contact attributes object for contact.create and contact.update (Drift nests every
+contact field under attributes); email, name and externalId inputs are merged into it.
+Custom attribute keys come from contact.customAttributes. Example:
+{"phone":"+14155550100", "company":"Acme"}. Used when the operation is contact.create,
+contact.update, and message.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-Handler confirms `verificationToken` is bound and returns `{ status: "ready" }`. Webhook **create** is app-portal configuration, not a documented public POST for arbitrary URLs beyond the app.
+limit
+Query-string parameter limit for operation: conversation.list. Used when the operation
+is conversation.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-## Output fields (by operation)
+page_token
+Query-string parameter page_token for operation: conversation.list. Used when the
+operation is conversation.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = contact.create` / `contact.update` / `contact.get` (by id)
+statusId
+Query-string parameter statusId for operation: conversation.list. Used when the
+operation is conversation.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `id` | number | 200 | Contact id |
-| `data` | object | 200 | Contact wrapper — log id only |
+type
+Message type for message.send (required by Drift). Example: private_note. Used when the
+operation is message.send.
+Optional. The value is text.
+Allowed values: chat, private_note; blank falls back to chat. Leave it empty to omit it.
 
-### `operation = contact.get` (by email)
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `contacts` | object[] | 200 | Possible duplicates |
+You receive one object. status=ok + data. Inbound webhook events ( listen) emit
+normalized event data on output.
 
-### `operation = contact.delete`
+status
+ok on HTTP 2xx. Deleted. ready.
+Returned with the result. The value is text.
+Allowed values: text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | 200 | Deleted |
+http_status
+Upstream status.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-### `operation = contact.customAttributes`
+data
+Provider JSON. Contact wrapper, log id only. Message, do not log HTML.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `properties` | object[] | 200 | `{ name, displayName, type }` |
+Settings
 
-### `operation = conversation.list`
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `conversations` | object[] | 200 | Summaries |
-| `nextPageToken` | string | if more | From `links.next` |
+Operation
+Default verb. Selecting trigger.listen reveals webhook_key (the webhook key), blocks the
+input port, and compiles as a webhook-triggered Message Start or Activity MESSAGE
+Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get),
+contact.update (Contact Update), contact.delete (Contact Delete),
+contact.customAttributes (Contact CustomAttributes), conversation.list (Conversation
+List), message.send (Message Send), and trigger.listen (Listen (Incoming)). Default is
+contact.get.
 
-### `operation = message.send`
+Access token
+Stored as accessToken. Drift Bearer token (OAuth or PAT). This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `id` | number | 200 | Message id |
-| `data` | object | 200 | Message — do not log HTML |
+Timeout (seconds)
+Stored as timeout_seconds. Per-request timeout. Default 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
 
-### `operation = trigger.listen`
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | ready | `ready` |
-| `eventTypes` | string[] | ready | Filter |
+When the call fails
 
-Failures: `{ error }`.
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
 
-## Legal
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
 
-- Docs: https://devdocs.drift.com/docs/using-drift-apis
-- GDPR retrieve/delete APIs exist for admins: https://devdocs.drift.com/docs/automating-gdpr-retrieval-and-deletion — not catalog verbs; customer remains controller.
-- Chat transcripts, emails, phones (`phone_captured`), and geo on messages are PII. Minimize attributes. Never log tokens, message HTML, or IP/geo from message `context`.
-- StudioQuack does not accept Drift/Salesloft ToS. Customer owns the Drift org.
-- Rate limits: plan-dependent (public summaries cite ~200 req/min on some plans). Honor 429.
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
 
-## Implementation notes
+Rate limited means the vendor is throttling the account. Wait, then try again.
 
-- JDK HTTP only. Base `https://driftapi.com`. Refresh via `POST /oauth2/token` (`grant_type=refresh_token`).
-- Timeouts 10s/`timeoutMs`; request ≤ 256 KiB; response ≤ `maxResponseBytes`.
-- Retry `429`/`5xx` max 3. Other 4xx → `{ error }`.
-- Ingress: compare `X-Verification-Token` (and body `token`) to `verificationToken` with constant-time equality.
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

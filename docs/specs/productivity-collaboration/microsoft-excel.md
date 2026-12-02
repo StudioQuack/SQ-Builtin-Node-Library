@@ -1,245 +1,124 @@
-# Microsoft Excel
+MICROSOFT EXCEL
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/productivity-collaboration.md`
-- **Folder when built:** `nodes/microsoft-excel/`
-- **Researched:** 2026-08-20
-- **Official API:** Microsoft Graph REST **v1.0** Excel / workbook APIs (`workbook`, `workbookWorksheet`, `workbookTable`, `workbookRange`) plus Drive `driveItem` for list/delete of `.xlsx` files. **Not beta.**
-- **Docs:** https://learn.microsoft.com/en-us/graph/api/resources/excel?view=graph-rest-1.0
-- **Auth:** `oauth2_delegated` (required for `/workbook/*`) | catalog also lists `entra_app_only` — **app-only cannot call Excel workbook APIs** (Graph: Application = Not supported). Secret binding: `client_secret`, `refresh_token`
+What this node is for
+This node works on one Excel workbook through Microsoft Graph: tables, worksheets, and the workbook file itself. The workbook is a file in the signed-in user's drive. You pass that file's item id. This node does not take a separate SharePoint site id or drive id, even though Graph Excel can be reached that way on other paths.
 
-## Scope
+How it works
+Calls go to https://graph.microsoft.com/v1.0 under /me/drive/items/ and the item id /workbook. The token is sent as a bearer token. The token needs permission to read and write the user's files. An application token that is meant for every site needs Files.ReadWrite.All or Sites.ReadWrite.All, but these paths are still the signed-in user's drive.
 
-One node for Excel **workbooks stored in OneDrive for Business / SharePoint document libraries** (and Microsoft 365 group drives). `site_id` and/or `drive_id` select the store; `item_id` (or path) selects the `.xlsx` / `.xlsm` file. The designer sets `operation`; the handler calls the matching Graph v1.0 path with JDK `HttpClient` (no Graph SDK).
+Append table rows is POST .../tables/ and the table id /rows/add. Columns are GET .../columns. Rows are GET .../rows. Lookup is GET .../range. Graph returns the whole table range. Matching a column and a value is done with the lookup fields, not by a Graph filter.
 
-Excel REST supports **Office Open XML only** (`.xlsx` / `.xlsm`). `.xls` is not supported. **OneDrive consumer (personal) workbooks are not supported** by Excel REST; work/school (business) only.
+Add sheet is POST .../worksheets. List sheets is GET .../worksheets. workbook_list and worksheet_list both use that same path. Delete workbook is DELETE /me/drive/items/ and the item id, which deletes the file. Get sheet is GET .../worksheets/ and the sheet id. Append into a range is POST the range insert. Update a range is PATCH the range. Clear a range is POST the range clear. Delete a sheet is DELETE the sheet. Create a table is POST .../tables/add. Delete a table is DELETE .../tables/ and the table id.
 
-`workbook_list` and `workbook_delete` are **Drive** `driveItem` calls (there is no Graph “list workbooks” Excel resource). All other verbs hit `/workbook/…`.
+There is no listen operation and no webhook key. The node says a listen step is not an Excel call.
 
-Do not scrape the Excel web UI. Do not call the legacy Excel Services SOAP/ODATA endpoints. This is not a mail node.
+If the input leaves operation blank, the operation setting is used. A blank item id uses the Item Id setting.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required. Send one object. Do not put the token on this port.
 
-Paths below are relative to `{graph_base_url}/v1.0`. `{item}` is the drive-item prefix in [Workbook addressing](#workbook-addressing).
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: table_append, table_get_columns, table_get_rows, table_lookup, workbook_add_sheet, workbook_list, workbook_delete, worksheet_list, worksheet_get, worksheet_append, worksheet_update, worksheet_clear, worksheet_delete, table_create, table_delete.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `workbook_list` | GET | `/drives/{drive_id}/root/search(q='xlsx')` (or `/me/drive/root/search(q='xlsx')`) | List Excel files in the selected drive. **Drive API**, not `/workbook`. |
-| `workbook_delete` | DELETE | `{item}` | Delete the workbook **file**. **Drive API**. |
-| `workbook_add_sheet` | POST | `{item}/workbook/worksheets/add` | Add a worksheet. Official: [worksheetCollection: add](https://learn.microsoft.com/en-us/graph/api/worksheetcollection-add?view=graph-rest-1.0) |
-| `worksheet_list` | GET | `{item}/workbook/worksheets` | List sheets. [workbook: list worksheets](https://learn.microsoft.com/en-us/graph/api/workbook-list-worksheets?view=graph-rest-1.0) |
-| `worksheet_get` | GET | `{item}/workbook/worksheets/{id\|name}` | Sheet metadata. Range values: GET `…/worksheets/{id}/usedRange(valuesOnly=true)` |
-| `worksheet_append` | GET + PATCH | `…/usedRange(valuesOnly=true)` then `…/range(address='…')` | **Composite.** Append rows after used range. No native “append worksheet” RPC. |
-| `worksheet_append_or_update` | GET + PATCH or append | usedRange + range PATCH | **Composite.** Match `key_column` then PATCH or append. |
-| `worksheet_update` | PATCH | `{item}/workbook/worksheets/{id\|name}/range(address='{a1}')` | Write cell values. [Update range](https://learn.microsoft.com/en-us/graph/api/range-update?view=graph-rest-1.0) |
-| `worksheet_clear` | POST | `{item}/workbook/worksheets/{id\|name}/range(address='{a1}')/clear` | Clear contents/formats. [Range: clear](https://learn.microsoft.com/en-us/graph/api/range-clear?view=graph-rest-1.0) |
-| `worksheet_delete` | DELETE | `{item}/workbook/worksheets/{id\|name}` | Remove a sheet. [Worksheet: delete](https://learn.microsoft.com/en-us/graph/api/worksheet-delete?view=graph-rest-1.0) |
-| `table_create` | POST | `{item}/workbook/tables/add` | Create a table over an A1 range. [tableCollection: add](https://learn.microsoft.com/en-us/graph/api/tablecollection-add?view=graph-rest-1.0) |
-| `table_delete` | DELETE | `{item}/workbook/tables/{id\|name}` | Delete table (data cells remain). [Table: delete](https://learn.microsoft.com/en-us/graph/api/table-delete?view=graph-rest-1.0) |
-| `table_get_columns` | GET | `{item}/workbook/tables/{id\|name}/columns` | List columns. [List columns](https://learn.microsoft.com/en-us/graph/api/table-list-columns?view=graph-rest-1.0) |
-| `table_get_rows` | GET | `{item}/workbook/tables/{id\|name}/rows` | Page rows with `$top`/`$skip`. [List rows](https://learn.microsoft.com/en-us/graph/api/table-list-rows?view=graph-rest-1.0) |
-| `table_append` | POST | `{item}/workbook/tables/{id\|name}/rows/add` | Append row(s). [TableRowCollection: add](https://learn.microsoft.com/en-us/graph/api/tablerowcollection-add?view=graph-rest-1.0) |
-| `table_lookup` | GET (+ optional PATCH) | `…/tables/{id}/columns` + `…/rows` | **Composite.** First row where `lookup_column` equals `lookup_value`. Graph has no VLOOKUP RPC. |
+item_id
+The workbook file in the user's drive. Optional on the port. Required for every call. A blank input uses the Item Id setting.
+Allowed values: the drive item id.
 
-Dropped (not in current Graph Excel v1.0 as a first-class method): none of the catalog seeds. `table_lookup`, `worksheet_append`, and `worksheet_append_or_update` are composites over official GET/PATCH/`rows/add` only.
+table_id
+The table. Optional on the port. Required for table append, columns, rows, lookup, and delete.
+Allowed values: the table id or the table name, such as Table1.
 
-### Workbook addressing
+values
+The cells to write. Optional. Sent on table_append, worksheet_append, and worksheet_update.
+Allowed values: a list of rows. Each row is a list of cell values. An example is one row with Ada and 42.
 
-Resolve `{item}` in this order (input overrides config):
+index
+Where to insert table rows. Optional. Sent on table_append. The stored default is 0, which is the first row. The description says to omit this field when you want the new rows at the end.
+Allowed values: a number. 0 is the first row. Leave it unset only if you want the end. A stored 0 is the first row, not the end.
 
-1. `site_id` **and** `drive_id` → `/sites/{site_id}/drives/{drive_id}/items/{item_id}`
-2. `drive_id` only → `/drives/{drive_id}/items/{item_id}`
-3. `site_id` only → `/sites/{site_id}/drive/items/{item_id}` (default document library)
-4. Else, **delegated only** → `/me/drive/items/{item_id}`
-5. Path form (optional `item_path`): `/me/drive/root:/{item_path}:` or `/drives/{drive_id}/root:/{item_path}:`
+name
+The new worksheet name. Optional. Sent on workbook_add_sheet.
+Allowed values: text, such as Q1.
 
-URL-encode worksheet ids that contain `{` `}` (`%7B` / `%7D`). Prefer sheet **name** in the path.
+worksheet_id
+The worksheet. Optional on the port. Required for worksheet get, append, update, clear, and delete.
+Allowed values: the worksheet id or the sheet name, such as Sheet1.
 
-National clouds: Excel `/workbook/*` is **not** available in Microsoft Graph China (21Vianet). Global, US Gov L4, US Gov L5 (DoD) are documented as supported. Set `graph_base_url` accordingly ([deployments](https://learn.microsoft.com/en-us/graph/deployments)).
+address
+The range. Optional on the port. Required for worksheet append, update, and clear. Also sent on table_create.
+Allowed values: an A1 range, such as Sheet1!A1:D10.
 
-## Configuration parameters
+shift
+Which way inserted cells move. Optional. Sent on worksheet_append.
+Allowed values: Down or Right.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `worksheet_list` | no | Chooses the row above |
-| `auth_type` | select | yes | `oauth2_delegated` | no | `oauth2_delegated` \| `entra_app_only`. App-only is valid only for `workbook_list` / `workbook_delete`. All `/workbook/*` ops require delegated. |
-| `tenant_id` | string | yes | empty | no | Entra tenant GUID or `organizations`. Token URL path segment. |
-| `client_id` | string | yes | empty | no | App registration id (not a password). |
-| `client_secret` | password | yes | empty | yes | App secret. Token POST only. Never on INPUT, never logged. |
-| `refresh_token` | password | if delegated | empty | yes | OAuth2 refresh token. Required for `oauth2_delegated`. |
-| `graph_base_url` | string | no | `https://graph.microsoft.com` | no | Graph origin, no trailing slash. National clouds: `https://graph.microsoft.us`, `https://dod-graph.microsoft.us`, `https://microsoftgraph.chinacloudapi.cn`. |
-| `login_base_url` | string | no | derived | no | Token origin. Default: `https://login.microsoftonline.com` (global), `https://login.microsoftonline.us` (US Gov / DoD), `https://login.chinacloudapi.cn` (China). |
-| `site_id` | string | no | empty | no | SharePoint site id (`hostname,spsite-id,spweb-id` or hostname path). Selects SharePoint store. |
-| `drive_id` | string | no | empty | no | Drive id (OneDrive or a specific library). |
-| `item_id` | string | no | empty | no | Default workbook driveItem id. Input `item_id` overrides. |
-| `persist_changes` | boolean | no | `true` | no | Excel session `persistChanges`. `false` = scratch session (not saved). |
-| `timeout_seconds` | number | no | `60` | no | Connect+read timeout. Floor 1. Excel session create can be slow; 60 s default (not 25). |
-| `max_rows` | number | no | `500` | no | Cap for table/worksheet row payloads per invoke. Clamp 1–5000. |
+applyTo
+What a clear removes. Optional. Sent on worksheet_clear.
+Allowed values: All, Contents, or Formats.
 
-## Ports
+hasHeaders
+Whether the first row of a new table is the header. Optional. Sent on table_create. Default true.
+Allowed values: true or false.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. `item_id` / `site_id` / `drive_id` override config. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `client_secret`, `refresh_token`, or Bearer tokens |
+lookup_column
+The column to match. Optional. Used with table_lookup. Graph still returns the whole range. There is also a Lookup Column setting.
+Allowed values: a column name, such as Email.
 
-FUNCTION ports: none.
+lookup_value
+The value to find in that column. Optional. Used with table_lookup. There is also a Lookup Value setting.
+Allowed values: text, such as an email address. This can be personal data. Do not log it.
 
-## Input fields (by operation)
+Output port: output
+You receive this object when the call succeeds. The token is never included.
 
-Common optional on every op: `item_id` (string), `item_path` (string), `site_id`, `drive_id` — override config.
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Graph returns a status from 200 to 299.
 
-### `operation = workbook_list`
+http_status
+The status code from Graph.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | no | Search `q`. Default `xlsx`. |
-| `top` | number | no | `$top` page size (default 50, max 200). |
+data
+The parsed body. A lookup returns the whole table range. The matching row is not a separate Graph filter.
+Allowed values: an object.
 
-### `operation = workbook_delete`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `item_id` | string | if config blank | DriveItem id of the workbook file. |
+Operation
+Required. The call used when input operation is blank. Default table_append.
+Allowed values: table_append, table_get_columns, table_get_rows, table_lookup, workbook_add_sheet, workbook_list, workbook_delete, worksheet_list, worksheet_get, worksheet_append, worksheet_update, worksheet_clear, worksheet_delete, table_create, table_delete.
 
-### `operation = workbook_add_sheet`
+Access Token
+Required. A Graph token minted outside this node. Sent as a bearer token. Never log it.
+Allowed values: a token that can read and write the user's drive files.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | no | Sheet name; omit → Excel assigns. Must be unique in the workbook. |
+Item Id
+Optional. The workbook item id used when the input item_id is empty.
+Allowed values: a drive item id, or empty.
 
-### `operation = worksheet_list`
+Lookup Column
+Optional. The column used when the input lookup_column is empty.
+Allowed values: a column name, or empty.
 
-No extra fields.
+Lookup Value
+Optional. The value used when the input lookup_value is empty.
+Allowed values: text, or empty.
 
-### `operation = worksheet_get`
+Timeout (seconds)
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a positive number of seconds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `worksheet` | string | yes | Sheet id or name. |
-| `include_values` | boolean | no | `true` → also GET `usedRange(valuesOnly=true)` (can be large). Default `false`. |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
 
-### `operation = worksheet_append`
+INVALID_INPUT means item_id is missing, a table call is missing table_id, a worksheet range call is missing worksheet_id or address, or shift or applyTo is not one of the values above. Index 0 inserts at the first row. Omit it only when you want the end, and check that the sent body did not include 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `worksheet` | string | yes | Sheet id or name. |
-| `values` | array | yes | 2D array of rows (string/number/boolean/null). Cap `max_rows`. |
+AUTH_FAILED means the token was rejected or it cannot open /me/drive.
 
-### `operation = worksheet_append_or_update`
+RATE_LIMITED means Graph asked you to slow down.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `worksheet` | string | yes | Sheet id or name. |
-| `key_column` | number | yes | 0-based column index to match. |
-| `key_value` | string | yes | Match against that column (string compare after Graph `values`). |
-| `values` | array | yes | One row (1×N) to write. If no match, append. |
+A name that starts with HTTP_ and a status number means Graph returned an error status. Read http_status. A 404 usually means the item id, table name, or sheet name is wrong.
 
-### `operation = worksheet_update`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `worksheet` | string | yes | Sheet id or name. |
-| `address` | string | yes | A1 range (`A1:C10`). |
-| `values` | array | yes | 2D values matching the range. |
-| `formulas` | array | no | Optional 2D formulas (Graph `formulas`). |
-
-### `operation = worksheet_clear`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `worksheet` | string | yes | Sheet id or name. |
-| `address` | string | yes | A1 range to clear. |
-| `apply_to` | string | no | Graph `applyTo`: `All` (default) \| `Formats` \| `Contents`. |
-
-### `operation = worksheet_delete`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `worksheet` | string | yes | Sheet id or name. Cannot delete the last sheet. |
-
-### `operation = table_create`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `address` | string | yes | A1 including sheet, e.g. `Sheet1!A1:D20`. |
-| `has_headers` | boolean | yes | Graph `hasHeaders`. |
-
-### `operation = table_delete` | `table_get_columns`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table id or name. |
-| `worksheet` | string | no | Optional worksheet qualifier in the path. |
-
-### `operation = table_get_rows`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table id or name. |
-| `top` | number | no | `$top` (default 100, max 1000). |
-| `skip` | number | no | `$skip` for paging. |
-
-### `operation = table_append`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table id or name. |
-| `values` | array | yes | 2D rows. Batch many rows in **one** call (Graph guidance). Cap `max_rows`. |
-| `index` | number | no | Insert index; omit → append at end. |
-
-### `operation = table_lookup`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table id or name. |
-| `lookup_column` | string | yes | Column name (preferred) or 0-based index as string digits. |
-| `lookup_value` | string | yes | Value to match (stringified). |
-| `return_columns` | array | no | Column names to include; omit → full row. |
-
-## Output fields (by operation)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `workbooks` | array | `workbook_list` | `{ id, name, web_url, size, last_modified }` for Excel files only |
-| `item_id` | string | delete / most writes | DriveItem id |
-| `worksheet` | object | add/get sheet | `{ id, name, position, visibility }` |
-| `worksheets` | array | `worksheet_list` | Same shape |
-| `address` | string | range/usedRange | Graph range address |
-| `values` | array | get/append/update/lookup | 2D cell values |
-| `updated` | boolean | `worksheet_append_or_update` | `true` if matched existing row |
-| `appended` | boolean | `worksheet_append_or_update` | `true` if a new row was written |
-| `table` | object | `table_create` | `{ id, name, showHeaders, style }` |
-| `columns` | array | `table_get_columns` | `{ id, name, index }` |
-| `rows` | array | `table_get_rows` / `table_append` | `{ index, values }` |
-| `row` | object | `table_lookup` | Matched row or omitted if none |
-| `found` | boolean | `table_lookup` | Whether a row matched |
-| `error` | string | failure | Actionable; secrets redacted to `***` |
-| `http_status` | number | HTTP error | Graph status |
-| `retry_after_seconds` | number | 429 / 504 / timeout | Honor `Retry-After` if present; else 60 on 429, 30 on 5xx/timeout |
-
-## Legal
-
-- Microsoft APIs Terms of Use: https://learn.microsoft.com/en-us/legal/microsoft-apis/terms-of-use
-- Microsoft Graph / identity: operator must register an Entra app and accept those terms. Graph tokens are Microsoft identity platform tokens.
-- Scopes (delegated, least privilege): `Files.ReadWrite` for `/workbook/*`. SharePoint-hosted files may need `Sites.ReadWrite.All` or **prefer** `Sites.Selected` (admin grants the app to that site). **`Files.ReadWrite.All` is high privilege** — do not request it unless the customer’s tenant admin requires tenant-wide file access.
-- App-only: Excel workbook APIs document **Application: Not supported**. Do not mint client-credentials tokens expecting `/workbook` to work.
-- Workbook cells may contain PII / PHI. Traffic leaves the daemon to Graph. Customer is data controller. Do not log cell `values`.
-- Throttling: https://learn.microsoft.com/en-us/graph/throttling — HTTP 429 + `Retry-After`. Excel `rows/add`, `tables/add`, and `createSession` may return **504**; Graph says repeat the request.
-- China cloud: Excel REST ❌. Do not call `/workbook` there.
-
-## Implementation notes
-
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER` except following Graph `302` is not used here (Excel JSON). No Microsoft Graph SDK.
-- **Token (delegated):** `POST {login_base_url}/{tenant_id}/oauth2/v2.0/token` with `grant_type=refresh_token`, `client_id`, `client_secret`, `refresh_token`, `scope={graph_base_url}/.default`. Cache access token in-memory per invoke only (not on the instance).
-- **Token (app-only):** `grant_type=client_credentials`, same `scope`. Use only for Drive list/delete.
-- Empty `client_secret` / missing `refresh_token` when delegated → `{ error }` and **no HTTP**.
-- Excel session (recommended for writes): `POST {item}/workbook/createSession` body `{ "persistChanges": true }` → header `Workbook-Session-Id` on subsequent calls. Official: https://learn.microsoft.com/en-us/graph/api/workbook-createsession?view=graph-rest-1.0 . Persistent session idle ~5 minutes. On 404 session expired, create a new session once. `POST {item}/workbook/closeSession` when the invoke finishes.
-- `Prefer: respond-async` on createSession if Graph returns 202; poll `Location` (workbook operations). Cap poll loops (e.g. 20 × 1 s).
-- Worksheet append: GET `usedRange(valuesOnly=true)`; if empty, start at `A1`; else next row = `rowIndex + rowCount`; PATCH that A1 window. Do not load the entire sheet without `valuesOnly`.
-- `table_lookup`: GET columns (map name→index), page rows with `$top=100` until match or exhausted. Do not download unbounded tables; respect `max_rows` then `{ error: "Table exceeds max_rows; narrow the table or raise max_rows." }`.
-- JSON body cap **1_000_000** bytes. `values` row cap = `max_rows`.
-- 429 → `{ error, http_status: 429, retry_after_seconds }` from `Retry-After` (default 60). **Do not tight-loop 429.** One retry allowed only for documented Excel **504** on createSession / tables/add / rows/add.
-- Logs: operation, item id, sheet/table names, status, sizes. Never tokens, never cell contents.
-- Redact `client_secret`, `refresh_token`, `access_token` from error strings (`***`).
+REQUEST_FAILED means the call did not finish, such as a timeout. A large table range can be slow. The default wait is 25 seconds.

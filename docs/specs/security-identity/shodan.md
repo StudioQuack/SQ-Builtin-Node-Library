@@ -1,121 +1,125 @@
-# Shodan
+Shodan
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/shodan/`
-- **Researched:** 2026-08-20
-- **Official API:** Shodan REST API
-- **Docs:** https://developer.shodan.io/api
-- **Auth:** api_key — secret binding: `api_key` (query `key`, as documented)
+What this node is for
 
-## Scope
+Shodan REST, lookup-only host/search/DNS/profile. Official Shodan REST API via the engine. Docs: https://developer.shodan.io/api.
 
-One node for **lookup-only** Shodan REST methods: host banners already in Shodan’s index, search of that index, DNS resolve/reverse, and account profile.
+How it works
 
-**DO NOT BUILD** on-demand scan, Internet crawl, exploit, alert, stream, or “scan this CIDR” wrappers. Those official paths exist (`POST /shodan/scan`, `POST /shodan/scan/internet`, …) and are **out of scope** because they initiate network interrogation. This node must not become an unauthorized scanning tool. Operators looking up **their own** assets still use `host` / `search` against data Shodan already collected.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting key is sent on the query string. The service address starts at https://api.shodan.io. LOOKUP ONLY: host/search read the existing index; dns-resolve/dns-reverse; account-profile. Do not wrap on-demand scan or crawl. Auth query param key. Shodan's API page covers host lookup, search, DNS, and account profile. This node only runs those read calls. It does not start an on-demand scan.
 
-Do not scrape shodan.io HTML. Do not call the Streaming API.
+The calls you can run
 
-## Operations (`operation` config values)
+host
+Host. Method GET. Path /shodan/host/{ip}. The call requires ip. Query fields: history and minify.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `host` | GET | `/shodan/host/{ip}` | Services Shodan has already seen on one IP |
-| `search` | GET | `/shodan/host/search` | Search the banner index (query credits may apply) |
-| `dns-resolve` | GET | `/dns/resolve` | Hostname → IP map |
-| `dns-reverse` | GET | `/dns/reverse` | IP → hostname list |
-| `account-profile` | GET | `/account/profile` | Credits / membership for this key |
+search
+Search. Method GET. Path /shodan/host/search. The call requires query. Query fields: query, q, facets, page, minify, and fields.
 
-Base origin: `https://api.shodan.io`.
+dns-resolve
+Dns resolve. Method GET. Path /dns/resolve. The call requires hostnames. Query fields: hostnames.
 
-## Configuration parameters
+dns-reverse
+Dns reverse. Method GET. Path /dns/reverse. The call requires ips. Query fields: ips.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `host` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Shodan API key (`key` query param). Never on INPUT. Redact from every log line including request URLs. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. |
-| `search_minify` | boolean | no | `true` | no | Default `minify` for `search` (truncate large banner fields). |
+account-profile
+Account profile. Method GET. Path /account/profile.
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
+This port is required. Send one object. Per-operation fields. Do not put secrets here. Path/query/body keys match the operation list.
 
-FUNCTION ports: none.
+operation
+When this is not empty, it overrides the setting. Accepted values: host, search, dns-resolve, dns-reverse, account-profile.
+Optional.
+Allowed values: host, search, dns-resolve, dns-reverse, or account-profile. Default is host.
 
-## Input fields (by operation)
+ip
+IPv4/IPv6 for host.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = host`
+history
+Host query history=true to include historical banners.
+Optional.
+Allowed values: yes or no. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ip` | string | yes | IPv4/IPv6 to look up. Validate before HTTP. |
-| `history` | boolean | no | `true` → historical banners (default false) |
-| `minify` | boolean | no | `true` → ports + general host info only (default false per Shodan host method) |
+minify
+Host / search minify=true to omit banners/raw.
+Optional.
+Allowed values: yes or no. Leave it empty when you do not need it.
 
-### `operation = search`
+q
+Legacy alias of search query. Official param is query; q is still sent when set. Prefer query.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Shodan search string (`query`). Filters use `filter:value` (e.g. `apache country:DE`). Empty → `{ error }` no HTTP. |
-| `facets` | string | no | Comma-separated facet names (`property` or `property:count`) |
-| `page` | number | no | Page of 100 matches (default 1). Pages past 1 consume query credits. |
-| `minify` | boolean | no | Override config `search_minify` |
-| `fields` | string | no | Comma-separated banner fields to return |
+query
+Shodan search query for search (required). Official query param. Example: apache country:DE.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = dns-resolve`
+facets
+Search facets, comma-separated. Example: country,org.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `hostnames` | string | yes | Comma-separated hostnames |
+page
+Search page (1-based, 100 results each).
+Optional.
+Allowed values: a number. Default is 0.
 
-### `operation = dns-reverse`
+hostnames
+Dns-resolve: comma-separated hostnames.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ips` | string | yes | Comma-separated IPv4/IPv6 addresses |
+ips
+Dns-reverse: comma-separated IPs.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = account-profile`
+fields
+Search fields= comma-separated minified field list. Example: ip,port,org.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-No input fields.
+Output port: output
 
-## Output fields (by operation)
+This port is required. You receive one object. Success {status:ok, http_status, data}. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | object | `host` / `account-profile` 2xx | Host object or profile (`member`, `credits`, `display_name`, `created`) |
-| `matches` | array | `search` 2xx | Banner matches (may be minified) |
-| `total` | number | `search` 2xx | Total matched (when present) |
-| `facets` | object | `search` 2xx | Facet buckets when requested |
-| `resolved` | object | `dns-resolve` / `dns-reverse` 2xx | Hostname→IP or IP→hostname[] map as returned |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 1 s floor (Shodan 1 rps); 60 on 429 if no header |
+status
+Exact ok on HTTP 2xx. Absent on failure.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Legal
+http_status
+Provider HTTP status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-- REST docs: https://developer.shodan.io/api
-- Terms: https://static.shodan.io/legal/terms.html
-- Credits: https://help.shodan.io/the-basics/credit-types-explained
-- On-demand scanning (do not wrap): https://help.shodan.io/the-basics/on-demand-scanning
-- **Prohibited for this node:** initiating scans or crawls of networks the operator does not have authorization to test; building exploit/crawl helpers; scraping the website. `search` / `host` read Shodan’s **existing** index only.
-- Query credits: 1 credit when the search uses a **filter** or when requesting page 2+ (1 credit per 100 results past page 1). Host IP lookup does not consume query credits (published 2026-08-20).
-- Rate limit: **1 request per second** on API plans (https://account.shodan.io/billing, 2026-08-20). Do not tight-loop.
-- Results can include banner payloads, hostnames, and geolocation. Treat as potentially sensitive infrastructure data. Do not use lookups to target third parties for attack.
+data
+Parsed JSON body from the official API, or raw text.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-## Implementation notes
+Settings
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Auth: query `key={api_key}` as documented. Build the URI so logs/redaction can strip `key`. Prefer never logging the full URI.
-- Empty `api_key` → `{ error: "Missing Shodan API key. Bind api_key in node parameters." }` — no HTTP.
-- Unknown `operation` → `{ error }` no HTTP. Do not implement verbs listed under **DO NOT BUILD**.
-- `search` default `minify=true` unless input overrides.
-- Response body cap **1_000_000** bytes.
-- No auto-retry inside the handler (credits + 1 rps). 429 → `{ error, http_status: 429, retry_after_seconds }`.
-- Logs: operation, status, result counts, sizes — never `api_key`, never full banner `data` blobs.
-- **UNVERIFIED APIs:** none of the five catalog-mapped methods (all live on https://developer.shodan.io/api 2026-08-20). Catalog ops unchanged.
-- **DO NOT BUILD:** `POST /shodan/scan`, `POST /shodan/scan/internet`, `GET /shodan/scans`, `GET /shodan/scan/{id}`, exploits, Streaming API, alerts/notifiers, `GET /dns/domain/{domain}` (not in catalog), utility `/tools/*`. Lookup-only. No unauthorized scanning.
+operation
+Default verb when input.operation is blank. Lookup-only.
+Required.
+Allowed values: host, search, dns-resolve, dns-reverse, or account-profile. Default is host.
+
+API key
+Shodan API key. Query param key (the engine query auth). Never on INPUT. Redact from logs including URLs.
+Required.
+Allowed values: the secret value.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive; <=0 to 25.
+Optional.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

@@ -1,39 +1,115 @@
-# Coinbase
+COINBASE
 
-In-process StudioQuack builtin (`nodes/coinbase/`). Handler: `OfficialApiNode` via `api_spec.json`.
-Override template id with `SQ_TEMPLATE_ID_COINBASE`.
+What this node is for
 
-## Overview
+Official Coinbase Advanced Trade REST v3 (CDP). Docs: https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/introduction.
 
-Coinbase Advanced Trade REST v3 (CDP) for **spot and US futures**.
+How it works
 
-Official docs: https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/introduction · International derivatives cutover: https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/guides/derivatives/overview · Technical: https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/guides/derivatives/technical
+Use it for Coinbase. Advanced Trade REST v3 (CDP); INTX cutover 2026-09-09. Calls go to https://api.coinbase.com. The node sends an Authorization Bearer header using the api_key setting. Store that value as a secret. It is never logged. Pick an operation, then send the fields that operation needs. trigger does not call the service. It waits for a workflow message on a message start, catch, or boundary event. A successful call returns the output fields below. A failed call raises a workflow error you can catch with an error boundary event.
 
-Not investment advice. Geo restrictions; travel-rule on withdrawals. Coinbase Pro retired 2023-12-01. Bind a CDP JWT as `api_key` (engine does not sign CB-ACCESS headers).
+Operations
 
-Do not place secrets on INPUT. Never log tokens or account numbers.
+account_list
+GET /api/v3/brokerage/accounts.
 
-## 2026-09-09 international derivatives cutover
+transaction_list
+GET /api/v3/brokerage/orders/historical/fills. Query fields: product_id and limit.
 
-On **2026-09-09** Coinbase Advanced moves international derivatives off INTX onto a Deribit-powered JSON-RPC gateway (`https://drb.coinbase.com/api/v2`). Hard cutover — no parallel run. INTX REST (`/api/v3/brokerage/intx/`) stops serving. Open orders are cancelled; positions/balances migrate. Symbology `{BASE}-PERP-INTX` → `{BASE}_USDC-PERPETUAL`.
+order_create
+POST /api/v3/brokerage/orders. Also sends client_order_id, product_id, side, and order_configuration.
 
-**This node does not call INTX or the new JSON-RPC gateway.** Ops below stay on Advanced Trade REST v3 (spot / US futures). Do not send INTX product ids on `order_create` / `price_get` after cutover.
+order_get
+GET /api/v3/brokerage/orders/historical/{id}. Requires id.
 
-## Configuration parameters
+price_get
+GET /api/v3/brokerage/market/products/{product_id}. Requires product_id.
 
-`operation` (required): `account_list` | `transaction_list` | `order_create` | `order_get` | `price_get` | `trigger`
+trigger
+This does not call the service. It waits for a workflow message. Use a message start event, a message catch event, or a message boundary event.
 
-Auth: `{"type": "bearer", "configKey": "api_key"}`
+Input port: input
 
-`timeout_seconds` (number, default 25).
+This port is required. Send one object. Per-operation fields for Coinbase. Secrets never on this port.
 
-## Operations
+operation
+Overrides config operation. EXACT: account_list, transaction_list, order_create, order_get, price_get, trigger. trigger is ingress (workflow message event), not HTTP.
+Optional.
+Allowed values: text.
 
-See `api_spec.json` for method/path/required/queryFrom/bodyFrom. All paths are `/api/v3/brokerage/...` (not `/intx/`).
+id
+Resource id when the path uses {id}.
+Optional on the form. Required for order_get.
+Allowed values: text.
 
-## Legal
+product_id
+URL path/query-string/request-body parameter product_id for operations: transaction_list, order_create, price_get. Required by: price_get.
+Optional on the form. Required for price_get.
+Also sent on transaction_list, order_create, and price_get.
+Allowed values: a number.
 
-- Terms: https://www.coinbase.com/legal/user_agreement
-- Official-API-first: no scrape, no unofficial web wrapper.
-- Customer holds the merchant/broker account; StudioQuack does not custody funds.
-- Researched: 2026-08-22.
+limit
+limit goes on the query string for transaction_list.
+Optional.
+Also sent on transaction_list.
+Allowed values: a number.
+
+client_order_id
+client_order_id goes in the request body for order_create.
+Optional.
+Also sent on order_create.
+Allowed values: text.
+
+side
+side goes in the request body for order_create.
+Optional.
+Also sent on order_create.
+Allowed values: text.
+
+order_configuration
+order_configuration goes in the request body for order_create.
+Optional.
+Also sent on order_create.
+Allowed values: text.
+
+Output port: output
+
+You receive this object when the call succeeds. this node result: {status,http_status,data}. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ and the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx.
+Optional.
+Allowed values: text.
+
+http_status
+Upstream HTTP status.
+Optional.
+Allowed values: a number.
+
+data
+Parsed JSON body. Never secrets or PAN.
+Optional.
+Allowed values: an object.
+
+Settings
+
+Operation
+HTTP verb to run. EXACT: account_list, transaction_list, order_create, order_get, price_get, trigger. Default account_list.
+Required.
+Default: account_list.
+Allowed values: account_list, transaction_list, order_create, order_get, price_get, trigger.
+
+Api Key
+CDP JWT minted outside StudioQuack (engine does not sign with an API secret). Bearer Authorization. Never INPUT, never logged.
+Required.
+Allowed values: a secret value. It is never logged.
+
+Timeout Seconds
+Connect+read timeout seconds. Default 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+The workflow raises an error for an error boundary event. The code is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ plus the status code, or REQUEST_FAILED. Secrets are removed from the message. Check the credential in the settings and every field that operation requires. A 401 or 403 means the credential is missing, expired, or not allowed to call that action. A 404 means the id or path does not match a record. A 429 means the vendor is limiting the call. Retry later. The message operation does not use HTTP, so an HTTP status does not apply to it.

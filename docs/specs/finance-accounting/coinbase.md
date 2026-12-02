@@ -1,150 +1,90 @@
-# Coinbase
+COINBASE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/finance-accounting.md`
-- **Folder when built:** `nodes/coinbase/`
-- **Researched:** 2026-08-20
-- **Official API:** Coinbase Advanced Trade REST `v3` (`/api/v3/brokerage`)
-- **Docs:** https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/introduction
-- **Auth:** CDP JWT minted outside StudioQuack — secret binding: `api_key` (Bearer)
+What this node is for
+This node lists brokerage accounts, lists fills, creates an order, reads one historical order, and reads one product on Coinbase Advanced Trade REST v3. It is not Coinbase Pro. Pro was retired and this node does not call api.pro.coinbase.com. It also does not call the international derivatives gateway. That cutover is a different host and is not this node. This is not investment advice.
 
-## Scope
+How it works
+Calls go to https://api.coinbase.com. You bind a CDP JWT as the API key. This node sends it as a bearer token. It does not sign Coinbase access headers for you. Mint the JWT outside this node.
 
-One node for **Coinbase Advanced Trade** (spot and CFTC-regulated US derivatives) over REST at `https://api.coinbase.com/api/v3/brokerage`. Authenticated calls use a short-lived JWT minted from a Coinbase Developer Platform (CDP) Secret API key. Public market endpoints under `/market/...` need no JWT.
+Account list is GET /api/v3/brokerage/accounts. Fills are GET /api/v3/brokerage/orders/historical/fills. Create order is POST /api/v3/brokerage/orders. One order is GET /api/v3/brokerage/orders/historical/ and the id. One product is GET /api/v3/brokerage/market/products/ and the product id.
 
-**Not investment advice.** This node does not provide recommendations, suitability analysis, or unlicensed advisory. The operator holds the Coinbase account, KYC, geo eligibility, and travel-rule obligations.
+The create order page requires client_order_id, product_id, side, and order_configuration. product_id on that page is text, with an example BTC-USD. For equities it says to use the canonical product id from the products API, not the display ticker. Side is BUY or SELL. order_configuration is an object that picks the order type and the size.
 
-**DO NOT BUILD** a persistent WebSocket consumer (`wss://advanced-trade-ws.coinbase.com` / `wss://advanced-trade-ws-user.coinbase.com`) as `trigger`. StudioQuack triggers are HTTP webhook ingress only.
+This node types product_id as a number and order_configuration as text. That is what the port accepts. The create order page uses a text product id and an object for the configuration. Send values this port can hold. A text product id such as BTC-USD does not fit a number field.
 
-**DO NOT BUILD** CDP Notifications as `trigger` on this node: official CDP webhook event types (2026-08-20) are wallets, custodial transfers/payouts, onramp/offramp, and onchain activity — **not** Advanced Trade order/fill lifecycle. Operators who need fills should poll `transaction_list` / `order_get`.
+Trigger does not call Coinbase. It is an inbound event. There is no webhook key setting on this node.
 
-**DO NOT BUILD** the legacy Exchange HMAC + passphrase API (`api.exchange.coinbase.com`, `CB-ACCESS-PASSPHRASE`) unless a later official doc requires it for a remaining retail path. CDP JWT is the auth for Advanced Trade.
+If the input leaves operation blank, the operation setting is used.
 
-**DO NOT BUILD** the international-derivatives Deribit/Starbase JSON-RPC gateway (`https://drb.coinbase.com/api/v2`, cutover **2026-09-09**) in this node.
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the JWT on this port.
 
-**DO NOT BUILD** unofficial HTML scrapers of coinbase.com.
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: account_list, transaction_list, order_create, order_get, price_get, trigger.
 
-Cardholder data: N/A (no PAN). Never log JWT or PEM. Engine does not bind `api_secret`.
+id
+The order id. Optional on the port. Required for order_get.
+Allowed values: the historical order id.
 
-## Operations (`operation` config values)
+product_id
+The product. Optional on the port. Required for price_get. Also sent on transaction_list and order_create. The port type is a number.
+Allowed values: a number, because that is the type on this node. The create order page uses a text id such as BTC-USD. This node does not accept that text in this field.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `account_list` | GET | `/api/v3/brokerage/accounts` | List trading accounts (balances). Optional `resource=portfolios` → `GET /api/v3/brokerage/portfolios` |
-| `transaction_list` | GET | `/api/v3/brokerage/orders/historical/fills` | Fills / executed trades (not wallet ledger) |
-| `order_create` | POST | `/api/v3/brokerage/orders` | Place an order (`trade` permission) |
-| `order_get` | GET | `/api/v3/brokerage/orders/historical/{order_id}` | Single order by UUID |
-| `price_get` | GET | `/api/v3/brokerage/market/products/{product_id}/ticker` | Public last trades + bid/ask. `mode=candles` → `GET .../market/products/{product_id}/candles` |
+limit
+How many fills to return. Optional. Sent on transaction_list.
+Allowed values: a number. Leave it empty to skip the query.
 
-Retired / omitted: `trigger`; Exchange passphrase auth; User WebSocket; INTX/Deribit gateway.
+client_order_id
+Your id for the order. Optional. Sent on order_create. The create order page requires it, and it must be unique. If you reuse an id, Coinbase returns the existing order instead of creating another.
+Allowed values: text.
 
-## Configuration parameters
+side
+Which side of the book. Optional. Sent on order_create. The create order page requires it.
+Allowed values: text. The page says BUY or SELL.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `account_list` | no | Chooses the row above |
-| `api_key` | password | yes (private ops) | empty | yes | CDP JWT minted outside StudioQuack. Bearer Authorization. Never on INPUT, never logged |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s |
-| `default_product_id` | string | no | empty | no | Default `product_id` (e.g. `BTC-USD`) for price/order when input omits it |
+order_configuration
+The order type and size. Optional. Sent on order_create. The port type is text. The create order page requires an object, for example a market or limit configuration. This node accepts text.
+Allowed values: text. The page describes this as the order type and the size, and it is required there.
 
-`price_get` may run without secrets (public `/market/` paths). Private ops with empty secrets → `{ error }` no HTTP.
+Output port: output
+You receive this object when the call succeeds. Secrets are never included.
 
-## Ports
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Coinbase returns a status from 200 to 299.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets, no PEM, no JWT |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include secrets |
+http_status
+The status code from Coinbase.
+Allowed values: a number. The stored default before a call is 0.
 
-FUNCTION ports: none.
+data
+The parsed body. Orders and accounts can identify the holder. Do not write secrets to a log.
+Allowed values: an object.
 
-## Input fields (by operation)
+Settings
 
-### `operation = account_list`
+Operation
+Required. The call used when input operation is blank. Default account_list.
+Allowed values: account_list, transaction_list, order_create, order_get, price_get, trigger. Trigger does not call Coinbase.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `resource` | string | no | `accounts` (default) or `portfolios` |
-| `limit` | number | no | Page size (docs: default 49, max 250) |
-| `cursor` | string | no | Pagination cursor |
-| `retail_portfolio_id` | string | no | Legacy key filter only; CDP keys ignore / default to the key’s portfolio. **Deprecated** on the API |
+Api Key
+Required. A CDP JWT minted outside this node. Sent as a bearer token. Never log it. This is not a Coinbase Pro key.
+Allowed values: the JWT.
 
-### `operation = transaction_list`
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `product_ids` | string or array | no | Canonical product ids (equities: product_id, not display ticker) |
-| `order_ids` | string or array | no | Filter fills |
-| `trade_ids` | string or array | no | Filter fills |
-| `start_sequence_timestamp` | string | no | RFC3339 — fills after |
-| `end_sequence_timestamp` | string | no | RFC3339 — fills before |
-| `limit` | number | no | Page size as documented |
-| `cursor` | string | no | Pagination |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the JWT is removed from the message.
 
-### `operation = order_create`
+INVALID_INPUT means price_get or order_get is missing its id, or an order is missing client_order_id, side, or order_configuration. product_id is a number on this node, so a text product id such as BTC-USD will not match the create order page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `product_id` | string | yes | Canonical product (else `default_product_id`) |
-| `side` | string | yes | `BUY` or `SELL` |
-| `client_order_id` | string | yes | Client UUID; generate if omitted in designer only after validation — Coinbase requires it |
-| `order_configuration` | object | yes | Advanced Trade order body (`market_market_ioc`, `limit_limit_gtc`, `limit_limit_gtd`, stop variants as documented). Do not invent undocumented types |
-| `equity_order_metadata` | object | no | Equities session / TIF metadata when trading Coinbase equities |
+AUTH_FAILED means the JWT was rejected, expired, or was signed for a different host. This node does not build the JWT.
 
-Empty `order_configuration` → `{ error }` no HTTP.
+RATE_LIMITED means Coinbase asked you to slow down.
 
-### `operation = order_get`
+A name that starts with HTTP_ and a status number means Coinbase returned an error status. Read http_status. A reused client_order_id returns the old order rather than an error.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `order_id` | string | yes | Path UUID |
-
-### `operation = price_get`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `product_id` | string | yes | e.g. `BTC-USD` |
-| `mode` | string | no | `ticker` (default) or `candles` |
-| `limit` | number | conditional | Ticker: number of trades (**required** by public ticker docs). Default `1` if omitted |
-| `start` | string | candles yes | UNIX timestamp |
-| `end` | string | candles yes | UNIX timestamp |
-| `granularity` | string | candles yes | `ONE_MINUTE` \| `FIVE_MINUTE` \| `FIFTEEN_MINUTE` \| `THIRTY_MINUTE` \| `ONE_HOUR` \| `TWO_HOUR` \| `FOUR_HOUR` \| `SIX_HOUR` \| `ONE_DAY` |
-
-## Output fields (by operation)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `accounts` | array | `account_list` accounts | Provider account objects (uuid, currency, available/hold) |
-| `portfolios` | array | `account_list` portfolios | Portfolio list |
-| `fills` | array | `transaction_list` | Fill objects |
-| `order` | object | `order_create` / `order_get` | Order / `success`+`order_id` from create |
-| `ticker` | object | `price_get` ticker | Trades + best bid/ask as returned |
-| `candles` | array | `price_get` candles | OHLCV buckets |
-| `cursor` | string | paginated | Next cursor when present |
-| `error` | string | failure | Actionable, no secret |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After`; else 60 / 30 |
-
-## Legal
-
-- Advanced Trade intro: https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/introduction
-- REST index: https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/rest-api
-- JWT auth: https://docs.cdp.coinbase.com/coinbase-app/authentication-authorization/api-key-authentication
-- CDP webhooks (not used as this node’s trigger): https://docs.cdp.coinbase.com/webhooks/overview
-- Operator must complete Coinbase KYC and accept Coinbase / CDP terms. **Geo restrictions** apply (product availability differs by country; US vs international derivatives).
-- **Travel Rule** applies to crypto withdrawals above jurisdictional thresholds — this node does not implement withdraw; do not add unofficial withdraw workarounds.
-- **Not investment advice.** Market data and order routing are execution/data only.
-- Rate limits: published per endpoint / key; HTTP 429 must not tight-loop.
-- Redistribution of market data is subject to Coinbase terms.
-
-## Implementation notes
-
-- JDK `HttpClient` only. No Coinbase SDK. TLS verified. `Redirect.NEVER`.
-- **JWT (private ops):** For each request, mint a compact JWS **ES256** (ECDSA P-256) with JDK `java.security` (not HMAC). Claims: `sub` = `api_key_id`, `iss` = `cdp`, `nbf` = now, `exp` = now + 120 s, `uri` = `{METHOD} api.coinbase.com{path}` (path includes `/api/v3/brokerage/...`, no query). Header includes `kid` = key id and a random `nonce`. `Authorization: Bearer {jwt}`. JWT TTL is **2 minutes**; mint per request. Never log the JWT.
-- Public `price_get`: no Authorization header.
-- Headers: `Accept: application/json`, `User-Agent: StudioQuack/1.0`. Optional `cache-control: no-cache` on public market GETs if the operator needs uncached data (Coinbase documents 1 s public cache).
-- Body cap **1_000_000** bytes. Timeout default 25 s.
-- 429 → `{ error, http_status: 429, retry_after_seconds }`. Do not auto-retry inside the handler (orders are not idempotent without `client_order_id` replay policy — still do not auto-retry create).
-- Logs: operation, product_id, http_status, sizes — never PEM, JWT, or key id beyond length.
-- `retail_portfolio_id` is documented as **deprecated** for CDP keys.
+REQUEST_FAILED means the call did not finish, such as a timeout. Some products are geo-restricted. A refusal for that reason is in the response, not a timeout.

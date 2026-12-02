@@ -1,123 +1,142 @@
-# Rundeck
+RUNDECK
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/rundeck/`
-- **Researched:** 2026-08-20
-- **Official API:** Rundeck Web API **version 59** (path `/api/59`)
-- **Docs:** https://docs.rundeck.com/docs/api/ (verified Current = 59, Minimum = 17, Deprecation = 34)
-- **Auth:** api_key (token header) or basic (session login) — secret binding: `token` or `password`
+What this node is for
 
-## Scope
+This node is for Rundeck. Rundeck API.
+Docs: https://docs.rundeck.com/docs/api/ (current 59, minimum 17).
+Operations: job_run, job_get, execution_get, execution_list.
+Packaged example host is rundeck.example.com, point the path version at a version your server supports.
+Auth secret api_token is instance config only (never on INPUT, never logged).
+Failures are output.error.
 
-One node for a **customer Rundeck** (or Process Automation) instance. Calls `{baseUrl}/api/{apiVersion}/…` with JSON. Default `apiVersion` is **59** (current as of 2026-08-20). Operators with older servers may lower it to ≥ 17.
+How it works
 
-Prefer **API token** (`X-Rundeck-Auth-Token`). Username/password is a session cookie login (`POST /j_security_check` or documented auth URL) — more fragile; implement token first, basic as fallback.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_token is sent on the X-Rundeck-Auth-Token header.
+The base address is {base_url}/api/59.
 
-Do not scrape the Rundeck UI. Rundeck 6+ is JSON-only (XML removed).
+Operations
 
-## Operations (`operation` config values)
+job_run
+POST {base_url}/api/59/job/{id}/run
+Required fields: id.
+Body fields: options, argString, filter, asUser.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `job_run` | POST | `/api/{v}/job/{id}/run` | Run a job by UUID. JSON body for options (`argString` / `options`). Alternate documented path `/api/12/job/{id}/executions` — **use `/run`**. |
-| `job_get` | GET | `/api/{v}/job/{id}` | Job definition/metadata |
-| `execution_get` | GET | `/api/{v}/execution/{id}` | One execution |
-| `execution_list` | GET | `/api/{v}/job/{id}/executions` or `/api/{v}/project/{project}/executions` | Recent executions |
+job_get
+GET {base_url}/api/59/job/{id}
+Required fields: id.
 
-Dropped: XML content types, `authtoken` query parameter (token in URL leaks to logs/proxies), incubating endpoints.
+execution_get
+GET {base_url}/api/59/execution/{id}
+Required fields: id.
 
-## Configuration parameters
+execution_list
+GET {base_url}/api/59/project/{project}/executions
+Required fields: project.
+Query fields: max, offset, status, jobIdFilter.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `job_get` | no | Chooses the row above |
-| `baseUrl` | string | yes | empty | no | Instance origin, e.g. `https://rundeck.example.com`. No trailing slash. HTTPS in production. |
-| `apiVersion` | number | no | `59` | no | Path version. Clamp 17–59. |
-| `auth` | select | yes | `token` | no | `token` \| `basic` |
-| `token` | password | if `auth=token` | empty | yes | Header `X-Rundeck-Auth-Token`. Never query `authtoken`. |
-| `username` | string | if `auth=basic` | empty | no | Session login user |
-| `password` | password | if `auth=basic` | empty | yes | Session login password |
-| `project` | string | no | empty | no | Default project for `execution_list` when listing by project |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout |
-| `insecureTls` | boolean | no | `false` | no | Lab-only |
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation; no secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No token/password |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-FUNCTION ports: none.
+operation
+Optional. Text. Which official API call to run. Prefer the instance config operation select. Example: 'job_run'.
+Allowed values: job_run, job_get, execution_get, or execution_list.
 
-## Input fields (by operation)
+id
+Optional. Text. Job or execution id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is job_run, job_get, or execution_get.
 
-### `operation = job_run`
+options
+Optional. An object. Request-body parameter options for operation: job_run.
+Allowed values: an object. Leave it empty when you are not setting it.
+Also sent on job_run as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `job_id` | string | yes | Job UUID |
-| `arg_string` | string | no | `-opt value -opt2 value` |
-| `options` | object | no | JSON `options` map (API v18+). If set, send JSON body and ignore `arg_string`. |
-| `filter` | string | no | Node filter |
-| `loglevel` | string | no | `DEBUG` \| `VERBOSE` \| `INFO` \| `WARN` \| `ERROR` |
-| `run_at_time` | string | no | ISO-8601 (API v18+) |
+argString
+Optional. Text. job_run command-line style args, e.g. -opt value. Alternative to options.
+Allowed values: text. Leave it empty to omit it.
+Also sent on job_run as body.
 
-JSON body when `Content-Type: application/json`:
+filter
+Optional. Text. job_run node filter. Example: name: web- followed by anything.
+Allowed values: text. Leave it empty to omit it.
+Also sent on job_run as body.
 
-```json
-{ "options": { "myopt1": "value" }, "loglevel": "INFO", "filter": "" }
-```
+asUser
+Optional. Text. job_run run-as user (admin).
+Allowed values: text. Leave it empty to omit it.
+Also sent on job_run as body.
 
-### `operation = job_get`
+status
+Optional. Text. execution_list filter. Example: running.
+Allowed values: running, succeeded, failed, or aborted.
+Also sent on execution_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `job_id` | string | yes | Job UUID |
+jobIdFilter
+Optional. Text. execution_list job id filter.
+Allowed values: text. Leave it empty to omit it.
+Also sent on execution_list as query.
 
-### `operation = execution_get`
+max
+Optional. A number. Query-string parameter max for operation: execution_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on execution_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `execution_id` | string | yes | Execution id |
+offset
+Optional. A number. Query-string parameter offset for operation: execution_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on execution_list as query.
 
-### `operation = execution_list`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `job_id` | string | one of job/project | List executions of this job → `/job/{id}/executions` |
-| `project` | string | one of job/project | Else `/project/{project}/executions` (config `project` as fallback) |
-| `max` | number | no | Page size (default 20, cap 100) |
-| `offset` | number | no | Offset |
-| `status` | string | no | Filter if documented on the instance (`succeeded`, `failed`, `running`, …) |
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
 
-## Output fields (by operation)
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `job` | object | `job_get` | id, name, project, href, scheduled |
-| `execution` | object | `job_run`, `execution_get` | id, status, permalink, job, date-started |
-| `executions` | array | `execution_list` | Summaries |
-| `error` | string | failure | Rundeck `message` / `errorCode` if present |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 30–60 + jitter |
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-## Legal
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
 
-- API reference (v59): https://docs.rundeck.com/docs/api/
-- Basics: https://docs.rundeck.com/docs/api/api_basics.html
-- Customer instance. Job options and execution logs may contain secrets/PHI — do not log option values or output text.
-- No single public SaaS quota; honor 429.
+Settings
 
-## Implementation notes
+Operation
+Required. A choice. Official API operation.
+Allowed values: job_run, job_get, execution_get, or execution_list.
+Default: job_run.
 
-- JDK HTTP only. TLS verified unless lab `insecureTls`.
-- Headers: `Accept: application/json`, `X-Rundeck-Auth-Token: {token}` (token mode), `User-Agent: StudioQuack/1.0`. POST JSON: `Content-Type: application/json`.
-- **Do not** put the token in the URL.
-- `auth=basic`: one login POST, cookie jar for subsequent calls in the **same invoke only**. Do not persist cookies.
-- Body cap **8 MiB**. 429 retry with jitter (max 3).
-- Execution output (`GET /execution/{id}/output`) is **not** a catalog verb — omit (unbounded logs).
-- Logs: operation, job/execution ids, HTTP status — never token, password, option values.
-- Errors → `{ error }` on OUTPUT.
+Api Token
+Required. Secret text. Rundeck API token. Header X-Rundeck-Auth-Token.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Server URL
+Required. Text. Stored name: base_url. Rundeck server URL (scheme + host[:port], no trailing slash, without /api). The node appends /api/59. Required. Example: https://rundeck.example.com.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Project
+Required. Text. Rundeck project name.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

@@ -1,116 +1,169 @@
-# Pushover
+PUSHOVER
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/pushover/`
-- **Researched:** 2026-08-20
-- **Official API:** Pushover Message API v1 (`api.pushover.net/1`)
-- **Docs:** https://pushover.net/api · receipts https://pushover.net/api/receipts
-- **Auth:** api_key — secret bindings: `api_token` (application token) + `user_key` (user or group key)
+What this node is for
 
-## Scope
+Pushover uses the Pushover Message API v1. Emergency priority has extra cost and quota.
 
-One node that sends push notifications through the **official Pushover Message API** and lists notification sounds for the application token. HTTPS POST to `https://api.pushover.net/1/messages.json` with application `token` + recipient `user` (user key or group key). Optional image attachments use platform type `file` (multipart `attachment`, max 5 242 880 bytes).
+How it works
 
-Emergency priority (`priority=2`) **requires** `retry` (minimum 30 seconds) and `expire` (maximum 10 800 seconds / 3 hours). Retries are capped at 50. Emergency traffic consumes the monthly message quota on each retry and is billed as extra capacity when the account exceeds the included 10 000 messages/month (teams 25 000). The API returns a `receipt` on priority 2; this node **returns** that receipt on OUTPUT and does **not** poll or cancel receipts (receipts API is out of scope).
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-Do not implement Glances, Groups admin, Subscription, Teams, Licensing, Open Client, or end-to-end `encrypted=1` payloads.
+The node sends the Application token as a query parameter named token.
 
-## Operations (`operation` config values)
+Calls go to https://api.pushover.net/1.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `push` | POST | `/1/messages.json` | Send a notification to a user or group |
-| `list-sounds` | GET | `/1/sounds.json?token={api_token}` | Sounds the app token may send (built-in + custom uploads) |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-Base origin: `https://api.pushover.net`. HTTPS required. Prefer `application/x-www-form-urlencoded` unless an attachment is present (`multipart/form-data`). JSON request bodies with `Content-Type: application/json` are also accepted by the API; form encoding is the documented default.
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Configuration parameters
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `push` | no | Chooses the row above |
-| `api_token` | password | yes | empty | yes | Application API token (30 chars `[A-Za-z0-9]`). Form/query `token`. Never on INPUT. |
-| `user_key` | password | yes for `push` | empty | yes | Recipient user **or** group key (30 chars `[A-Za-z0-9]`). Form `user`. Never on INPUT. |
-| `device` | string | no | empty | no | Optional default device name(s), comma-separated, max 25 chars each `[A-Za-z0-9_-]` |
-| `timeout_seconds` | number | no | `25` | no | Connect + read timeout. Floor 1 s. |
+Pushover documents a message of at most 1024 characters and a title of at most 250
+characters. Priority 2 is an emergency and requires retry and expire. The vendor also
+accepts HTML styling, a time to live, attachments, and receipt polling. This node does
+not send those. It sends message, title, priority, retry, expire, sound, device, and
+url, and it does not poll receipts.
 
-## Ports
+Operations
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No tokens. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo `api_token` / `user_key` |
+push
+Send a notification to a user or group. The node calls POST
+https://api.pushover.net/1/messages.json. Required: message. The body also includes
+token, user, title, priority, retry, expire, sound, device, and url when those values
+are set. The query string includes token. The body is JSON.
 
-FUNCTION ports: none.
+list-sounds
+Sounds the app token may send (built-in + custom uploads). The node calls GET
+https://api.pushover.net/1/sounds.json. The query string includes token.
 
-## Input fields (by operation)
+Input port: input
 
-### `operation = push`
+This port is required. Send one object.
+One Pushover operation. Set operation plus the fields that operation needs.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message` | string | yes | Body, max 1024 UTF-8 characters |
-| `title` | string | no | Title, max 250 characters (else the application name) |
-| `device` | string | no | Override config `device`. Ignored when `user_key` is a non-Team group or a comma-separated multi-user list |
-| `html` | boolean | no | `true` → form `html=1`. Mutually exclusive with `monospace` |
-| `monospace` | boolean | no | `true` → form `monospace=1`. Mutually exclusive with `html` |
-| `priority` | number | no | `-2` lowest, `-1` low, `0` normal (default), `1` high, `2` emergency |
-| `retry` | number | if `priority=2` | Seconds between emergency retries. Minimum **30** |
-| `expire` | number | if `priority=2` | Seconds to keep retrying. Maximum **10800**. Cap 50 retries regardless |
-| `callback` | string | no | Public HTTPS URL Pushover POSTs when an emergency is acknowledged (receipts/callbacks). Optional; this node does not host it |
-| `sound` | string | no | Sound key from `list-sounds` (or blank for the user’s default) |
-| `timestamp` | number | no | Unix timestamp to display instead of receive time |
-| `ttl` | number | no | Seconds until the device deletes the message. Ignored when `priority=2`. Must be > 0 |
-| `url` | string | no | Supplementary URL, max 512 characters |
-| `url_title` | string | no | Label for `url`, max 100 characters |
-| `attachment` | file | no | One image, platform file ref. Max 5 242 880 bytes. Multipart field `attachment` with filename + MIME. Do not send `attachment_base64` when multipart works |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: push and list-sounds. Default is push.
 
-Validation before HTTP:
+message
+Notification body (required for push). Body, max 1024 UTF-8 characters.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Missing `message` / empty `api_token` / empty `user_key` → `{ error }` no HTTP.
-- `html` and `monospace` both true → `{ error }`.
-- `priority=2` without `retry`/`expire`, `retry < 30`, or `expire > 10800` → `{ error }` naming the rule (emergency extra quota cost).
-- `attachment` over 5 242 880 bytes → `{ error }` no HTTP.
+title
+Optional title. Title, max 250 characters (else the application name). Used when the
+operation is push.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = list-sounds`
+priority
+from -2 to 2. Emergency (2) requires retry at least 30 and expire at most 10800. -2
+lowest, -1 low, 0 normal (default), 1 high, 2 emergency. Used when the operation is
+push.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-No input fields. Token from config only.
+retry
+Emergency retry seconds (min 30). Seconds between emergency retries. Minimum 30. Used
+when the operation is push.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-## Output fields (by operation)
+expire
+Emergency expire seconds (max 10800). Seconds to keep retrying. Maximum 10800. Cap 50
+retries regardless. Used when the operation is push.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx and provider `status=1` | `ok` |
-| `request` | string | success | Pushover request id (support correlation) |
-| `receipt` | string | `push` and `priority=2` | 30-char receipt `[A-Za-z0-9]` for the receipts API (not called here) |
-| `sounds` | object | `list-sounds` | Map of sound key → description (built-in + custom) |
-| `limit` | number | `push` when header present | `X-Limit-App-Limit` (account monthly cap) |
-| `remaining` | number | `push` when header present | `X-Limit-App-Remaining` |
-| `reset` | number | `push` when header present | `X-Limit-App-Reset` Unix timestamp (Central Time month boundary) |
-| `error` | string | failure | Validation or `Pushover API Error: HTTP …` plus truncated `errors[]`. Secrets redacted |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; **5** on 5xx (Pushover: do not retry sooner than 5 s) |
+sound
+Sound name from list-sounds. Sound key from list-sounds (or blank for the user's
+default). Used when the operation is push.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Provider JSON `status: 0` with HTTP 4xx is a failure even if a body is returned. Do not retry 4xx.
+url
+Request-body parameter url for operation: push. Supplementary URL, max 512 characters.
+Used when the operation is push.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+Output port: output
 
-- Terms of Use: https://pushover.net/terms (updated 2026-05-01). Users must be 16+. No unsolicited push / spam. API tokens must not be shared or used to circumvent monthly limits.
-- Privacy: https://pushover.net/privacy
-- Quota: 10 000 messages/user/month included; 25 000 for Teams; extra capacity is purchased. HTTP **429** when exhausted. Reset 00:00:00 Central Time on the 1st.
-- Friendly-use: at most **2 concurrent** connections to the API; sequential keep-alive is preferred. IPs that flood 4xx are temporarily blocked.
-- Message bodies and image attachments may contain personal data. They leave the customer sandbox toward `api.pushover.net`. Do not log `message`, titles, or file bytes.
-- PHI: do not send electronic protected health information unless the operator’s contract with Pushover covers it. This node adds TLS only.
+You receive one object. Result object. Success: {status:'ok', http_status, data}.
 
-## Implementation notes
+status
+Present on HTTP success.
+Returned with the result. The value is text.
+Allowed values: ok.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. No Pushover SDK.
-- Form fields: `token`, `user`, `message`, plus optional documented keys. Header `User-Agent: StudioQuack/1.0`.
-- Empty secrets → `{ error: "Missing Pushover api_token (and user_key for push)." }` — no HTTP.
-- Attachment: resolve `file` ref to bytes in-process; `multipart/form-data`; do not fetch operator-supplied remote URLs (Pushover forbids URL-based attachments).
-- Response body cap **64_000** bytes. Timeout default 25 s.
-- Map `errors` array into `error` (join, 240 chars). Redact `api_token` / `user_key` to `***`.
-- Do not auto-retry 4xx. 5xx: surface `retry_after_seconds: 5`; do not tight-loop inside the handler.
-- Logs: operation, HTTP status, attachment byte length, `request` id — never tokens, never message text.
-- **Do not build:** `/1/receipts/{receipt}.json`, cancel receipt, cancel-by-tag, `/1/users/validate.json`, `/1/apps/limits.json` as operations, Glances, Groups CRUD, Subscription API, Teams, Licensing, Open Client, XML variants.
+http_status
+Upstream HTTP status. Example: 200. Provider status.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when INPUT omits operation. listen/send-and-wait instruct the operator
+to use message events.
+Required. The value is one of the listed choices.
+Allowed values: push and list-sounds. Default is push.
+
+Application token
+Stored as token. Pushover application API token. Query/body token. Do not put it on the
+input. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+user
+Recipient user or group key (30 chars). Form/query user. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+device
+Optional default device name. Optional default device name(s), comma-separated, max 25
+chars each [A-Za-z0-9_-]. Override config device. Ignored when the user setting is a
+non-Team group or a comma-separated multi-user list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Connect+read timeout for each official HTTPS call. Positive
+integer. Default 25. Blank or 0 uses 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

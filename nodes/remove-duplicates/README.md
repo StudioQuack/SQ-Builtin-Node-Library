@@ -1,51 +1,70 @@
-# Remove Duplicates
+Remove Duplicates
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/remove-duplicates/`
-- **Researched:** 2026-08-20
-- **Official API:** RFC 8259 JSON (in-process — no third-party network API)
-- **Docs:** https://www.rfc-editor.org/rfc/rfc8259
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `RemoveDuplicatesNode` (`TransformHandlers`)
+What this node is for
 
-## Scope
+In-process unique-by-keys. Unique_history is per-environment and bounded (shared store, not JVM memory).
 
-Drops duplicate rows. Without `keys`, identity is the whole item (case-sensitive, first wins). With `keys`, identity is the listed field paths on **object** items only; scalars/strings are deduped by value. `unique_history` consults a per-env bounded store (Redis in multi-replica). Not a Filter node.
+How it works
 
+Set the settings, then send one object on the input port. If the input includes operation, that value overrides the setting. The node returns one object on the output port. Operation names: unique or unique_history.
 
-## Operations (`operation` config values)
+Input port: input
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `unique` | in-process | RFC 8259 | Dedupe this payload |
-| `unique_history` | in-process + store | RFC 8259 | Dedupe vs env history |
+This port is required. Send one object. One Remove Duplicates operation. Set operation (or rely on config). Secrets stay in settings. Example operation: 'unique'.
 
-## Configuration parameters
+items
+Array to unique. Required.
+Required.
+Allowed values: a list.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | unique | no | Verb |
-| `keys` | string | no | | no | Identity keys |
-| `history_scope` | string | no | | no | History bucket |
-| `timeout_seconds` | number | no | 25 | no | Run budget |
+keys
+Optional JSON array of field paths on object items (e.g. ["id","email"]). Ignored for scalars. Dedup is case-sensitive and keeps first occurrence order.
+Optional.
+Allowed values: a list.
 
-## Ports
+Output port: output
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+You receive one object on this port when the node finishes. Result as JSON (status/data). Secrets redacted. File-producing ops also set file (type file). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status error, REQUEST_FAILED); secrets are redacted.
 
-FUNCTION ports: none.
+status
+Present on success.
+Optional.
+Allowed values: ok.
 
-## Legal
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional.
+Allowed values: an object.
 
-- History may contain personal data — bound TTL and size. No third-party API.
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional.
+Allowed values: a number.
 
-## Implementation notes
+Settings
 
-- unique_history must not use process memory (N replicas). Cap history entries.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+Operation
+Which capability to run. Required. Example: 'unique'.
+Required.
+Default: unique.
+Allowed values: unique or unique_history.
+
+Keys
+JSON array of identity field paths on object items. Example: '["email"]'. Ignored when items are not objects.
+Optional.
+Allowed values: text.
+
+History Scope
+Per-env history key suffix. Bounded. Example: 'leads'.
+Optional.
+Allowed values: text.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or below the sandbox request budget. Example: 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+This work runs in the engine and does not call a remote service. INVALID_INPUT means the object you sent is missing a field or has the wrong shape. REQUEST_FAILED means the work did not finish, including a timeout. The error does not include secrets. http_status is absent because there is no HTTP call.

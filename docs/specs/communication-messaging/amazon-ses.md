@@ -1,151 +1,294 @@
-# Amazon SES
+AMAZON SES
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/amazon-ses/`
-- **Researched:** 2026-08-20
-- **Official API:** Amazon SES **API v2** (JSON REST). **This node does not call SES API v1.**
-- **Docs:** [API v2 Welcome](https://docs.aws.amazon.com/ses/latest/APIReference-V2/Welcome.html) (published 2026-08-20) · [SendEmail](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html) · [CreateEmailTemplate](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_CreateEmailTemplate.html) · [CreateEmailIdentity](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_CreateEmailIdentity.html) · [Custom verification templates](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_CreateCustomVerificationEmailTemplate.html) · [Endpoints](https://docs.aws.amazon.com/general/latest/gr/ses.html) · [Event publishing](https://docs.aws.amazon.com/ses/latest/dg/monitor-using-event-publishing.html) · [SNS event destination](https://docs.aws.amazon.com/ses/latest/dg/event-publishing-add-event-destination-sns.html) · [AWS Signature Version 4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html)
-- **Auth:** `api_key` (IAM access key) — secret binding: `secret_access_key`
+What this node is for
+Amazon SES via the official AWS SESv2 REST API. Base
+https://email.{region}.amazonaws.com signed with AWS SigV4 (service ses).
 
-## Scope
+How it works
+Docs: https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html. Sandbox
+until production access. Auth secrets access_key_id, secret_access_key, optional
+session_token are instance config only. listen = SNS/configuration-set events as BPMN
+message events. this node (api_spec.json). Attachments use type file (ref-id). Inbound
+provider events are BPMN message events (operation listen), not a Webhook node. Errors
+raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED,
+RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted. The host comes from
+the settings, because the definition does not fix a single address. Each request is
+signed with AWS Signature Version 4 using the access_key_id and aws_secret_access_key
+settings. If timeout_seconds is empty, the call waits 25 seconds. Each operation does
+one call. The public SES SendEmail action accepts a simple message, a raw MIME message,
+or a template, and it returns a message id. This node calls POST
+/v2/email/outbound-emails for send, and the other operations listed here.
 
-Uses **only SES API v2** over HTTPS: host `email.{region}.amazonaws.com`, paths under `/v2/email/…`. SigV4 signing service name is **`ses`** (not `email` — that yields 403 `SignatureDoesNotMatch`). No AWS SDK. New accounts start in the **sandbox** (verified identities only, tight volume). Production access is an AWS support request. `listen` is configuration-set **event publishing** (bounce, complaint, delivery, …) via SNS HTTPS subscription to StudioQuack ingress — same node, not a sibling.
+send-email
+Sends POST /v2/email/outbound-emails. This call has no required input fields of its own.
 
-**Why v2, not v1:** AWS documents API v2 as the current programmatic surface (`SendEmail` carries Simple, Raw, **or Template** content). v1 `SendEmail` / `SendTemplatedEmail` query API is not used. Seed verb `send-templated-email` stays; it maps to v2 `SendEmail` with `Content.Template`, not v1 `SendTemplatedEmail`. Template CRUD uses `CreateEmailTemplate` et al. (`/v2/email/templates`), not v1 `CreateTemplate`.
+send-templated-email
+Sends POST /v2/email/outbound-emails. This call has no required input fields of its own.
 
-**Do not build:** SES v1 JSON/query API; SMTP interface (Email node); AWS SDK (`software.amazon.awssdk:sesv2`); `SendBulkEmail`; receipt rules / inbound; dedicated IP pools; v1 template names (`CreateTemplate`).
+create-template
+Sends POST /v2/email/templates. This call needs TemplateName, TemplateContent.
 
-## Operations (`operation` config values)
+get-template
+Sends GET /v2/email/templates/{TemplateName}. This call needs TemplateName.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `send-email` | POST | `/v2/email/outbound-emails` | `Content.Simple` (or Raw). |
-| `send-templated-email` | POST | `/v2/email/outbound-emails` | Same `SendEmail`; `Content.Template` + `TemplateData`. |
-| `create-template` | POST | `/v2/email/templates` | `CreateEmailTemplate` |
-| `get-template` | GET | `/v2/email/templates/{TemplateName}` | `GetEmailTemplate` |
-| `list-templates` | GET | `/v2/email/templates` | `ListEmailTemplates` (`PageSize`, `NextToken`) |
-| `update-template` | PUT | `/v2/email/templates/{TemplateName}` | `UpdateEmailTemplate` |
-| `delete-template` | DELETE | `/v2/email/templates/{TemplateName}` | `DeleteEmailTemplate` |
-| `create-custom-verification-template` | POST | `/v2/email/custom-verification-email-templates` | Custom verify-address mail |
-| `get-custom-verification-template` | GET | `/v2/email/custom-verification-email-templates/{TemplateName}` | |
-| `list-custom-verification-templates` | GET | `/v2/email/custom-verification-email-templates` | |
-| `update-custom-verification-template` | PUT | `/v2/email/custom-verification-email-templates/{TemplateName}` | |
-| `delete-custom-verification-template` | DELETE | `/v2/email/custom-verification-email-templates/{TemplateName}` | |
-| `create-identity` | POST | `/v2/email/identities` | Start verify of email or domain (`CreateEmailIdentity`) |
-| `listen` | inbound HTTPS | SES → config set → SNS HTTPS → ingress | Bounce/complaint/delivery events. Confirm SNS `SubscriptionConfirmation`. |
+list-templates
+Sends GET /v2/email/templates. This call has no required input fields of its own.
 
-## Configuration parameters
+update-template
+Sends PUT /v2/email/templates/{TemplateName}. This call needs TemplateName,
+TemplateContent.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-email` | no | Chooses the row above |
-| `access_key_id` | password | yes | — | **yes** | IAM access key id |
-| `secret_access_key` | password | yes | — | **yes** | IAM secret. SigV4 only. Never log. |
-| `region` | string | yes | — | no | e.g. `us-east-1`. Identities and config sets are **per region**. |
-| `ConfigurationSetName` | string | recommended | — | no | Default SESv2 body field when INPUT omits it. Required for useful `listen`. |
-| `from_email` | string | send if input omits | — | no | Verified From |
-| `timeout_seconds` | number | no | `25` | no | 0 / negative / blank → 25 |
+delete-template
+Sends DELETE /v2/email/templates/{TemplateName}. This call needs TemplateName.
 
-IAM: least privilege `ses:SendEmail`, `ses:CreateEmailTemplate`, `ses:GetEmailTemplate`, `ses:ListEmailTemplates`, `ses:UpdateEmailTemplate`, `ses:DeleteEmailTemplate`, custom-verification-template verbs, `ses:CreateEmailIdentity` as used. No `iamRole` STS assume-role in v1 of this node (catalog mentioned it — **deferred**; access keys only).
+create-custom-verification-template
+Sends POST /v2/email/custom-verification-email-templates. This call needs TemplateName,
+FromEmailAddress, TemplateSubject, TemplateContent, SuccessRedirectionURL,
+FailureRedirectionURL.
 
-## Ports
+get-custom-verification-template
+Sends GET /v2/email/custom-verification-email-templates/{TemplateName}. This call needs
+TemplateName.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never keys |
+list-custom-verification-templates
+Sends GET /v2/email/custom-verification-email-templates. This call has no required input
+fields of its own.
 
-FUNCTION ports: none. Attachments: `file` ref-ids. Simple send uses MIME built by the handler (Raw `Content.Raw`) when attachments are present; without attachments use `Content.Simple`. Never inline bytes on the port.
+update-custom-verification-template
+Sends PUT /v2/email/custom-verification-email-templates/{TemplateName}. This call needs
+TemplateName, FromEmailAddress, TemplateSubject, TemplateContent, SuccessRedirectionURL,
+FailureRedirectionURL.
 
-## Input fields (by operation)
+delete-custom-verification-template
+Sends DELETE /v2/email/custom-verification-email-templates/{TemplateName}. This call
+needs TemplateName.
 
-### `operation = send-email`
+create-identity
+Sends POST /v2/email/identities. This call needs EmailIdentity.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `from` | string | if config blank | Verified address |
-| `to` | array of string | yes | ToAddresses |
-| `cc` / `bcc` | array of string | no | |
-| `reply_to` | array of string | no | |
-| `subject` | string | yes | Simple subject |
-| `html` / `text` | string | one of | Body |
-| `attachments` | array of `{file, filename?, mime_type?}` | no | Forces Raw MIME path |
-| `email_tags` | array of `{name, value}` | no | Event-publishing tags |
-| `ConfigurationSetName` | string | no | Overrides config |
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-### `operation = send-templated-email`
+Input port: input
+This port is required. One Amazon SES operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. File payloads are type file. Example:
+{"operation":"send-email"}.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `from` | string | if config blank | |
-| `to` / `cc` / `bcc` | array of string | to yes | |
-| `template_name` | string | yes | Stored template |
-| `template_data` | object | yes | JSON merge data (stringified for API) |
-| `ConfigurationSetName` | string | no | Overrides config |
+operation
+Which official call to run. EXACT values: send-email, send-templated-email,
+create-template, get-template, list-templates, update-template, delete-template,
+create-custom-verification-template, get-custom-verification-template,
+list-custom-verification-templates, update-custom-verification-template,
+delete-custom-verification-template, create-identity, listen. listen / send-and-wait are
+kind:ingress, the handler does not open a socket; use a BPMN message
+start/catch/boundary event. Example: first verb.
+This field is required. The default is send-email.
+Allowed values: any text.
 
-### Template CRUD
+FromEmailAddress
+Verified From identity for send-email / send-templated-email and custom verification
+templates. Example: Ada <ada@example.com>.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Operations | Purpose |
-|---|---|---|---|---|
-| `template_name` | string | yes | all but list | Name |
-| `subject` / `html` / `text` | string | create/update | | `TemplateContent` |
-| `page_size` / `next_token` | number / string | list | | Pagination |
+Destination
+SESv2 Destination envelope escape hatch. Purpose fields
+ToAddresses/CcAddresses/BccAddresses merge as Destination.any via bodyMap. Example:
+{"ToAddresses":["ada@example.com"]}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### Custom verification templates
+ToAddresses
+To addresses on send-email / send-templated-email. Nested as Destination.ToAddresses.
+Example: ["ada@example.com"].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `template_name` | string | yes (except list) | |
-| `from_email_address` | string | create/update | |
-| `template_subject` / `template_content` | string | create/update | Body may include HTML; size &lt; 10 MB |
-| `success_redirection_url` / `failure_redirection_url` | string | create/update | |
+CcAddresses
+Cc addresses on send-email / send-templated-email. Nested as Destination.CcAddresses.
+Example: ["cc@example.com"].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-### `operation = create-identity`
+BccAddresses
+Bcc addresses on send-email / send-templated-email. Nested as Destination.BccAddresses.
+Example: ["bcc@example.com"].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email_identity` | string | yes | Address or domain |
-| `ConfigurationSetName` | string | no | Default set for this identity |
+Content
+SES v2 Content for send-email (Simple) or send-templated-email (Template). Simple:
+{Simple:{Subject:{Data},Body:{Text:{Data},Html:{Data}}}}. Template:
+{Template:{TemplateName,TemplateData}} where TemplateData is a JSON-encoded STRING of
+variable values (send it here; TemplateName may come from the TemplateName field).
+Example Simple: {"Simple":{"Subject":{"Data":"Hi"},"Body":{"Text":{"Data":"Hello"}}}}.
+Example Template: {"Template":{"TemplateData":"{\"name\":\"Ana\"}"}}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### `operation = listen`
+TemplateName
+Template name for create/get/update/delete-template and send-templated-email (wired to
+Content.Template.TemplateName on send). Example: welcome.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `payload` | object | inbound | SNS envelope (`Type`, `Message`, `SigningCertURL`, …) |
+EmailIdentity
+Domain or email for create-identity. Example: example.com.
+This field is optional.
+Allowed values: any text.
 
-`listen` does **not** call `CreateConfigurationSet` in v1 (operator creates the set + SNS topic + HTTPS subscription). The node verifies SNS signatures and unpacks SES event JSON. Document the operator steps in the node README when built.
+ConfigurationSetName
+Optional configuration set for send-email / send-templated-email. Example:
+transactional.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+TemplateContent
+Template content. create-template / update-template (required): object {Subject, Html,
+Text}, e.g. {"Subject":"Hi","Text":"Hello","Html":"<p>Hello</p>"}.
+create/update-custom-verification-template (required): the HTML body as a string, e.g.
+<p>Click to verify</p>.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `message_id` | string | send | SES `MessageId` |
-| `template` | object | get-template | Name + content |
-| `templates` | array | list-templates | Summaries |
-| `next_token` | string | list-* | Pagination |
-| `identity` | object | create-identity | Dkim attributes / status |
-| `event` | object | listen | Normalized `{ event_type, recipients, diagnostic_code, message_id }` |
-| `sns_type` | string | listen | `SubscriptionConfirmation` \| `Notification` \| `UnsubscribeConfirmation` |
-| `error` | string | failure | Never keys |
+PageSize
+Page size for list-templates / list-custom-verification-templates. Example: 20.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-## Legal
+NextToken
+Pagination token for list-templates / list-custom-verification-templates.
+This field is optional.
+Allowed values: any text.
 
-- [AWS Customer Agreement](https://aws.amazon.com/agreement/) · [AWS Acceptable Use](https://aws.amazon.com/aup/)
-- Sandbox until production access. Sending to unverified addresses in sandbox fails.
-- Bounce and complaint handling is required; high complaint rates trigger AWS enforcement. Use `listen` + a configuration set on every production send.
-- Message bodies and events may be personal data / PHI. Region choice is a residency decision. This node does not add encryption beyond TLS to AWS.
-- CAN-SPAM / CASL still apply to the operator’s content.
+TemplateSubject
+Subject line for create/update-custom-verification-template (required there). Example:
+Verify your email.
+This field is optional.
+Allowed values: any text.
 
-## Implementation notes
+SuccessRedirectionURL
+URL the recipient is redirected to after successful verification; required by
+create/update-custom-verification-template. Example: https://example.com/verified.
+This field is optional.
+Allowed values: any text.
 
-- **JDK HTTP + JDK crypto only.** Implement SigV4: canonical request, `AWS4-HMAC-SHA256`, credential scope `{date}/{region}/ses/aws4_request`, header `Authorization`. Content-Type `application/json`. Unsigned payload hash of the exact body bytes.
-- Host: `email.{region}.amazonaws.com`. Path as in the table. Do not use `ses.{region}.amazonaws.com` for v2 REST.
-- Timeouts and 20 MiB-class body caps. Retry 429/`Throttling` and 5xx with jitter; no retry on 400 validation / 403 sandbox.
-- SNS `listen`: verify `x-amz-sns-message-type` and signature per [SNS sig verify](https://docs.aws.amazon.com/sns/latest/dg/sns-verify-signature-of-message.html) (fetch cert from `SigningCertURL` only if host is `sns.{region}.amazonaws.com`). On `SubscriptionConfirmation`, GET `SubscribeURL` once. Then parse `Message` as SES event JSON (`eventType` bounce/complaint/delivery/…).
-- Errors → `{ error }` on OUTPUT. Never throw past dispatch. Redact access keys.
+FailureRedirectionURL
+URL the recipient is redirected to when verification fails; required by
+create/update-custom-verification-template. Example: https://example.com/verify-failed.
+This field is optional.
+Allowed values: any text.
 
-### Example
+ReplyToAddresses
+Top-level ReplyToAddresses for send-email / send-templated-email. JSON array of emails.
+Example: ["noreply@example.com"].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-Send success: `{ "status": "ok", "message_id": "0100…" }`.
+FeedbackForwardingEmailAddress
+Verified address that receives bounces/complaints for send-email / send-templated-email.
+Example: bounce@example.com.
+This field is optional.
+Allowed values: any text.
+
+EmailTags
+EmailTags [{Name,Value}] for send-email / send-templated-email. Example:
+[{"Name":"campaign","Value":"welcome"}].
+This field is optional. The default is an empty list.
+Allowed values: a list.
+
+TemplateData
+Template variable values JSON for send-templated-email. Wired to
+Content.Template.TemplateData. Example: {"name":"Ada"}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Ingress
+operations return a message telling the operator to use a BPMN message event. Secrets
+never appear. Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
+
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
+
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+Settings
+
+Operation
+Default operation when INPUT omits operation. EXACT: send-email, send-templated-email,
+create-template, get-template, list-templates, update-template, delete-template,
+create-custom-verification-template, get-custom-verification-template,
+list-custom-verification-templates, update-custom-verification-template,
+delete-custom-verification-template, create-identity, listen. listen/send-and-wait
+instruct the operator to use BPMN message events.
+This setting is required. The default is send-email.
+Allowed values: send-email, send-templated-email, create-template, get-template,
+list-templates, update-template, delete-template, create-custom-verification-template,
+get-custom-verification-template, list-custom-verification-templates,
+update-custom-verification-template, delete-custom-verification-template,
+create-identity, or listen.
+
+AWS access key
+Stored name: access_key_id. IAM access key ID used as the SigV4 credential. StudioQuack
+secret. Never log. Prefer IAM least privilege ses:SendEmail. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
+
+region
+AWS region for https://email.{region}.amazonaws.com (SESv2). Example: us-east-1.
+Required for SigV4.
+This setting is required. The default is us-east-1.
+Allowed values: any text.
+
+Aws Secret Access Key
+Stored name: aws_secret_access_key. IAM secret access key for SigV4 signing (StudioQuack
+secret). Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
+
+AWS session token
+Stored name: session_token. Optional STS session token. When set, this node adds
+x-amz-security-token. Empty for long-lived keys. StudioQuack secret. Never logged.
+This setting is optional.
+Allowed values: a secret value.
+
+ConfigurationSetName
+Default ConfigurationSetName on send-email / send-templated-email when INPUT omits it.
+This setting is optional.
+Allowed values: any text.
+
+Templatedata
+Template variable values JSON for send-templated-email. Wired to
+Content.Template.TemplateData. Example: {"name":"Ada"}.
+This setting is optional. The default is an empty object.
+Allowed values: an object.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
+
+FromEmailAddress
+Default verified sender when INPUT FromEmailAddress is empty.
+This setting is optional.
+Allowed values: any text.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

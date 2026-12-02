@@ -1,94 +1,103 @@
-# CrateDB
+CRATEDB
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/cratedb/`
-- **Researched:** 2026-08-20
-- **Official API:** HTTP `POST /_sql` (default `:4200`). PG wire exists on 5432 but **this node is HTTP** (JDK HTTP, distinct dialect).
-- **Docs:** https://cratedb.com/docs/crate/reference/en/latest/interfaces/http.html
-- **Auth:** userPass — secret binding: `password` (HTTP Basic)
+What this node is for
 
-## Scope
+This node is for CrateDB. CrateDB HTTP, POST /_sql.
+Official CrateDB HTTP SQL.
+POST /_sql with JSON stmt and args (table.insert also bulk_args).
+HTTP Basic username+password.
+Customer owns the cluster.
+password is never logged or returned.
+CrateDB's HTTP endpoint is POST /_sql. The statement is the JSON field stmt and the placeholder values are args. Placeholders are question marks or dollar numbers. This node sends that shape.
 
-One node for **customer-owned** CrateDB. Not merged into PostgreSQL: SQL dialect and HTTP `/_sql` are the documented automation surface. Parameter substitution via JSON `args` (never string-built SQL). `bulk_args` for bulk INSERT.
+How it works
 
-## Operations (`operation` config values)
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+HTTP Basic uses the setting username as the username and password as the password.
+The base address is http://localhost:4200.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `execute.query` | POST | `/_sql` | `{ "stmt", "args"? }` |
-| `row.insert` | POST | `/_sql?types=true` optional | INSERT with `args` or `bulk_args` |
-| `row.update` | POST | `/_sql` | UPDATE with `args` |
+Operations
 
-Header `Default-Schema` sets schema.
+execute.sql
+POST http://localhost:4200/_sql
+Required fields: stmt.
+Body fields: stmt, args.
 
-## Configuration parameters
+table.insert
+POST http://localhost:4200/_sql
+Required fields: stmt.
+Body fields: stmt, args, bulk_args.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `execute.query` | no | |
-| `host` | string | yes | empty | no | |
-| `port` | number | no | `4200` | no | HTTP |
-| `ssl` | boolean | no | `true` | no | HTTPS |
-| `schema` | string | no | `doc` | no | Default-Schema header |
-| `user` | string | no | empty | no | |
-| `password` | password | no | empty | yes | Basic auth |
-| `timeout_seconds` | number | no | `30` | no | |
-| `row_limit` | number | no | `10000` | no | |
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+Both operations require stmt.
 
-FUNCTION ports: none.
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: execute.sql or table.insert.
 
-## Input fields (by operation)
+stmt
+Optional. Text. SQL with ? or $1 placeholders. Official JSON key stmt.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is execute.sql or table.insert.
 
-### `execute.query`
+args
+Optional. An object. Parameter array for one execution. Official JSON key args.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on execute.sql as body, table.insert as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | `stmt` |
-| `args` | array | no | Parameter substitution |
+bulk_args
+Optional. An object. List of arg lists for table.insert bulk INSERT. Official JSON key bulk_args. Bulk cannot return result sets.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on table.insert as body.
 
-### `row.insert`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | `INSERT INTO … VALUES (?, …)` |
-| `bulk_args` | array | yes | List of arg lists (max 500) |
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (cols/rows/rowcount).
 
-### `row.update`
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | UPDATE with `?` |
-| `args` | array | yes | |
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-## Output fields (by operation)
+data
+Returned when the call succeeds. An object. Provider JSON (cols, rows, rowcount, duration).
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `cols` | array | query | Column names |
-| `rows` | array | query | |
-| `rowcount` | number | DML | |
-| `col_types` | array | if requested | Type ids |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
+Settings
 
-## Legal
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values: execute.sql or table.insert.
+Default: execute.sql.
 
-- CrateDB license / Cloud ToS: https://cratedb.com
-- Customer-owned cluster
-- Official HTTP `_sql` only
+Username
+Required. Text. HTTP Basic username. Default CrateDB user is often 'crate'.
+Allowed values: text, unless the description above names a tighter set.
+Default: crate.
 
-## Implementation notes
+Password
+Required. Secret text. HTTP Basic password (StudioQuack secret). Never log or place on INPUT. Must be non-empty even if the cluster uses trust auth.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-- JDK HTTP JSON. Basic auth. `?types=true` optional.
-- Bulk statements cannot return result sets (official).
-- Timeouts 30 s. Retry GET-equivalent reads only.
-- Errors → `{ error }` on OUTPUT.
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

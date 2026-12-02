@@ -1,154 +1,364 @@
-# Pinterest Ads
+PINTEREST ADS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/pinterest-ads/`
-- **Researched:** 2026-08-20
-- **Official API:** Pinterest API **v5** (only supported version; v3 retired). Ads live under the same `/v5` host with ads scopes.
-- **Docs:** Ads use-case https://developers.pinterest.com/usecase/ads/ · auth https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/ · campaigns list https://developers.pinterest.com/docs/api/v5/campaigns-list · conversions https://developers.pinterest.com/docs/track-conversions/track-conversions-in-the-api/ · rate limits https://developers.pinterest.com/docs/reference/rate-limits/ · sandbox https://developers.pinterest.com/docs/developer-tools/sandbox/ · audiences async https://developers.pinterest.com/docs/work-with-targets-and-audiences/use-asynchronous-upload-jobs-for-large-customer-lists/
-- **Auth:** bearer `access_token` minted outside StudioQuack. Conversions may use a **conversion access token** (Ads Manager) instead of user OAuth. No `client_id` / `client_secret` on this node.
+What this node is for
 
-## Scope
+Official Pinterest API v5 (only supported version; v3 retired) at
+https://api.pinterest.com/v5. Ads under the same /v5 host with ads scopes. Organic Pins
+belong in Social, not this node.
 
-One node for Pinterest **ads** (ad accounts, campaigns, ad groups, ads, analytics, audiences, conversion events). Organic Pins belong in Social — do not add pin create/board ops here.
+How it works
 
-Standard vs Trial access: ads write/analytics require **Standard** (video demo + review). Operator completes Pinterest app review.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the Access token on the Authorization header, with the prefix Bearer.
 
-Pinterest developer HTML pages often render empty shells (2026-08-20 fetch). Paths below are the v5 OpenAPI / campaigns-list URL shape: `https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/…`. Confirm against the live OpenAPI if a path 404s.
+Calls go to https://api.pinterest.com/v5.
 
-Host: `https://api.pinterest.com/v5`  
-OAuth token URL: `POST https://api.pinterest.com/v5/oauth/token`  
-Authorize: `https://www.pinterest.com/oauth/`
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `adAccount.list` | GET | `/ad_accounts` | List ad accounts the token can access |
-| `campaign.create` | POST | `/ad_accounts/{ad_account_id}/campaigns` | Create campaigns (array body as v5) |
-| `campaign.list` | GET | `/ad_accounts/{ad_account_id}/campaigns` | List/filter campaigns |
-| `adGroup.create` | POST | `/ad_accounts/{ad_account_id}/ad_groups` | Create ad groups |
-| `adGroup.list` | GET | `/ad_accounts/{ad_account_id}/ad_groups` | List ad groups |
-| `ad.create` | POST | `/ad_accounts/{ad_account_id}/ads` | Create ads |
-| `ad.list` | GET | `/ad_accounts/{ad_account_id}/ads` | List ads |
-| `analytics.get` | GET | `/ad_accounts/{ad_account_id}/campaigns/analytics` | Campaign analytics (also ad-group/ad variants via `level`) |
-| `audience.create` | POST | `/ad_accounts/{ad_account_id}/customer_lists` | Small customer list (`customer_lists/create`) |
-| `conversion.upload` | POST | `/ad_accounts/{ad_account_id}/events` | Conversion API events |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-`analytics.get` with `level=ad_group` → `/ad_groups/analytics`; `level=ad` → `/ads/analytics`; default campaign.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Configuration parameters
+Operations
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `adAccount.list` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | OAuth Bearer minted outside StudioQuack **or** conversion token for `conversion.upload` |
-| `ad_account_id` | string | ads ops | empty | no | Advertiser / ad account id |
-| `timeout_seconds` | number | no | `30` | no | Floor 1 s |
+adAccount.list
+List ad accounts the token can access. The node calls GET
+https://api.pinterest.com/v5/ad_accounts. The query string includes page_size and
+bookmark.
 
-Scopes: `ads:read`, `ads:write`, `ads:analytics` (or category names `ads_read` / `ads_write` / `ads_analytics` as published), `ads:write` for conversions if using OAuth instead of conversion token.
+campaign.create
+Create campaigns (array body as v5). The node calls POST
+https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/campaigns. Text in braces is
+filled from the setting or the input field with that name. Required: ad_account_id and
+campaigns.
 
-## Ports
+campaign.list
+List/filter campaigns. The node calls GET
+https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/campaigns. Text in braces is
+filled from the setting or the input field with that name. Required: ad_account_id. The
+query string includes page_size, bookmark, entity_statuses, and campaign_ids.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Customer lists are PII |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never log Bearer or list records |
+adGroup.create
+Create ad groups. The node calls POST
+https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/ad_groups. Text in braces is
+filled from the setting or the input field with that name. Required: ad_account_id and
+ad_groups.
 
-FUNCTION ports: none.
+adGroup.list
+List ad groups. The node calls GET
+https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/ad_groups. Text in braces is
+filled from the setting or the input field with that name. Required: ad_account_id. The
+query string includes page_size, bookmark, entity_statuses, campaign_ids, and
+ad_group_ids.
 
-## Input fields (by operation)
+ad.create
+Create ads. The node calls POST
+https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/ads. Text in braces is filled
+from the setting or the input field with that name. Required: ad_account_id and ads.
 
-### `adAccount.list`
+ad.list
+List ads. The node calls GET
+https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/ads. Text in braces is filled
+from the setting or the input field with that name. Required: ad_account_id. The query
+string includes page_size, bookmark, entity_statuses, campaign_ids, ad_group_ids, and
+ad_ids.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page_size` | number | no | Cap 100 |
-| `bookmark` | string | no | Pagination bookmark |
+analytics.get
+Campaign analytics (also ad-group/ad variants via level). The node calls GET
+https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/campaigns/analytics. Text in
+braces is filled from the setting or the input field with that name. Required:
+ad_account_id, start_date, end_date, columns, and granularity. The query string includes
+start_date, end_date, granularity, columns, click_window_days, engagement_window_days,
+view_window_days, and conversion_report_time.
 
-### `campaign.create`
+audience.create
+Small customer list (customer_lists/create). The node calls POST
+https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/customer_lists. Text in braces
+is filled from the setting or the input field with that name. Required: ad_account_id,
+name, list_type, and records.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaigns` | array | yes | CampaignCreate objects (`name`, `status`, `objective_type`, daily/lifetime spend caps as v5 schema) |
+conversion.upload
+Conversion API events. The node calls POST
+https://api.pinterest.com/v5/ad_accounts/{ad_account_id}/events. Text in braces is
+filled from the setting or the input field with that name. Required: ad_account_id,
+event_name, action_source, and event_time. The body also includes data, event_id,
+user_data, custom_data, and event_source_url when those values are set. The query string
+includes test. The node nests 8 named fields into the vendor body shape.
 
-### `campaign.list` | `adGroup.list` | `ad.list`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_ids` | array | no | Filter |
-| `entity_statuses` | array | no | e.g. `ACTIVE`, `PAUSED` |
-| `page_size` | number | no | Cap 100 |
-| `bookmark` | string | no | Cursor |
+This port is required. Send one object.
+Per-operation fields. Do not put secrets here.
 
-### `adGroup.create`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: adAccount.list, campaign.create, campaign.list, adGroup.create,
+adGroup.list, ad.create, ad.list, analytics.get, audience.create, conversion.upload.
+Default is adAccount.list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_groups` | array | yes | Includes `campaign_id`, budget, bid, targeting spec |
+ad_account_id
+Overrides config. Path /ad_accounts/{ad_account_id}/. Required for campaign.create,
+campaign.list, adGroup.create, adGroup.list, ad.create, ad.list, analytics.get,
+audience.create, and conversion.upload.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `ad.create`
+campaigns
+campaign.create official array of CampaignCreateRequest. Each item: name (required),
+objective_type (AWARENESS, CONSIDERATION, WEB_CONVERSION, CATALOG_SALES, WEB_SESSIONS,
+VIDEO_COMPLETION), status (ACTIVE, PAUSED), daily_spend_cap and lifetime_spend_cap in
+microcurrency, start_time, end_time, tracking_urls. Example: [{"name":"Q4",
+"objective_type":"WEB_CONVERSION", "status":"ACTIVE"}]. Required for campaign.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ads` | array | yes | Includes `ad_group_id`, creative / pin id as v5 AdsCreateRequest |
+ad_groups
+adGroup.create official array. Each item: name, campaign_id, billable_event
+(CLICKTHROUGH, IMPRESSION, VIDEO_V_50_MRC), bid_in_micro_currency,
+budget_in_micro_currency, budget_type (DAILY, CBO_ADGROUP), targeting_spec, start_time,
+end_time, status. Example: [{"name":"US", "campaign_id":"123",
+"billable_event":"CLICKTHROUGH"}]. Required for adGroup.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-### `analytics.get`
+ads
+ad.create official array of AdsCreateRequest. Each item: ad_group_id, creative_type,
+pin_id, name, status (ACTIVE, PAUSED, ARCHIVED), destination_url, tracking_urls,
+collection_items_destination_url_template, customizable_cta_type. Example:
+[{"ad_group_id":"456", "pin_id":"789", "creative_type":"REGULAR"}]. Required for
+ad.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `start_date` | string | yes | `YYYY-MM-DD` UTC; not more than 90 days back (non-HOUR) |
-| `end_date` | string | yes | ≤ 90 days after start |
-| `columns` | array | yes | Metric names |
-| `granularity` | string | yes | e.g. `DAY` |
-| `level` | select | no | `campaign` \| `ad_group` \| `ad` |
-| `campaign_ids` | array | no | Filter |
+page_size
+List page size; cap 100. Used when the operation is adAccount.list, campaign.list,
+adGroup.list, and ad.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-### `audience.create`
+bookmark
+Pagination bookmark. One page per node run. Cursor. Next page. Used when the operation
+is adAccount.list, campaign.list, adGroup.list, and ad.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | List name |
-| `list_type` | string | yes | As customer_lists/create (`EMAIL`, `MAID`, …) |
-| `records` | array | yes | **Hashed** identifiers (SHA-256 as Pinterest currently requires). Cap batch; large lists must use async upload jobs (out of v1 — return `{ error }` directing operator to split) |
+start_date
+analytics.get YYYY-MM-DD UTC. YYYY-MM-DD UTC; not more than 90 days back (non-HOUR).
+Required for analytics.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Never accept raw emails without hashing in the handler.
+end_date
+analytics.get YYYY-MM-DD. at most 90 days after start. Required for analytics.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `conversion.upload`
+columns
+analytics.get required metric list. Common: SPEND_IN_DOLLAR, IMPRESSION_1,
+CLICKTHROUGH_1, ENGAGEMENT_1, TOTAL_CONVERSIONS. Sent as the columns query value.
+Example: ["SPEND_IN_DOLLAR", "IMPRESSION_1"]. Required for analytics.get.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `data` | array | yes | Events (`event_name`, `event_time`, `user_data` hashed). `test=true` query for dry run |
-| `is_test` | boolean | no | Maps to `test=true` |
+granularity
+analytics.get required. Example: DAY. Required for analytics.get.
+Optional. The value is text.
+Allowed values: TOTAL, DAY, HOUR, WEEK, MONTH. Leave it empty to omit it.
 
-## Output fields (by operation)
+name
+audience.create list name. Required for audience.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `items` | array | list/create | `items` array from v5 |
-| `bookmark` | string | paging | Next page |
-| `analytics` | array | analytics.get | Metric rows |
-| `customer_list` | object | audience.create | id, name, num_batches |
-| `events` | object | conversion.upload | Received / filtered counts |
-| `error` | string | failure | Pinterest code + message (no token) |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | Category caps: ads_write 400/min Standard; ads_analytics 300/min; ads_read 1000/min |
+list_type
+audience.create customer-list type. Records must already be SHA-256 hashed. Example:
+EMAIL. Required for audience.create.
+Optional. The value is text.
+Allowed values: EMAIL, MAID, LR_ID, PINTEREST_USER_ID. Leave it empty to omit it.
 
-Universal ceiling cited for Standard: 100 req/s per user per app (confirm live rate-limits page).
+records
+Hashed identifiers only. Never raw emails. Large lists: split; async jobs out of v1.
+Required for audience.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-## Legal
+data
+conversion.upload one event object escape hatch merged into data[0]. Named
+event_name/action_source/event_time/. win. Used when the operation is conversion.upload.
+On conversion.upload the node places it at data[0].
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-- Pinterest Developer Guidelines + Advertising Guidelines. Operator completes ads access review.
-- Customer owns the Pinterest ad account. Conversion user_data is PII — hash as documented; never log.
-- Fee-disclosure rules on Standard access (operator).
-- Do not store conversion payloads.
+test
+conversion.upload query. true = validate without recording. Send true. Example: true.
+Used when the operation is conversion.upload.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+entity_statuses
+List filter. Comma-separated ACTIVE, PAUSED, ARCHIVED. campaign.list and adGroup.list
+and ad.list. Example: ACTIVE, PAUSED. Used when the operation is campaign.list,
+adGroup.list, and ad.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK `HttpClient` only. No Pinterest SDK.
-- Header `Authorization: Bearer {access_token}`, `Content-Type: application/json`.
-- Missing `ad_account_id` on non-list-account ops → `{ error }` no HTTP.
-- Body cap **1_000_000** bytes. Timeout 30 s.
-- Pagination: one page per node run; return `bookmark`.
-- Logs: operation, ad_account_id, HTTP status, item counts — never Bearer, emails, or MAIDs.
+campaign_ids
+Comma-separated campaign ids filter for campaign.list and adGroup.list and ad.list.
+Example: 111, 222. Used when the operation is campaign.list, adGroup.list, and ad.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+ad_group_ids
+Comma-separated ad group ids filter for adGroup.list and ad.list. Example: 333. Used
+when the operation is adGroup.list and ad.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+ad_ids
+Comma-separated ad ids filter for ad.list. Example: 444. Used when the operation is
+ad.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+click_window_days
+analytics.get attribution click window. Example: 30. Used when the operation is
+analytics.get.
+Optional. The value is a number.
+Allowed values: 0, 1, 7, 14, 30, 60. Leave it empty to omit it.
+
+engagement_window_days
+analytics.get engagement window. Example: 30. Used when the operation is analytics.get.
+Optional. The value is a number.
+Allowed values: 0, 1, 7, 14, 30, 60. Leave it empty to omit it.
+
+view_window_days
+analytics.get view window. Example: 1. Used when the operation is analytics.get.
+Optional. The value is a number.
+Allowed values: 0, 1, 7, 14, 30, 60. Leave it empty to omit it.
+
+conversion_report_time
+analytics.get. Example: TIME_OF_AD_ACTION. Used when the operation is analytics.get.
+Optional. The value is text.
+Allowed values: TIME_OF_AD_ACTION, TIME_OF_CONVERSION. Leave it empty to omit it.
+
+event_name
+conversion.upload event_name. Wired to data[0].event_name. checkout, add_to_cart,
+page_visit, signup, watch_video, lead, search, view_category, custom. Required for
+conversion.upload. On conversion.upload the node places it at data[0].event_name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+action_source
+conversion.upload action_source. Wired to data[0].action_source. Required for
+conversion.upload. On conversion.upload the node places it at data[0].action_source.
+Optional. The value is text.
+Allowed values: web, app_android, app_ios, offline. Leave it empty to omit it.
+
+event_time
+conversion.upload unix seconds. Wired to data[0].event_time. Required for
+conversion.upload. On conversion.upload the node places it at data[0].event_time.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+event_id
+conversion.upload dedup id. Wired to data[0].event_id. Used when the operation is
+conversion.upload. On conversion.upload the node places it at data[0].event_id.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+user_data
+conversion.upload user_data. Wired to data[0].user_data. SHA-256 em and hashed_maids or
+IP+UA. Used when the operation is conversion.upload. On conversion.upload the node
+places it at data[0].user_data.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+custom_data
+conversion.upload custom_data {value, currency, order_id, content_ids,.}. Wired to
+data[0].custom_data. Used when the operation is conversion.upload. On conversion.upload
+the node places it at data[0].custom_data.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+event_source_url
+conversion.upload page URL. Wired to data[0].event_source_url. Used when the operation
+is conversion.upload. On conversion.upload the node places it at
+data[0].event_source_url.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON).
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Size-capped. Never log secrets or raw PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: adAccount.list, campaign.create, campaign.list, adGroup.create,
+adGroup.list, ad.create, ad.list, analytics.get, audience.create, conversion.upload.
+Default is adAccount.list.
+
+Access token
+Stored as access_token. OAuth access token minted outside this node (or conversion
+access token). Never on INPUT. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Ad account id
+Stored as ad_account_id. Advertiser and ad account id. Path param when INPUT omits it.
+Required for all ops except adAccount.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 30.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

@@ -1,155 +1,100 @@
-# Microsoft Graph Security
+Microsoft Graph Security
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/microsoft-graph-security/`
-- **Researched:** 2026-08-20
-- **Official API:** Microsoft Graph REST **v1.0** — Security `secureScore` / `secureScoreControlProfile`
-- **Docs:** https://learn.microsoft.com/en-us/graph/api/resources/security-api-overview?view=graph-rest-1.0
-- **Auth:** `oauth2` (delegated) or `entra_app_only` (client credentials) — secret bindings: `client_secret`, `refresh_token` (delegated only)
+What this node is for
 
-## Scope
+Microsoft Graph v1.0, Secure Score. Official Microsoft Graph REST v1.0 Secure Score APIs (commercial https://graph.microsoft.com/v1.0). Bearer access_token already minted.
 
-Calls Microsoft Graph **v1.0** Secure Score APIs for the operator’s Entra tenant: list/get scores and list/get/update control profiles. Do **not** call Graph **beta** for these five catalog operations — all exist on v1.0.
+How it works
 
-This node is **Secure Score only**. Do not add alerts, incidents, hunting, or threat indicators in v1.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://graph.microsoft.com/v1.0. Scores and control notes are tenant-sensitive, minimize. Not available in China 21Vianet. update-control-profile requires vendorInformation.provider and vendor.
 
-**National clouds (verified 2026-08-20):** Microsoft documents **all five** of these methods as unavailable in **China operated by 21Vianet**. If `graph_base_url` is the China Graph root, skip HTTP and return `{ error }` (do not probe). US Government L4/L5 are supported.
+The calls you can run
 
-**DO NOT BUILD:** Graph `/beta` Secure Score paths; Microsoft Graph change-notification `listen` (not in this catalog row); `runHuntingQuery`; calling `api.security.microsoft.com` (retired hunting host).
+get-secure-score
+Get secure score. Method GET. Path /security/secureScores/{id}. The call requires id.
 
-## Operations (`operation` config values)
+list-secure-scores
+List secure scores. Method GET. Path /security/secureScores. Query fields: $top, $skip, and $filter.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `get-secure-score` | GET | `/v1.0/security/secureScores/{id}` | One score snapshot by id |
-| `list-secure-scores` | GET | `/v1.0/security/secureScores` | Tenant score history (`$top` / `$skip` / `$filter`) |
-| `get-control-profile` | GET | `/v1.0/security/secureScoreControlProfiles/{id}` | One control profile |
-| `list-control-profiles` | GET | `/v1.0/security/secureScoreControlProfiles` | All control profiles (`$top` / `$filter`) |
-| `update-control-profile` | PATCH | `/v1.0/security/secureScoreControlProfiles/{id}` | Update tenant note / control state. **Requires** `vendorInformation.provider` + `vendor` |
+get-control-profile
+Get control profile. Method GET. Path /security/secureScoreControlProfiles/{id}. The call requires id.
 
-Canonical method docs:
+list-control-profiles
+List control profiles. Method GET. Path /security/secureScoreControlProfiles. Query fields: $top, $skip, and $filter.
 
-- List scores: https://learn.microsoft.com/en-us/graph/api/security-list-securescores?view=graph-rest-1.0
-- Get score: https://learn.microsoft.com/en-us/graph/api/securescore-get?view=graph-rest-1.0
-- List profiles: https://learn.microsoft.com/en-us/graph/api/security-list-securescorecontrolprofiles?view=graph-rest-1.0
-- Get profile: https://learn.microsoft.com/en-us/graph/api/securescorecontrolprofile-get?view=graph-rest-1.0
-- Update profile: https://learn.microsoft.com/en-us/graph/api/securescorecontrolprofile-update?view=graph-rest-1.0
-- National-cloud roots: https://learn.microsoft.com/en-us/graph/deployments
+update-control-profile
+Update control profile. Method PATCH. Path /security/secureScoreControlProfiles/{id}. The call requires id and vendorInformation. Body fields: vendorInformation.
 
-### National-cloud matrix (Microsoft Learn, v1.0)
+Input port: input
 
-| Method | Global | US Gov L4 | US Gov L5 (DoD) | China (21Vianet) |
-|---|---|---|---|---|
-| List/Get `secureScores` | yes | yes | yes | **no** |
-| List/Get/Update `secureScoreControlProfiles` | yes | yes | yes | **no** |
+This port is required. Send one object. Per-operation Secure Score fields. Do not put access_token here.
 
-Graph service roots:
+operation
+When this is not empty, it overrides the setting. Accepted values: get-secure-score, list-secure-scores, get-control-profile, list-control-profiles, update-control-profile.
+Optional.
+Allowed values: get-secure-score, list-secure-scores, get-control-profile, list-control-profiles, or update-control-profile. Default is get-secure-score.
 
-| Cloud | `graph_base_url` | Token host |
-|---|---|---|
-| Global (and M365 GCC) | `https://graph.microsoft.com` | `https://login.microsoftonline.com` |
-| US Gov L4 (GCC High) | `https://graph.microsoft.us` | `https://login.microsoftonline.us` |
-| US Gov L5 (DoD) | `https://dod-graph.microsoft.us` | `https://login.microsoftonline.us` |
-| China 21Vianet | `https://microsoftgraph.chinacloudapi.cn` | `https://login.chinacloudapi.cn` |
+id
+SecureScore or secureScoreControlProfile id.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Tokens are **not** interchangeable across clouds. `.default` resource URI must match the Graph host (e.g. `https://graph.microsoft.com/.default`).
+vendorInformation
+Update-control-profile. Official {provider, vendor} of the control profile. Required by Graph.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-## Configuration parameters
+$top
+Page size for list-secure-scores / list-control-profiles.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `list-secure-scores` | no | Chooses the row above |
-| `auth_type` | select | yes | `entra_app_only` | no | `oauth2` (delegated refresh) or `entra_app_only` (application) |
-| `tenant_id` | string | yes | empty | no | Entra tenant GUID or domain |
-| `client_id` | string | yes | empty | no | App registration id |
-| `client_secret` | password | yes | empty | yes | App secret. Never on INPUT, never logged |
-| `refresh_token` | password | if `oauth2` | empty | yes | Delegated refresh token. Never on INPUT, never logged |
-| `graph_base_url` | string | no | `https://graph.microsoft.com` | no | Graph origin **without** `/v1.0`. No trailing slash |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s |
+$skip
+Skip count for list ops.
+Optional.
+Allowed values: a number. Default is 0.
 
-Permissions (admin consent). Reads: `SecurityEvents.Read.All`. `update-control-profile`: `SecurityEvents.ReadWrite.All`. Personal Microsoft accounts are **not** supported.
+$filter
+OData $filter for list ops.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Ports
+Output port: output
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No tokens |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Failures never include secrets |
+This port is required. You receive one object. 2xx: status=ok, http_status, data. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-FUNCTION ports: none.
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Input fields (by operation)
+http_status
+Upstream status code (200, 204, 206 partial, 4xx, 5xx).
+Optional.
+Allowed values: a number. Default is 0.
 
-### `operation = get-secure-score`
+data
+Parsed Graph JSON (secureScore or control profile). Tenant-sensitive, do not log wholesale.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Score id (example shape `…c_2019-03-19`). Empty → `{ error }`, no HTTP |
+Settings
 
-### `operation = list-secure-scores`
+operation
+Default Secure Score verb when input.operation is blank.
+Required.
+Allowed values: get-secure-score, list-secure-scores, get-control-profile, list-control-profiles, or update-control-profile. Default is list-secure-scores.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `top` | number | no | `$top` (Microsoft: aggregated top from each provider). Clamp 1–999 |
-| `skip` | number | no | `$skip` ≥ 0 |
-| `filter` | string | no | OData `$filter` as documented. Do not URL-decode twice |
+Graph access token
+Already-minted Microsoft Graph token (Authorization: Bearer). StudioQuack secret. Reads: SecurityEvents.Read.All. update-control-profile: SecurityEvents.ReadWrite.All. Personal accounts are not supported. Never on INPUT or in logs.
+Required.
+Allowed values: the secret value.
 
-### `operation = get-control-profile`
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional.
+Allowed values: a number. Default is 25.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Control profile id (e.g. `DLPEnabled`) |
+When the call fails
 
-### `operation = list-control-profiles`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `top` | number | no | `$top`. Clamp 1–999 |
-| `skip` | number | no | `$skip` ≥ 0 |
-| `filter` | string | no | OData `$filter` |
-
-### `operation = update-control-profile`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Control profile id |
-| `vendor_information` | object | yes | Must include `provider` and `vendor` (Microsoft examples: `SecureScore` / `Microsoft`) |
-| `assigned_to` | string | no | Control assignment |
-| `comment` | string | no | Tenant comment / note |
-| `state` | string | no | Control state as documented (`Ignored`, `ThirdParty`, `Reviewed`, …) |
-| `return_representation` | boolean | no | If true, send `Prefer: return=representation` (200 + body). Else expect **204** |
-
-## Output fields (by operation)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx or 206 | `ok` (treat 206 as success with `warning`) |
-| `secure_score` | object | get-secure-score 2xx/206 | `id`, `azureTenantId`, `createdDateTime`, `currentScore`, `maxScore`, `activeUserCount`, `licensedUserCount`, `enabledServices`, `averageComparativeScores`, `controlScores`, `vendorInformation` |
-| `secure_scores` | array | list-secure-scores 2xx | Graph `value` array (same object shape) |
-| `control_profile` | object | get/update (200) | Profile including `controlStateUpdates`, `maxScore`, `title`, `deprecated`, `threats` |
-| `control_profiles` | array | list-control-profiles 2xx | Graph `value` array |
-| `@odata.nextLink` | string | list + paging | Opaque next page URL — do not rewrite host |
-| `warning` | string | 206 | Provider warning header / partial content (Graph Security error model) |
-| `error` | string | failure | No token, no secret |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | From `Retry-After` if present, else 30 |
-
-## Legal
-
-- Graph Security overview: https://learn.microsoft.com/en-us/graph/api/resources/security-api-overview?view=graph-rest-1.0
-- Microsoft APIs Terms of Use: https://learn.microsoft.com/legal/microsoft-apis/terms-of-use
-- Permissions: `SecurityEvents.Read.All` / `SecurityEvents.ReadWrite.All` — https://learn.microsoft.com/en-us/graph/permissions-reference
-- Throttling: https://learn.microsoft.com/en-us/graph/throttling-limits — honor `Retry-After`; no inner retry loop
-- Scores and control profiles are **tenant security posture**. Treat as confidential. Do not log bodies.
-- China (21Vianet): these APIs are **unsupported** — fail closed.
-
-## Implementation notes
-
-- JDK HTTP only. No Microsoft Graph SDK.
-- Token: POST `{login_host}/{tenant_id}/oauth2/v2.0/token`. App-only: `grant_type=client_credentials`, `scope={graph_host}/.default`. Delegated: `grant_type=refresh_token` + `refresh_token`. **Never log** the token response or `client_secret`.
-- Requests: `Authorization: Bearer {access_token}`, `Accept: application/json`. PATCH: `Content-Type: application/json`.
-- TLS verified. `Redirect.NEVER`. Timeout 25 s. Response body cap 2 MiB.
-- China `graph_base_url` → `{ error: "Secure Score APIs are not available in Microsoft Graph China (21Vianet)." }` without calling Graph.
-- 401 after token: `{ error }` with `http_status`. 429: surface `retry_after_seconds`. 4xx/5xx → OUTPUT `{ error }`, never throw past dispatch.
-- 206: `status=ok` plus `warning`; still never log the body.
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

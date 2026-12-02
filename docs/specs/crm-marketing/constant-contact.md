@@ -1,229 +1,327 @@
-# Constant Contact
+CONSTANT CONTACT
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/constant-contact/`
-- **Researched:** 2026-08-20
-- **Official API:** Constant Contact V3 REST (`https://api.cc.email/v3`)
-- **Docs:** https://developer.constantcontact.com/api_guide/v3_technical_overview.html · reference: https://developer.constantcontact.com/api_reference/index.html
-- **Auth:** OAuth 2.0 only (`Authorization: Bearer {access_token}`) — secret bindings: `clientSecret`, `accessToken`, `refreshToken`. API keys as a standalone auth method are **retired**.
+What this node is for
 
-## Scope
+Official Constant Contact V3 REST at https://api.cc.email/v3. OAuth access token as
+Bearer (customer supplies the token). API-key auth is retired. email.send is campaign
+activity test-send; production send is campaign.schedule.
 
-One node for Constant Contact V3: contacts, lists, list membership (bulk activity), email campaigns, schedule, and test-send. TLS 1.2+. JSON only. UUID resource ids.
+How it works
 
-**Webhooks:** V3 **partner webhooks** cover **billing/account** topics only (tier change, cancel, disable) — not contact subscribe or email open. `trigger.listen` therefore registers a **partner** subscription when the app is a Tech Partner; for a normal OAuth integration it returns `{ error }` explaining that contact/campaign delivery webhooks do not exist and the workflow should poll `contact.list` with `updated_after`. Do not scrape the UI.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-V3 has **no transactional SMTP**. Catalog `email.send` maps to **test send** of a campaign activity. Production send is `campaign.schedule`.
+The node sends the Access Token on the Authorization header, with the prefix Bearer.
 
-## Operations (`operation` config values)
+Calls go to https://api.cc.email/v3.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `contact.create` | POST | `/v3/contacts` | Create contact (email and/or SMS channel) |
-| `contact.get` | GET | `/v3/contacts/{contact_id}` | Fetch one |
-| `contact.list` | GET | `/v3/contacts` | Filter/page (`status`, `updated_after`, `lists`, `limit`, `cursor`) |
-| `contact.update` | PUT | `/v3/contacts/{contact_id}` | Full replace-style update per schema |
-| `contact.delete` | DELETE | `/v3/contacts/{contact_id}` | Delete (V3 contact delete semantics) |
-| `list.create` | POST | `/v3/contact_lists` | Create a list (max 1000 lists/account) |
-| `list.add` | POST | `/v3/activities/add_list_memberships` | Bulk add contacts to lists (async activity) |
-| `campaign.create` | POST | `/v3/emails` | Create email campaign |
-| `campaign.get` | GET | `/v3/emails/{campaign_id}` | Campaign details |
-| `campaign.schedule` | POST | `/v3/emails/activities/{campaign_activity_id}/schedules` | Schedule (or send-at) a campaign activity |
-| `email.send` | POST | `/v3/emails/activities/{campaign_activity_id}/tests` | Test/preview send to specified addresses |
-| `trigger.listen` | PUT | `/v3/partner/webhooks/subscriptions/{topic_id}` | Tech Partner billing topics only |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-Dropped: V2 API-key auth.
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Configuration parameters
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `contact.create` | no | Chooses the row above |
-| `clientId` | string | yes | | no | V3 application (API key / client id) |
-| `clientSecret` | password | yes | | yes | OAuth client secret |
-| `accessToken` | password | yes | | yes | Bearer access token |
-| `refreshToken` | password | no | | yes | Refresh token (server flow) |
-| `include` | string | no | | no | Contact subresources (`custom_fields,list_memberships,…`) |
-| `timeoutMs` | number | no | `30000` | no | Read timeout |
-| `maxResponseBytes` | number | no | `1048576` | no | Response cap |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-## Ports
+Operations
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo tokens |
+contact.create
+Create contact (email and/or SMS channel). The node calls POST
+https://api.cc.email/v3/contacts. The body also includes email_address, first_name,
+last_name, job_title, company_name, create_source, list_memberships, and custom_fields
+when those values are set.
 
-FUNCTION ports: none.
+contact.get
+Fetch one. The node calls GET https://api.cc.email/v3/contacts/{contact_id}. Text in
+braces is filled from the setting or the input field with that name. Required:
+contact_id. The query string includes include.
 
-## Input fields (by operation)
+contact.list
+Filter/page (status, updated_after, lists, limit, cursor). The node calls GET
+https://api.cc.email/v3/contacts. The query string includes status, updated_after,
+lists, limit, cursor, and include.
 
-### `operation = contact.create` / `contact.update`
+contact.update
+Full replace-style update per schema. The node calls PUT
+https://api.cc.email/v3/contacts/{contact_id}. Text in braces is filled from the setting
+or the input field with that name. Required: contact_id and update_source. The body also
+includes email_address, first_name, last_name, job_title, company_name,
+list_memberships, and custom_fields when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contactId` | string | update | UUID |
-| `emailAddress` | string | usual | Primary email |
-| `firstName` | string | no | Given name |
-| `lastName` | string | no | Family name |
-| `jobTitle` | string | no | Title |
-| `companyName` | string | no | Company |
-| `createSource` | string | create | e.g. `Account` / `Contact` per current schema |
-| `listMemberships` | string[] | no | Up to 50 list UUIDs |
-| `customFields` | object[] | no | `{ custom_field_id, value }` |
-| `permissionToSend` | string | recommended | Explicit permission field if present on schema — customer’s CAN-SPAM duty |
+contact.delete
+Delete (V3 contact delete semantics). The node calls DELETE
+https://api.cc.email/v3/contacts/{contact_id}. Text in braces is filled from the setting
+or the input field with that name. Required: contact_id.
 
-Minimize custom fields; do not send government IDs.
+list.create
+Create a list (max 1000 lists/account). The node calls POST
+https://api.cc.email/v3/contact_lists. The body also includes name and description when
+those values are set.
 
-### `operation = contact.get` / `contact.delete`
+list.add
+Bulk add contacts to lists (async activity). The node calls POST
+https://api.cc.email/v3/activities/add_list_memberships. The body also includes source
+and list_ids when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contactId` | string | yes | UUID |
+campaign.create
+Create email campaign. The node calls POST https://api.cc.email/v3/emails. The body also
+includes name and email_campaign_activities when those values are set.
 
-### `operation = contact.list`
+campaign.get
+Campaign details. The node calls GET https://api.cc.email/v3/emails/{campaign_id}. Text
+in braces is filled from the setting or the input field with that name. Required:
+campaign_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `status` | string | no | e.g. `active`, `unsubscribed` |
-| `updatedAfter` | string | no | ISO-8601 — use for polling instead of missing contact webhooks |
-| `lists` | string | no | List UUID filter |
-| `limit` | number | no | Page size |
-| `cursor` | string | no | Next-page token from `_links.next` |
+campaign.schedule
+Schedule (or send-at) a campaign activity. The node calls POST
+https://api.cc.email/v3/emails/activities/{campaign_activity_id}/schedules. Text in
+braces is filled from the setting or the input field with that name. Required:
+campaign_activity_id. The body also includes scheduled_date when those values are set.
 
-### `operation = list.create`
+email.send
+Test/preview send to specified addresses. The node calls POST
+https://api.cc.email/v3/emails/activities/{campaign_activity_id}/tests. Text in braces
+is filled from the setting or the input field with that name. Required:
+campaign_activity_id. The body also includes email_addresses when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Unique list name |
-| `description` | string | no | Description |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = list.add`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `source` | object | yes | Mutually exclusive source object per bulk-activity docs (contact ids, list ids, or import) |
-| `listIds` | string[] | yes | Destination lists |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put secrets here.
 
-Poll `GET /v3/activities/{activity_id}` is **not** a catalog verb; if the POST returns an activity id, put it on output and let BPMN wait/retry via another `list.add` status check **or** a follow-up get using `activityId` on input of a documented optional poll — keep one extra input field:
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete),
+list.create (List Create), list.add (List Add), campaign.create (Campaign Create),
+campaign.get (Campaign Get), campaign.schedule (Campaign Schedule), email.send (Email
+Send), trigger.listen (Listen (Incoming)). Default is contact.create.
 
-| `activityId` | string | no | If set, GET `/v3/activities/{activity_id}` instead of POST (status poll) |
+contact_id
+Contact UUID for get/update/delete. Required for contact.get, contact.update, and
+contact.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = campaign.create`
+email_address
+Primary email object or address per current POST /contacts schema. Minimize. Used when
+the operation is contact.create and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Campaign name |
-| `emailCampaignActivities` | object[] | yes | Activity payload per current POST `/emails` schema (from, subject, html) |
+first_name
+Given name. Used when the operation is contact.create and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = campaign.get`
+last_name
+Family name. Used when the operation is contact.create and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaignId` | string | yes | Campaign UUID |
+create_source
+contact.create source (e.g. Account). Used when the operation is contact.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = campaign.schedule`
+list_memberships
+Up to 50 list UUIDs. Used when the operation is contact.create and contact.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaignActivityId` | string | yes | Activity UUID |
-| `scheduledDate` | string | yes | ISO-8601 UTC send time |
+include
+Contact subresources (custom_fields, list_memberships,.). Minimize. Used when the
+operation is contact.get and contact.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Contact lists for the activity must already be set via `PUT /v3/emails/activities/{id}` (not a separate catalog verb). If lists are missing, the schedule call fails — surface `{ error }`.
+status
+contact.list filter (active, unsubscribed,.). Used when the operation is contact.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = email.send`
+updated_after
+ISO-8601. Use for polling; V3 has no contact-open webhooks. Used when the operation is
+contact.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaignActivityId` | string | yes | Activity UUID |
-| `emailAddresses` | string[] | yes | Test recipients (personal addresses only) |
+cursor
+Next-page token from _links.next. Used when the operation is contact.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+limit
+Page size. Used when the operation is contact.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `topicId` | number | yes | `1` tier up, `2` tier down, `3` cancelled, `4` disabled |
-| `hookUri` | string | yes | HTTPS callback (≤512 chars) |
+name
+List or campaign name. Used when the operation is list.create and campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-If the token is not a Tech Partner app, return `{ error: "V3 partner webhooks are billing-only and require a Tech Partner application. Contact/campaign events: poll contact.list with updated_after." }`.
+source
+list.add bulk source object (contact ids and list ids) per current activity schema. Used
+when the operation is list.add.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-## Output fields (by operation)
+list_ids
+Destination list UUIDs for list.add. Used when the operation is list.add.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `operation = contact.create` / `contact.get` / `contact.update`
+campaign_id
+Email campaign UUID. Required for campaign.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `contactId` | string | 200/201 | UUID |
-| `contact` | object | 200 | Contact (minimize `include`) |
+campaign_activity_id
+Campaign activity UUID for schedule/test-send. Required for campaign.schedule and
+email.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = contact.list`
+scheduled_date
+ISO-8601 UTC send time. Used when the operation is campaign.schedule.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `contacts` | object[] | 200 | Page |
-| `nextCursor` | string | if more | From `_links.next` |
+email_addresses
+email.send test recipients (personal addresses only). Not production send. Used when the
+operation is email.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `operation = contact.delete`
+email_campaign_activities
+campaign.create activities (from, subject, html) per POST /emails. Used when the
+operation is campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | 204 | No JSON body |
+job_title
+Request-body parameter job_title for operations: contact.create, contact.update. Used
+when the operation is contact.create and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = list.create`
+company_name
+Request-body parameter company_name for operations: contact.create, contact.update. Used
+when the operation is contact.create and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `listId` | string | 201 | New list |
+custom_fields
+Request-body parameter custom_fields for operations: contact.create, contact.update.
+Used when the operation is contact.create and contact.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `operation = list.add`
+lists
+Query-string parameter lists for operation: contact.list. Used when the operation is
+contact.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `activityId` | string | POST | Bulk activity id |
-| `activityStatus` | string | poll | Job status |
+update_source
+Who is updating the contact on contact.update; required by the PUT
+/contacts/{contact_id} endpoint. Example: Account. Required for contact.update.
+Optional. The value is text.
+Allowed values: Account, Contact. Leave it empty to omit it.
 
-### `operation = campaign.create` / `campaign.get`
+description
+Request-body parameter description for operation: list.create. Used when the operation
+is list.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `campaignId` | string | 200/201 | UUID |
-| `campaign` | object | get | Details |
+Output port: output
 
-### `operation = campaign.schedule`
+You receive one object. Success: status=ok, http_status, data. Inbound webhook events (
+listen) emit normalized event data on output.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `schedule` | object | 201 | Schedule record |
+status
+e.g. active, unsubscribed. No JSON body. Test queued.
+Returned with the result. The value is text.
+Allowed values: text.
 
-### `operation = email.send`
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | 201 | Test queued |
+data
+Provider JSON. Log ids only, bodies may contain PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-### `operation = trigger.listen`
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `topicId` | number | 200 | Partner topic |
-| `error` | string | non-partner | Billing webhooks only |
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-Failures: `{ error }` flattened from `error_key` / `error_message`.
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete),
+list.create (List Create), list.add (List Add), campaign.create (Campaign Create),
+campaign.get (Campaign Get), campaign.schedule (Campaign Schedule), email.send (Email
+Send), trigger.listen (Listen (Incoming)). Default is contact.create.
 
-## Legal
+Access Token
+Stored as access_token. Constant Contact V3 OAuth access token. Bearer. Refresh via
+authz.constantcontact.com outside this node. Do not put it on the input. This is a
+secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
 
-- Technical overview: https://developer.constantcontact.com/api_guide/v3_technical_overview.html
-- Partner webhooks: https://developer.constantcontact.com/api_guide/partner_webhook_overview.html
-- Lists: https://v3.developer.constantcontact.com/api_guide/lists_overview.html
-- Physical address in account is required to send (CAN-SPAM footer). US CAN-SPAM and CASL/GDPR consent are the **customer’s** duty. StudioQuack does not accept Constant Contact ToS.
-- Contacts and campaign HTML are PII/content. Minimize `include` subresources. Never log tokens or email lists.
-- Rate limits: standard vs Tech Partner (higher). Honor 429.
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
 
-## Implementation notes
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
 
-- JDK HTTP only. Base `https://api.cc.email/v3`. Dates ISO-8601; API returns UTC.
-- Refresh tokens via Constant Contact OAuth token endpoint when `401`; do not put refresh traffic on INPUT.
-- Timeouts 10s/30s; request ≤ 256 KiB; response ≤ `maxResponseBytes`.
-- Retry `429`/`5xx` max 3. Other 4xx → `{ error }`.
-- File import endpoint `activities/contacts_file_import` needs unspecified Content-Type — **out of first cut** (no `file` catalog op). If added later, use type `file` (ref-id), never inline bytes.
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

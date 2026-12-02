@@ -1,196 +1,417 @@
-# Meta Ads
+META ADS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/meta-ads/`
-- **Researched:** 2026-08-20
-- **Official API:** Meta Marketing API + Graph API **v26.0** (released 2026-07-29). Marketing overview pages may still say v25.0 — pin `api_version` in config. Unversioned Graph calls fail for Marketing API.
-- **Docs:** https://developers.facebook.com/docs/marketing-api/ · changelog https://developers.facebook.com/docs/graph-api/changelog/versions/ · Lead retrieval https://developers.facebook.com/docs/marketing-api/guides/lead-ads/retrieving/ · Leadgen webhooks https://developers.facebook.com/docs/graph-api/webhooks/getting-started/webhooks-for-leadgen/
-- **Auth:** Bearer `access_token` minted outside StudioQuack (long-lived Page token for leads; User/System User token for ads). Header `Authorization: Bearer {access_token}`.
+What this node is for
 
-## Scope
+Official Meta Marketing API + Graph API v26.0 at https://graph.facebook.com/v26.0.
+Pinned to the version the Marketing API versioning page documents as current as of
+2026-08-22 (https://developers.facebook.com/docs/marketing-api/overview/versioning/).
+Paid ads + Lead Ads only.
 
-One node for Meta **paid ads** and **Lead Ads**. Designer picks `operation`. Handler calls `https://graph.facebook.com/{api_version}/…`. Folds the former Facebook Lead Ads trigger into `trigger.leadgen` / `trigger.listen` (`leadgen` event type). Graph generic **page posting, comments, and organic feed** belong in the Social catalog — do not add them here.
+How it works
 
-Do not scrape Ads Manager HTML. Do not call Marketing API without a version prefix.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the Access token on the Authorization header, with the prefix Bearer.
 
-Base: `https://graph.facebook.com/{api_version}` (default `v26.0`). `act_id` is the ad account numeric id **without** `act_` unless noted.
+Calls go to https://graph.facebook.com/v26.0.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `campaign.create` | POST | `/act_{act_id}/campaigns` | Create campaign (`name`, `objective`/`buying_type`, `status`, `special_ad_categories`) |
-| `campaign.get` | GET | `/{campaign_id}` | Read one campaign |
-| `campaign.list` | GET | `/act_{act_id}/campaigns` | Page campaigns (`fields`, `limit`, `after`) |
-| `campaign.update` | POST | `/{campaign_id}` | Update name/status/budget fields documented on Campaign |
-| `adset.create` | POST | `/act_{act_id}/adsets` | Create ad set (budget, targeting, `campaign_id`, `optimization_goal`) |
-| `adset.get` | GET | `/{adset_id}` | Read one ad set |
-| `adset.list` | GET | `/act_{act_id}/adsets` | Page ad sets |
-| `ad.create` | POST | `/act_{act_id}/ads` | Create ad (`adset_id`, `creative`, `status`) |
-| `ad.get` | GET | `/{ad_id}` | Read one ad |
-| `insights.get` | GET | `/{object_id}/insights` | Insights on campaign, ad set, ad, or `act_{act_id}` |
-| `audience.create` | POST | `/act_{act_id}/customaudiences` | Create empty custom audience (then users via a later task; hashed PII only) |
-| `leadForm.list` | GET | `/{page_id}/leadgen_forms` | List Instant Forms on the Page |
-| `lead.get` | GET | `/{lead_id}` | Retrieve one lead (`fields=created_time,id,ad_id,form_id,field_data`) |
-| `customConversion.create` | POST | `/act_{act_id}/customconversions` | Create custom conversion |
-| `trigger.leadgen` | POST | `/{page_id}/subscribed_apps` | Install app on Page with `subscribed_fields=leadgen` |
-| `trigger.listen` | POST | `/{page_id}/subscribed_apps` | Same subscribe path; `event_type` config (default `leadgen`) |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-Lead bulk read (optional helper on `lead.get` when `form_id` or `ad_id` is set without `lead_id`): GET `/{form_id}/leads` or `/{ad_id}/leads`.
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Configuration parameters
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `campaign.list` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | User, System User, or Page token minted outside StudioQuack. Never on INPUT |
-| `ad_account_id` | string | yes for ads ops | empty | no | Numeric ad account id (`act_` stripped if present) |
-| `page_id` | string | lead + trigger | empty | no | Page that owns Instant Forms / leadgen |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1 s |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-OAuth scopes (production, App Review): `ads_management`, `ads_read`, `business_management`; leads also `leads_retrieval`, `pages_show_list`, `pages_read_engagement`, `pages_manage_metadata`, `pages_manage_ads`. Advanced Access / Marketing API Access Tier as published.
+Inbound calls are checked with the verification settings. A new subscription sends a
+challenge request. The node answers it when the verify token matches the setting.
 
-## Ports
+Meta documents the Marketing API on the Graph API. Campaigns, ad sets, and ads belong to
+an ad account. Published examples may show a different Graph version. This node calls
+the version in its base address.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No tokens |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo tokens or raw `field_data` into logs |
+Operations
 
-FUNCTION ports: none.
+campaign.create
+Create campaign (name, objective/buying_type, status, special_ad_categories). The node
+calls POST https://graph.facebook.com/v26.0/act_{ad_account_id}/campaigns. Text in
+braces is filled from the setting or the input field with that name. Required:
+ad_account_id, name, and special_ad_categories. The body also includes objective,
+status, and buying_type when those values are set.
 
-## Input fields (by operation)
+campaign.get
+Read one campaign. The node calls GET https://graph.facebook.com/v26.0/{id}. Text in
+braces is filled from the setting or the input field with that name. Required: id. The
+query string includes fields.
 
-### `campaign.create`
+campaign.list
+Page campaigns (fields, limit, after). The node calls GET
+https://graph.facebook.com/v26.0/act_{ad_account_id}/campaigns. Text in braces is filled
+from the setting or the input field with that name. Required: ad_account_id. The query
+string includes fields, limit, and after.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Campaign name |
-| `objective` | string | no | e.g. `OUTCOME_LEADS`, `OUTCOME_SALES` (current outcome objectives) |
-| `status` | string | no | `PAUSED` recommended on create |
-| `special_ad_categories` | array | yes | Meta required; use `NONE` or published special-ad enums |
-| `buying_type` | string | no | e.g. `AUCTION` |
+campaign.update
+Update name/status/budget fields documented on Campaign. The node calls POST
+https://graph.facebook.com/v26.0/{id}. Text in braces is filled from the setting or the
+input field with that name. Required: id. The body also includes name and status when
+those values are set.
 
-### `campaign.get` | `adset.get` | `ad.get` | `lead.get`
+adset.create
+Create ad set (budget, targeting, campaign_id, optimization_goal). The node calls POST
+https://graph.facebook.com/v26.0/act_{ad_account_id}/adsets. Text in braces is filled
+from the setting or the input field with that name. Required: ad_account_id, name,
+campaign_id, billing_event, optimization_goal, and targeting. The body also includes
+daily_budget, lifetime_budget, start_time, status, and promoted_object when those values
+are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes except bulk lead | Object id (`campaign_id` / `adset_id` / `ad_id` / `lead_id` aliases accepted) |
-| `fields` | string | no | Comma Graph `fields` |
-| `form_id` | string | bulk lead | GET `/{form_id}/leads` when `id` omitted |
-| `ad_id` | string | bulk lead | GET `/{ad_id}/leads` when `id` omitted |
+adset.get
+Read one ad set. The node calls GET https://graph.facebook.com/v26.0/{id}. Text in
+braces is filled from the setting or the input field with that name. Required: id. The
+query string includes fields.
 
-### `campaign.list` | `adset.list` | `leadForm.list`
+adset.list
+Page ad sets. The node calls GET
+https://graph.facebook.com/v26.0/act_{ad_account_id}/adsets. Text in braces is filled
+from the setting or the input field with that name. Required: ad_account_id. The query
+string includes fields, limit, and after.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `fields` | string | no | Graph fields |
-| `limit` | number | no | Page size; cap 100 |
-| `after` | string | no | Cursor |
+ad.create
+Create ad (adset_id, creative, status). The node calls POST
+https://graph.facebook.com/v26.0/act_{ad_account_id}/ads. Text in braces is filled from
+the setting or the input field with that name. Required: ad_account_id, name, adset_id,
+and creative. The body also includes status when those values are set.
 
-### `campaign.update`
+ad.get
+Read one ad. The node calls GET https://graph.facebook.com/v26.0/{id}. Text in braces is
+filled from the setting or the input field with that name. Required: id. The query
+string includes fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Campaign id |
-| `name` | string | no | New name |
-| `status` | string | no | `ACTIVE` / `PAUSED` / `DELETED` / `ARCHIVED` |
+insights.get
+Insights on campaign, ad set, ad, or act_{act_id}. The node calls GET
+https://graph.facebook.com/v26.0/{object_id}/insights. Text in braces is filled from the
+setting or the input field with that name. Required: object_id. The query string
+includes fields, level, and limit.
 
-### `adset.create`
+audience.create
+Create empty custom audience (then users via a later task; hashed PII only). The node
+calls POST https://graph.facebook.com/v26.0/act_{ad_account_id}/customaudiences. Text in
+braces is filled from the setting or the input field with that name. Required:
+ad_account_id and name. The body also includes subtype, description, and
+customer_file_source when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Ad set name |
-| `campaign_id` | string | yes | Parent campaign |
-| `daily_budget` | number | one of daily/lifetime | Account currency subunits as documented |
-| `lifetime_budget` | number | one of daily/lifetime | |
-| `billing_event` | string | yes | e.g. `IMPRESSIONS` |
-| `optimization_goal` | string | yes | e.g. `LEAD_GENERATION` |
-| `targeting` | object | yes | Targeting spec JSON |
-| `start_time` | string | no | ISO-8601 |
-| `status` | string | no | Default `PAUSED` |
-| `promoted_object` | object | lead ads | Page / form promoted object |
+leadForm.list
+List Instant Forms on the Page. The node calls GET
+https://graph.facebook.com/v26.0/{page_id}/leadgen_forms. Text in braces is filled from
+the setting or the input field with that name. Required: page_id. The query string
+includes fields, limit, and after.
 
-### `ad.create`
+lead.get
+Retrieve one lead (fields=created_time, id, ad_id, form_id, field_data). The node calls
+GET https://graph.facebook.com/v26.0/{id}. Text in braces is filled from the setting or
+the input field with that name. Required: id. The query string includes fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Ad name |
-| `adset_id` | string | yes | Parent ad set |
-| `creative` | object | yes | `{ creative_id }` or inline creative as documented |
-| `status` | string | no | Default `PAUSED` |
+customConversion.create
+Create custom conversion. The node calls POST
+https://graph.facebook.com/v26.0/act_{ad_account_id}/customconversions. Text in braces
+is filled from the setting or the input field with that name. Required: ad_account_id,
+name, event_source_id, and rule.
 
-### `insights.get`
+trigger.leadgen
+Leadgen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `object_id` | string | yes | Campaign, ad set, ad, or `act_{id}` |
-| `fields` | string | no | Metrics e.g. `impressions,spend,clicks` |
-| `time_range` | object | no | `{ since, until }` YYYY-MM-DD |
-| `level` | string | no | `campaign` / `adset` / `ad` |
-| `limit` | number | no | Cap 100 |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `audience.create`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Audience name |
-| `subtype` | string | no | e.g. `CUSTOM` |
-| `description` | string | no | Internal description |
-| `customer_file_source` | string | no | As Custom Audience docs |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put secrets here.
 
-Do **not** accept raw emails on this op. User upload is a later, hashed-only operation if added.
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: campaign.create (Campaign Create), campaign.get (Campaign Get),
+campaign.list (Campaign List), campaign.update (Campaign Update), adset.create (Adset
+Create), adset.get (Adset Get), adset.list (Adset List), ad.create (Ad Create), ad.get
+(Ad Get), insights.get (Insights Get), audience.create (Audience Create), leadForm.list
+(LeadForm List), lead.get (Lead Get), customConversion.create (CustomConversion Create),
+trigger.leadgen (Leadgen (Incoming)), trigger.listen (Listen (Incoming)). Default is
+campaign.create.
 
-### `customConversion.create`
+id
+Graph object id for get/update/insights/lead. Required for campaign.get,
+campaign.update, adset.get, ad.get, and lead.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Conversion name |
-| `event_source_id` | string | yes | Pixel / dataset id |
-| `rule` | object | yes | Event rule JSON as documented |
+ad_account_id
+Ad account id without act_ prefix. Path act_{ad_account_id}. Also config. Example:
+123456789. Required for campaign.create, campaign.list, adset.create, adset.list,
+ad.create, audience.create, and customConversion.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `trigger.leadgen` | `trigger.listen`
+page_id
+Page id for leadForm.list. Also config. Page that owns Instant Forms and leadgen.
+Overrides config page_id. Required for leadForm.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `callback_url` | string | yes | StudioQuack message-event ingress URL (HTTPS) |
-| `event_type` | string | no | Default `leadgen`. `trigger.listen` uses this as `subscribed_fields` |
-| `page_id` | string | no | Overrides config `page_id` |
+object_id
+Insights object id (act_., campaign, adset, ad). Required for insights.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Webhook **verify** is handled by the ingress (hub.mode / hub.verify_token / hub.challenge). Handler does not implement a public HTTP server.
+name
+Campaign and adset and ad and audience and conversion name. Required for
+campaign.create, adset.create, ad.create, audience.create, and customConversion.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+objective
+campaign.create objective. Typical: OUTCOME_TRAFFIC, OUTCOME_AWARENESS,
+OUTCOME_ENGAGEMENT, OUTCOME_LEADS, OUTCOME_SALES. Used when the operation is
+campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | create/get/update/subscribe | Graph object id |
-| `campaign` / `adset` / `ad` / `audience` / `conversion` / `lead` | object | matching get/create | Provider JSON, size-capped. Leads: pass `field_data` on OUTPUT only; never log |
-| `data` | array | list / insights / bulk leads | Page of objects |
-| `paging` | object | list | `{ cursors.after, next }` |
-| `subscription` | object | trigger.* | `{ page_id, subscribed_fields }` |
-| `error` | string | failure | Actionable; tokens redacted |
-| `http_status` | number | HTTP error | Graph status |
-| `fbtrace_id` | string | Graph error body | Correlation; safe to log |
-| `retry_after_seconds` | number | 429 / 5xx | Honor Graph `Retry-After` if present; else 60 / 30 |
+status
+ACTIVE, PAUSED, DELETED, ARCHIVED for campaign/adset/ad. Used when the operation is
+campaign.create, campaign.update, adset.create, and ad.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+special_ad_categories
+Required on campaign.create. Use [] when none. Official special_ad_categories. Required
+for campaign.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-- Platform Terms: https://developers.facebook.com/terms (updated 2026-02-03)
-- Lead Generation Terms: https://www.facebook.com/legal/leadgen/tos
-- Commercial / ads: https://www.facebook.com/legal/commercial_terms · Advertising Standards
-- Custom Audience / customer-file: hashed identifiers only; customer-file ToS in Ads Manager
-- **Data use:** customer owns the ad account and Page. StudioQuack is a processor for the workflow operator. Do not sell lead data. Minimize PII. Do not persist leads longer than the operator’s stated purpose. Meta Platform Data Use restrictions apply to Platform Data (no independent use, no transfer except as Terms allow).
-- App Review required for production `leads_retrieval` / ads Advanced Access. Development mode is limited to app roles.
-- Rate limiting: Graph business-use + Marketing API Access Tier (Limited vs Full). HTTP 429 must not tight-loop.
+buying_type
+campaign.create buying_type. Typical: AUCTION. Used when the operation is
+campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+campaign_id
+Campaign id for adset.create. Parent campaign. Required for adset.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. No Facebook SDK.
-- Headers: `Authorization: Bearer {access_token}`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`.
-- Empty token / missing `ad_account_id` for ads ops → `{ error }` no HTTP.
-- Body cap **1_000_000** bytes. Insights / lead list: do not follow unbounded paging inside one dispatch; return `paging` for the next node run.
-- v26 HEF (Housing / Employment / Financial) constrained targeting: set `targeting.targeting_automation.advantage_audience` to `0` or `1` explicitly or the ad-set call fails ([v26.0 blog](https://developers.facebook.com/blog/post/2026/07/29/introducing-graph-api-v26-and-marketing-api-v26/)).
-- Retry: none inside the handler except a single retry on connect timeout. 429 → `{ error, http_status: 429, retry_after_seconds }`.
-- Logs: operation, version, object id, status, byte sizes — never access tokens, `field_data`, emails, phones, or audience user lists.
+adset_id
+Ad set id for ad.create. Parent ad set. Required for ad.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+daily_budget
+Ad set daily budget in cents. Official daily_budget. Used when the operation is
+adset.create.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+lifetime_budget
+Ad set lifetime budget in cents. Used when the operation is adset.create.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+billing_event
+adset.create billing_event. Typical: IMPRESSIONS, LINK_CLICKS. Required for
+adset.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+optimization_goal
+adset.create optimization_goal. Typical: REACH, LINK_CLICKS, LANDING_PAGE_VIEWS,
+CONVERSATIONS. Required for adset.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+targeting
+Official targeting {geo_locations, age_min, age_max,.} for adset.create. Required for
+adset.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+start_time
+ISO-8601 ad set start. Used when the operation is adset.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+promoted_object
+Lead ads promoted object (Page and form). Page and form promoted object. Used when the
+operation is adset.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+creative
+Ad creative {creative_id} or spec for ad.create. Required for ad.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+fields
+Comma-separated fields for get/list/insights/lead. Used by 8 operations, including
+campaign.get, campaign.list, adset.get, and adset.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+limit
+Page size; cap 100. Cap 100. Used when the operation is campaign.list, adset.list,
+insights.get, and leadForm.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+after
+Graph cursor. Used when the operation is campaign.list, adset.list, and leadForm.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+level
+insights level. campaign and adset and ad. Used when the operation is insights.get.
+Optional. The value is text.
+Allowed values: account, campaign, adset, ad. Leave it empty to omit it.
+
+subtype
+audience.create e.g. CUSTOM. Do not upload raw emails. Used when the operation is
+audience.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+description
+audience.create internal description. Used when the operation is audience.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+customer_file_source
+As Custom Audience docs. Hashed identifiers only in later ops. Used when the operation
+is audience.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+event_source_id
+Pixel or page id for customConversion.create. Required for customConversion.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+rule
+customConversion.create rule JSON string. Event rule JSON as documented. Required for
+customConversion.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+PAUSED recommended on create. ACTIVE and PAUSED and DELETED and ARCHIVED. Default
+PAUSED. ok.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code. Graph status.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Size-capped. Never log secrets or raw PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.leadgen and
+trigger.listen reveals webhook_key (the webhook key) and provider verification fields
+(app_secret, verify_token), blocks the input port, and compiles as a webhook-triggered
+Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: campaign.create (Campaign Create), campaign.get (Campaign Get),
+campaign.list (Campaign List), campaign.update (Campaign Update), adset.create (Adset
+Create), adset.get (Adset Get), adset.list (Adset List), ad.create (Ad Create), ad.get
+(Ad Get), insights.get (Insights Get), audience.create (Audience Create), leadForm.list
+(LeadForm List), lead.get (Lead Get), customConversion.create (CustomConversion Create),
+trigger.leadgen (Leadgen (Incoming)), trigger.listen (Listen (Incoming)). Default is
+campaign.list.
+
+Access token
+Stored as access_token. User, System User, or Page token. OAuth access token minted
+outside this node. Sent as Authorization: Bearer. Do not put it on the input. This is a
+secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Ad account id
+Stored as ad_account_id. Numeric ad account id WITHOUT the act_ prefix (path
+/act_{ad_account_id}/.). Used as path param when INPUT omits it.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Page id
+Stored as page_id. Page that owns Instant Forms and leadgen. Path param for
+leadForm.list when INPUT omits page_id.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 30.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+Meta App Secret
+Stored as app_secret. Meta App Secret for constant-time X-Hub-Signature-256 HMAC-SHA256
+verification. Never logged.
+Optional. The value is a secret.
+Allowed values: a secret. Leave it empty to omit it.
+
+Webhook Verify Token
+Stored as verify_token. Shared verify token checked during Meta GET hub.mode=subscribe
+handshake. Never logged. This is a secret.
+Optional. The value is a secret.
+Allowed values: a secret. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

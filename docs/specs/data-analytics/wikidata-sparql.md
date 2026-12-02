@@ -1,86 +1,88 @@
-# Wikidata SPARQL
+WIKIDATA SPARQL
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md`
-- **Folder when built:** `nodes/wikidata-sparql/`
-- **Researched:** 2026-08-20
-- **Official API:** Wikidata Query Service (WDQS) SPARQL 1.1
-- **Docs:** https://www.mediawiki.org/wiki/Wikidata_Query_Service/User_Manual
-- **Auth:** none — identifying `user_agent` required (WMF UA policy; WDQS UA exception ends **2026-02-18**, so always send a compliant UA)
+What this node is for
 
-## Scope
+This node is for Wikidata SPARQL. Wikidata SPARQL.
+Operations: sparql_query.
+Docs: https://query.wikidata.org/.
+WDQS official SPARQL.
+Wikidata CC0.
+WMF UA policy, identifying UA required (WDQS UA exception ended 2026-02-18).
+Wikidata returns XML unless you set format to json. The public service limits a query to 60 seconds and asks for a descriptive User-Agent. This node has no User-Agent setting. A blocked or empty agent is a likely reason for a rejected call.
 
-Runs **read-only SPARQL** against `https://query.wikidata.org/sparql`. Distinct from Wikipedia / Wikidata entity GET (`wbgetentities`).
+How it works
 
-Hard **60 s** query deadline on the public endpoint. One client (UA+IP): 60 s processing per 60 s; 30 error queries/min; ~5 parallel queries per IP. HTTP 429 + `Retry-After` when throttled. Heavy queries are killed — inject `LIMIT` if the query has none.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+This call does not send an API key.
+The base address is https://query.wikidata.org.
 
-Scholarly graph is split: `https://query-scholarly.wikidata.org/sparql` (optional `endpoint` config). Do not federate to random SPARQL hosts from this node (SSRF). Allow-list: `query.wikidata.org` and `query-scholarly.wikidata.org` only.
+Operations
 
-Reject SPARQL that is not `SELECT` / `ASK` / `CONSTRUCT` / `DESCRIBE` (no updates).
+sparql_query
+GET https://query.wikidata.org/sparql
+Required fields: query.
+Query fields: query, format.
 
-## Operations (`operation` config values)
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `sparql_query` | GET or POST | `https://query.wikidata.org/sparql` | Run SPARQL; prefer POST for long queries |
+Input port: input
 
-`Accept: application/sparql-results+json`. POST body `application/x-www-form-urlencoded` `query=`.
+This port is required. Send one object. Do not put secrets on this port.
+One Wikidata SPARQL request.
+Set operation plus the fields that operation requires.
 
-## Configuration parameters
+operation
+Optional. Text. Which official HTTP operation to run. Default: first listed or instance operation. Example: 'sparql_query'.
+Allowed values: sparql_query.
+Leave this blank to use the Operation setting.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `sparql_query` | no | |
-| `user_agent` | string | yes | empty | no | WMF-compliant UA with contact. Empty → no HTTP. |
-| `endpoint` | select | no | `main` | no | `main` → query.wikidata.org; `scholarly` → query-scholarly.wikidata.org |
-| `timeout_seconds` | number | no | `55` | no | Client timeout **below** the 60 s server deadline |
-| `default_limit` | number | no | `100` | no | Appended when SELECT/CONSTRUCT has no LIMIT |
+format
+Optional. Text. The result format. Wikidata returns XML when this is omitted. format json returns JSON. format xml returns XML.
+Allowed values: json or xml.
+Also sent on sparql_query as query.
 
-## Ports
+query
+Optional. Text. The SPARQL query. Required. Wikidata limits a public query to 60 seconds.
+Allowed values: A SPARQL query.
+Required when the operation is sparql_query.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | `{ query }` | |
-| `output` | OUTPUT | `{ status, bindings }` or `{ error }` | Cap rows |
+Output port: output
 
-FUNCTION ports: none.
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', http_status, data}.
+Secrets never echoed.
 
-## Input fields (by operation)
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok on HTTP 2xx.
 
-### `operation = sparql_query`
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | SPARQL text |
-| `timeout_seconds` | number | no | Override (max 55) |
+data
+Returned when the call succeeds. An object. Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Allowed values: an object.
 
-If SELECT/CONSTRUCT lacks a top-level `LIMIT`, append `LIMIT {default_limit}` before send.
+Settings
 
-## Output fields (by operation)
+Operation
+Required. A choice. Default operation when input.operation is omitted.
+Allowed values: sparql_query.
+Default: sparql_query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `head` | object | SELECT | Variable names |
-| `bindings` | array | SELECT | Row objects (values as `{ type, value }`) |
-| `boolean` | boolean | ASK | |
-| `truncated` | boolean | row cap | True if dropped extra rows |
-| `error` | string | failure | Timeout / 429 / parse |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / timeout | Honor header; timeout → 30 |
+User Agent
+Required. Text. Identifying User-Agent with contact.
+Allowed values: text, unless the description above names a tighter set.
+Default: StudioQuack-WDQS/1.0 (https://studioquack.com; legal@studioquack.com).
 
-## Legal
+Timeout Seconds
+Optional. A number. Connect+read timeout seconds. Default 60. Keep under the daemon sandbox request budget.
+Allowed values: a number.
+Default: 60.
 
-- https://www.mediawiki.org/wiki/Wikidata_Query_Service/User_Manual
-- https://www.wikidata.org/wiki/Wikidata:Data_access
-- UA: https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy
-- Data: CC0. Still rate-limit; do not DDoS WDQS.
-- Graph split: scholarly items may be absent from the main endpoint.
+When the call fails
 
-## Implementation notes
-
-- POST preferred. Header `User-Agent` + `Accept: application/sparql-results+json` + `Accept-Encoding: gzip`.
-- Body cap 2 MiB. Row cap 500 in output even if SPARQL LIMIT higher.
-- Client timeout 55 s. Server 60 s → treat as timeout error, not partial success.
-- No SPARQL UPDATE. No custom endpoint URLs (SSRF).
-- Logs: query length, elapsed, row count — never the full query if it might contain PII (truncate to 200 chars).
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

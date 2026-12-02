@@ -1,58 +1,98 @@
-# JWT
+JWT
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/jwt/`
-- **Researched:** 2026-08-22
-- **Official API:** RFC 7519 JWT, RFC 7515 JWS, RFC 7518 JWA (updated by RFC 9864), RFC 8725 BCP
-- **Docs:** https://www.rfc-editor.org/rfc/rfc7519 · https://www.rfc-editor.org/rfc/rfc8725 · https://www.iana.org/assignments/jose
-- **Auth:** secret / privateKey / publicKey — secret binding: `secret / private_key`
-- **Handler:** `OfficialApiNode` via `api_spec.json` (`SQ_TEMPLATE_ID_JWT`)
+What this node is for
 
-## Scope
+This node signs, verifies, or decodes a JSON Web Token on the engine. Keys stay in settings. The none algorithm is not offered. Decode without verification is unsafe.
 
-Compact JWS sign, verify, and decode. Verify is required for trust decisions. decode skips signature checks and must not authorize.
+How it works
 
+Choose sign, verify, or decode. If you omit the operation, claims alone mean sign, and a token alone means verify or decode. HMAC algorithms use the secret in settings. RS256 and ES256 use the PEM keys in settings. Verify checks the audience when you set one, and it allows the clock skew in settings. The default skew is 60 seconds. The default algorithm is HS256.
 
-## Operations (`operation` config values)
+Input port: input
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `sign` | JWS | RFC 7515 | Mint |
-| `verify` | JWS | RFC 7515 | Trust |
-| `decode` | JWS | RFC 7519 | Unsafe read |
+This port is required. Send one object. One JWT operation. input operation or infer: claims alone then sign; token alone then verify/decode. Bind secret in config for HMAC sign and verify. Example operation: 'sign'.
 
-## Configuration parameters
+operation
+sign or verify or decode, overrides instance config when set. Omit to infer from claims vs token.
+Optional. Choice.
+Allowed values: sign, verify, or decode.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | sign | no | Verb |
-| `alg` | select | no | HS256 | no | JWA |
-| `secret` | password | no | | yes | HMAC |
-| `private_key` | password | no | | yes | Sign |
-| `public_key` | password | no | | yes | Verify |
-| `timeout_seconds` | number | no | 25 | no | Budget |
+claims
+JWT claims for sign. Example: {"sub":"user-1"}.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
 
-## Ports
+token
+Compact JWS for verify/decode.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+audience
+Expected aud claim for verify; reject when mismatched (RFC 7519 s4.1.3). Example: 'api.example.com'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-FUNCTION ports: none.
+Output port: output
 
-## Legal
+This port is required. You receive one object. Result as JSON (status/data). Secrets redacted. File-producing ops also set file (type file). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
 
-- Official JWS. Keys are credentials — secret manager only, never logged.
-- `none` is not offered (RFC 8725). Offered `alg` values are a subset of RFC 7518.
-- Do not put PATs or passwords in JWT claims unless the workflow is designed for that.
+status
+Present on success. EXACT value: 'ok'.
+Present when the result includes it. Text.
+Allowed values: 'ok'.
 
-## Implementation notes
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Present when the result includes it. Object.
+Allowed values: One object.
 
-- Handler: {@code JwtNode} (`CodecHandlers`). JDK Signature / MAC. Clock skew configurable.
-- Agent / INPUT inference: {@code claims} only → sign; {@code token} only → verify; explicit {@code operation} wins.
-- HS* sign/verify require {@code secret} in config (secret manager). Empty tool calls without signing material return a usage error, not a misleading sign-secret error.
-- {@code decode} skips verification (unsafe for authorization); needs only {@code token}.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Present when the result includes it. Number.
+Allowed values: A number.
+
+Settings
+
+Operation
+Stored as operation. Which capability to run. EXACT accepted values: sign or verify or decode. Required. Example: 'sign'.
+Required. Choice. Default is sign.
+Allowed values: sign, verify, or decode.
+
+Alg
+Stored as alg. HS256 or HS384 or HS512 or RS256 or ES256 (RFC 7518). Default HS256. none is not offered (RFC 8725).
+Optional. Choice. Default is HS256.
+Allowed values: HS256, HS384, HS512, RS256, or ES256.
+
+Secret
+HMAC secret. Secret.
+Optional. Secret text.
+Allowed values: Secret text. Keep it in settings.
+
+Private Key
+Stored as private_key. PEM private key for RS/ES sign. Secret.
+Optional. Secret text.
+Allowed values: Secret text. Keep it in settings.
+
+Public Key
+Stored as public_key. PEM public key for RS/ES verify. Secret.
+Optional. Secret text.
+Allowed values: Secret text. Keep it in settings.
+
+Clock Skew Seconds
+Stored as clock_skew_seconds. Allowed skew for exp/nbf. Default 60.
+Optional. Number. Default is 60.
+Allowed values: A number. Leave it empty to omit it.
+
+Audience
+Stored as audience. Expected aud claim for verify; reject when mismatched (RFC 7519 s4.1.3). Example: 'api.example.com'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Timeout Seconds
+Stored as timeout_seconds. Connect+read / run budget in seconds. Positive integer. Blank/0/negative then 25. Keep at or below the sandbox request budget. Example: 25.
+Optional. Number. Default is 25.
+Allowed values: A number. Leave it empty to omit it.
+
+When the call fails
+
+Check the operation, the algorithm, and the key. A bad signature, an audience that does not match, or an expired token fails verify. Decode does not prove the token is authentic. The error leaves the key out.

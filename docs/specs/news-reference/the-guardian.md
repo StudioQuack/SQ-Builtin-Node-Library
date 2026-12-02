@@ -1,157 +1,100 @@
-# The Guardian
+THE GUARDIAN
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/the-guardian/`
-- **Researched:** 2026-08-20
-- **Official API:** Guardian Open Platform / Content API (`https://content.guardianapis.com`)
-- **Docs:** https://open-platform.theguardian.com/documentation/ — Content: https://open-platform.theguardian.com/documentation/search — Tags: https://open-platform.theguardian.com/documentation/tag — Sections: https://open-platform.theguardian.com/documentation/section — Editions: https://open-platform.theguardian.com/documentation/edition — Single Item: https://open-platform.theguardian.com/documentation/item — Access: https://open-platform.theguardian.com/access/
-- **Auth:** api_key — secret binding: `api_key` (query `api-key` only; vendor documents query auth)
+What this node is for
+This node searches Guardian content, reads one item, and lists tags, sections, and editions. Attribute The Guardian when you show the results. Do not republish more of the text than the Open Platform terms allow.
 
-## Scope
+How it works
+Calls go to https://content.guardianapis.com. The key is sent as the query api-key. Search is GET /search. Tags is GET /tags. Sections is GET /sections. Editions is GET /editions. One item is GET / and the item id, with optional show-fields and show-tags.
 
-One node for the official Guardian Content API. Search the archive, fetch a single item by id, and list tags / editions / sections. The Open Platform HTML explorer is JS-rendered; wire names below are the current Content API query parameters (`api-key`, hyphenated filters).
+There is no webhook listener.
 
-Do not scrape theguardian.com HTML. Do not train models or redistribute beyond the operator’s key tier and Open Licence. **Developer keys are free for non-commercial use only.** Commercial use requires a commercial key.
+If the input leaves operation blank, the operation setting is used. The input default text is the word first, which is not a real operation. The setting default is search.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required. Send one object. Do not put the key on this port.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `search` | GET | `/search` | Keyword / filter search across content. |
-| `item_get` | GET | `/{id}` | One content item (path id, e.g. `world/2026/aug/20/slug`). |
-| `tags` | GET | `/tags` | Tag catalogue. |
-| `editions` | GET | `/editions` | Edition catalogue (`uk`, `us`, `au`, `international`, …). |
-| `sections` | GET | `/sections` | Section catalogue. |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: search, item_get, tags, sections, editions.
 
-Base origin: `https://content.guardianapis.com`.
+from-date
+The first day of a search. Optional. Sent on search.
+Allowed values: a date the search call accepts. Leave it empty to skip it.
 
-## Configuration parameters
+item_id
+The content path of one item. Optional on the port. Required for item_get.
+Allowed values: the item path, without a leading slash, such as world/2026/jan/01/example.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Open Platform key. Query `api-key` only. Never INPUT, never logged. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. `<= 0` → 25. Floor 1 s. |
-| `default_page_size` | number | no | `10` | no | Default `page-size` (API max typically 200). |
-| `default_order_by` | select | no | `newest` | no | Default `order-by` for search: `newest` \| `oldest` \| `relevance`. |
-| `base_url` | string | no | `https://content.guardianapis.com` | no | Documented proxy. No key in this URL. |
+order-by
+The search order. Optional. Sent on search.
+Allowed values: text the search call accepts. Leave it empty for the default order.
 
-## Ports
+page
+Which page. Optional. Sent on search and tags. The first page is 1. The stored default is 0.
+Allowed values: a number starting at 1.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
+page-size
+How many search results on a page. Optional. Sent on search. The stored default is 0.
+Allowed values: a number from 1 to 50.
 
-FUNCTION ports: none.
+q
+The search words. Optional. Sent on search, tags, sections, and editions.
+Allowed values: text.
 
-## Input fields (by operation)
+section
+A section filter. Optional. Sent on search.
+Allowed values: a section id, such as technology.
 
-### `operation = search`
+show-fields
+Which extra fields to return on one item. Optional. Sent on item_get.
+Allowed values: a comma-separated field list. Leave it empty for the default fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | no | Wire `q`. Lucene-style keywords. Alias `q`. |
-| `section` | string | no | Section id (`politics`, `technology`, …). |
-| `tag` | string | no | Tag id(s), comma-separated (`type/article`, `tone/news`). |
-| `from_date` | string | no | Wire `from-date` (`YYYY-MM-DD`). |
-| `to_date` | string | no | Wire `to-date` (`YYYY-MM-DD`). |
-| `order_by` | string | no | Wire `order-by`: `newest` \| `oldest` \| `relevance`. Else config `default_order_by`. |
-| `page` | number | no | 1-based `page`. |
-| `page_size` | number | no | Wire `page-size`. Clamp 1–200. Else `default_page_size`. |
-| `show_fields` | string | no | Wire `show-fields` (comma-separated: `headline`, `trailText`, `byline`, `thumbnail`, `body`, `bodyText`, `standfirst`, `lastModified`, …). Do not request `body`/`bodyText` unless the operator’s licence covers reuse. |
-| `show_tags` | string | no | Wire `show-tags`. |
-| `show_blocks` | string | no | Wire `show-blocks`. |
-| `show_elements` | string | no | Wire `show-elements`. |
-| `show_references` | string | no | Wire `show-references`. |
-| `lang` | string | no | Language filter when documented. |
-| `query_fields` | string | no | Wire `query-fields`. |
-| `star_rating` | number | no | Wire `star-rating`. |
-| `production_office` | string | no | Wire `production-office`. |
-| `use_date` | string | no | Wire `use-date` when documented. |
+show-tags
+Which tags to return on one item. Optional. Sent on item_get.
+Allowed values: a comma-separated tag list. Leave it empty to skip it.
 
-### `operation = item_get`
+to-date
+The last day of a search. Optional. Sent on search.
+Allowed values: a date the search call accepts. Leave it empty to skip it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Content path id (`world/2026/aug/20/example-slug`). No leading slash. Empty / `..` / absolute URL → `{ error }` no HTTP. |
-| `show_fields` | string | no | Same as search. |
-| `show_tags` | string | no | Same as search. |
-| `show_blocks` | string | no | Same as search. |
-| `show_elements` | string | no | Same as search. |
-| `show_references` | string | no | Same as search. |
+Output port: output
+You receive this object when the call succeeds. The key is never included.
 
-GET `{base_url}/{id}` with query params. Reject ids containing `://` or `..`.
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when the Guardian returns a status from 200 to 299.
 
-### `operation = tags`
+http_status
+The status code from the Guardian.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | no | Wire `q`. |
-| `type` | string | no | Tag type (`keyword`, `contributor`, `tone`, `series`, …). |
-| `section` | string | no | Limit to a section. |
-| `web_title` | string | no | Wire `web-title`. |
-| `page` | number | no | 1-based. |
-| `page_size` | number | no | Wire `page-size` (max 200). |
-| `show_references` | string | no | Wire `show-references`. |
+data
+The parsed body. Attribute The Guardian when you display it.
+Allowed values: an object.
 
-### `operation = editions`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | no | Wire `q`. |
+Operation
+Required. The call used when input operation is blank. Default search.
+Allowed values: search, item_get, tags, editions, sections.
 
-### `operation = sections`
+Api-Key
+Required. Sent as the query api-key. Never log it.
+Allowed values: the key from the Guardian Open Platform.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | no | Wire `q`. |
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25.
+Allowed values: a number of seconds.
 
-## Output fields (by operation)
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
 
-Provider envelope is always `response`.
+INVALID_INPUT means item_get is missing item_id, or page-size is outside 1 to 50.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `response.status` (`ok`). |
-| `user_tier` | string | success | `response.userTier` (`developer` / commercial). |
-| `total` | number | list ops | `response.total`. |
-| `start_index` | number | list ops | `response.startIndex`. |
-| `page_size` | number | list ops | `response.pageSize`. |
-| `current_page` | number | list ops | `response.currentPage`. |
-| `pages` | number | list ops | `response.pages`. |
-| `order_by` | string | search | `response.orderBy`. |
-| `results` | array | `search` / `tags` / `editions` / `sections` | `response.results`. Pass through ids, `type`, `sectionId`, `webTitle`, `webUrl`, `apiUrl`, `fields` (if requested). Cap array to this page only. |
-| `content` | object | `item_get` | `response.content` (single item). |
-| `error` | string | failure | Actionable; never the API key. |
-| `http_status` | number | HTTP error | Provider status. |
-| `retry_after_seconds` | number | 429 only | From `Retry-After` if parseable, else 60. Honor **once**. |
+AUTH_FAILED means the API key was rejected.
 
-## Legal
+RATE_LIMITED means the Guardian asked you to slow down.
 
-- Access / key tiers: https://open-platform.theguardian.com/access/ (**verified 2026-08-20**).
-  - **Developer (free, NON-COMMERCIAL only):** student dissertations, hackathons, nonprofit app developers. **Up to 1 call per second. Up to 500 calls per day.** Access to article text and 1,900,000+ pieces. **Free for non-commercial usage.**
-  - **Commercial key required** for commercial enterprises and any commercial use of Guardian journalism, including app development, publishing on third-party sites, **training models for generative AI**, text and data mining, sentiment analysis even where content is not reproduced, and any products derived from Guardian content. Custom throttle/quota; access to text, images, audio, video, and the full store. Price depends on usage.
-- Open Licence (limited free reuse, not a commercial API substitute): https://www.theguardian.com/info/2022/nov/01/open-licence-terms
-  - Short quotation max **100 words** (no advertising/endorsement).
-  - Students: coursework/dissertations not released for external publication.
-  - Church/village/parish newsletters: articles max **500 words**.
-  - Personal non-commercial blogs/sites: link back to theguardian.com **and** max **500 words**.
-  - Preserve context, meaning, integrity; headlines/captions must not distort. Keep bylines, watermarks/metadata/analytics, disclaimers/corrections, external links.
-  - Credit: **“Courtesy of Guardian News & Media Ltd”**. Display attribution such as **Powered by The Guardian** where the Open Platform branding requires it.
-- Content reuse is **licensed, not owned**. GNM / licensors retain IP. Not all fields or images are freely commercial (images/audio/video are commercial-tier). Do not train or redistribute beyond the licence and key tier.
-- PII: contributor tags and bylines are personal data — minimize. Logs: operation, status, sizes, `total` — never `api-key`.
-- Official-API-first: JDK HTTP to `content.guardianapis.com` only. No scrape of theguardian.com.
+A name that starts with HTTP_ and a status number means the Guardian returned an error status. Read http_status. A 404 on item_get usually means the item path is wrong.
 
-## Implementation notes
-
-- JDK `HttpClient` only. No official Guardian SDK required. TLS verified. `Redirect.NEVER`.
-- Auth: query `api-key={api_key}` only. Headers: `Accept: application/json`, `User-Agent: StudioQuack/1.0 (the-guardian; support@studioquack.com)`.
-- Wire names keep hyphens: `from-date`, `to-date`, `order-by`, `page-size`, `show-fields`, `show-tags`, `web-title`.
-- Body cap **~8 MiB**. Timeout default 25 s. Default `page-size` 10; never unbounded loops over `pages` inside the handler.
-- Retry: none on 4xx except a **single** 429 honoring `Retry-After` once (developer key is ~1 rps — callers must not tight-loop). No unbounded retry.
-- Empty `api_key` → `{ error: "Missing Guardian API key. Bind api_key in node parameters." }` — no HTTP.
-- `item_get` without a safe `id` → `{ error: "id is required (Guardian content path)." }` — no HTTP.
-- HTTP 401/403 → invalid key or commercial-tier field not allowed on this key.
-- Failures go on OUTPUT `{ error }`. Never throw past dispatch. Redact `api-key` to `***`.
+REQUEST_FAILED means the call did not finish, such as a timeout.

@@ -1,55 +1,76 @@
-# Digest
+DIGEST
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/digest/`
-- **Researched:** 2026-08-22
-- **Official API:** StudioQuack per-environment buffer (platform — not a third-party API). `window` is an ISO-8601 duration; `timezone` is IANA TZ.
-- **Docs:** https://www.iana.org/time-zones
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `OfficialApiNode` via `api_spec.json` (`SQ_TEMPLATE_ID_DIGEST`)
+What this node is for
+Per-environment bounded buffer. buffer appends; flush emits and clears. Time-window buffer.
 
-## Scope
+How it works
+Buffer appends one record to a shared window. Flush returns what was buffered and clears it. The
+window is an ISO-8601 duration or a number of minutes. Max Items is the cap. This is not a wait
+and it is not a schedule. A timer elsewhere can call flush. A successful result has status ok
+and the payload in data.
 
-Accumulates items for a time window. `flush` is invoked by the workflow (often a BPMN timer). This node has no cron. Store is per-env and bounded; Redis when multiple backend replicas exist.
+Operations
 
+buffer
+Appends the item to the window.
 
-## Operations (`operation` config values)
+flush
+Returns the buffered items and clears the window.
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `buffer` | platform store | append | Add item |
-| `flush` | platform store | emit | Drain (timer may call) |
+Input port: input
+This port is required. Send one object.
 
-## Configuration parameters
+item
+Record to buffer.
+Optional. An object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | buffer | no | Verb |
-| `window` | string | no | | no | Duration (ISO-8601 or minutes; max 30 days) |
-| `timezone` | string | no | UTC | no | IANA TZ |
-| `max_items` | number | no | 1000 | no | Cap |
-| `timeout_seconds` | number | no | 25 | no | Budget |
+window
+Override window. If you set this, it overrides the setting with the same name.
+Optional. Text.
 
-## Ports
+Output port: output
+This port is required. You receive one object.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+status
+Present on success. Accepted value: 'ok'.
+Optional. Text.
 
-FUNCTION ports: none.
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional. An object.
 
-## Legal
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional. A number.
 
-- Platform buffer. Items may be personal data — bound max_items and TTL.
-- Not a Wait/Schedule node.
+Settings
 
-## Implementation notes
+Operation
+Which capability to run. Accepted values: buffer, flush. Required. Example: 'buffer'.
+Required. A choice.
+Allowed values: buffer, flush.
+Default: buffer.
 
-- No in-JVM store for production.
-- max_items cap. window uses timezone; window capped at 30 days.
-- buffer `item` must be a JSON object (plain strings and scalars are rejected).
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+Window
+ISO-8601 duration or minutes integer. Example: 'PT15M'. The input value overrides this when both
+are set.
+Optional. Text.
+
+Timezone
+IANA TZ for window boundaries. Default UTC.
+Optional. Text.
+
+Max Items
+Hard cap. Default 1000.
+Optional. A number.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or
+below the sandbox request budget. Example: 25.
+Optional. A number.
+Default: 25.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required value is missing or not
+allowed. Timeout Seconds is the time budget. A blank, zero, or negative timeout falls back to
+the default. Secrets are left out of the error text.

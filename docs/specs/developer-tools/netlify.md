@@ -1,132 +1,146 @@
-# Netlify
+NETLIFY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/netlify/`
-- **Researched:** 2026-08-20
-- **Official API:** Netlify REST API v1 (`https://api.netlify.com/api/v1`)
-- **Docs:** https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/ — OpenAPI: https://open-api.netlify.com/
-- **Auth:** api_key (personal access token or OAuth access token) — secret binding: `token`
+What this node is for
 
-## Scope
+This node is for Netlify. Netlify API.
+Docs: https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/.
+Operations: deploy_create, deploy_get, deploy_list, deploy_cancel, site_get, site_list, site_delete, listen.
+Auth secret token is instance config only (never on INPUT, never logged).
+Failures are output.error.
 
-One node for the customer’s Netlify account: create/get/list/cancel deploys, get/list/delete sites (UI “Project ID” = API `site_id`), and register outgoing hooks (`listen`). Deploy file payloads use type `file` (digest + `PUT /deploys/{id}/files/...` or ZIP). SSL only. JDK HTTP.
+How it works
 
-Netlify UI renamed “site” → “project”; the API path remains `/sites/{site_id}`.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting token is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.netlify.com/api/v1.
+Choosing listen waits for an incoming webhook and does not use the input port.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `deploy_create` | POST | `/sites/{site_id}/deploys` | Create a deploy (file digest or ZIP `file`) |
-| `deploy_get` | GET | `/deploys/{deploy_id}` | Get a deploy |
-| `deploy_list` | GET | `/sites/{site_id}/deploys` | List deploys for a site |
-| `deploy_cancel` | POST | `/deploys/{deploy_id}/cancel` | Cancel a deploy (`postcancelSiteDeploy`) |
-| `site_get` | GET | `/sites/{site_id}` | Get site / project |
-| `site_list` | GET | `/sites` | List sites |
-| `site_delete` | DELETE | `/sites/{site_id}` | Delete a site |
-| `listen` | POST | `/hooks` | Create an outgoing webhook / notification hook |
+deploy_create
+POST https://api.netlify.com/api/v1/sites/{site_id}/deploys
+Required fields: site_id.
+Body fields: files, draft.
 
-## Configuration parameters
+deploy_get
+GET https://api.netlify.com/api/v1/deploys/{deploy_id}
+Required fields: deploy_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `site_list` | no | Chooses the row above |
-| `token` | password | yes | — | **yes** | PAT or OAuth token. `Authorization: Bearer` |
-| `timeoutSeconds` | number | no | `30` | no | HTTP timeout. File deploy default `120` if unset |
-| `maxResponseBytes` | number | no | `8388608` | no | JSON cap 8 MiB |
-| `maxFileBytes` | number | no | `33554432` | no | Per-file / ZIP cap |
+deploy_list
+GET https://api.netlify.com/api/v1/sites/{site_id}/deploys
+Required fields: site_id.
 
-## Ports
+deploy_cancel
+POST https://api.netlify.com/api/v1/deploys/{deploy_id}/cancel
+Required fields: deploy_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Deploy files type `file` |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never include token |
+site_get
+GET https://api.netlify.com/api/v1/sites/{site_id}
+Required fields: site_id.
 
-FUNCTION ports: none.
+site_list
+GET https://api.netlify.com/api/v1/sites
+Required fields: none.
 
-## Input fields (by operation)
+site_delete
+DELETE https://api.netlify.com/api/v1/sites/{site_id}
+Required fields: site_id.
 
-### `operation = deploy_create`
+listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `siteId` | string | yes | Site / project id (or `mysite.netlify.app`) |
-| `files` | array of file | one-of | Files for digest deploy. Type `file`. SHA-1 of bytes → POST body `files` map then PUT missing hashes |
-| `zip` | file | one-of | Entire site ZIP (`Content-Type: application/zip`). 25,000 file extraction limit |
-| `async` | boolean | no | Digest deploy: set `async: true` for large manifests |
-| `draft` | boolean | no | Draft deploy (not published) |
-| `title` | string | no | Deploy title |
-| `branch` | string | no | Branch name when applicable |
 
-Exactly one of `files` or `zip`. Functions digest is out of this catalog row (do not add a functions SHA map unless a later catalog expansion).
+Input port: input
 
-### `operation = deploy_get` / `deploy_cancel`
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `deployId` | string | yes | Deploy id |
+operation
+Optional. Text. Which official API call to run. Prefer the instance config operation select. Example: 'deploy_create'.
+Allowed values:
+deploy_create (Deploy Create)
+deploy_get (Deploy Get)
+deploy_list (Deploy List)
+deploy_cancel (Deploy Cancel)
+site_get (Site Get)
+site_list (Site List)
+site_delete (Site Delete)
+listen (Listen (Incoming))
 
-### `operation = deploy_list`
+site_id
+Optional. Text. Netlify site id for deploy_ and site_. Example: 1d01c82b-xxxx.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is deploy_create, deploy_list, site_get, or site_delete.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `siteId` | string | yes | Site id |
-| `page` | number | no | 1-based |
-| `perPage` | number | no | Max 100 |
+deploy_id
+Optional. Text. Deploy id for deploy_get / deploy_cancel.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is deploy_get or deploy_cancel.
 
-### `operation = site_get` / `site_delete`
+files
+Optional. An object. deploy_create files map {path: sha1}. Official digest deploy.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on deploy_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `siteId` | string | yes | Site id or default domain |
+draft
+Optional. Yes or no. deploy_create draft flag. Example: true.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on deploy_create as body.
 
-### `operation = site_list`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | 1-based |
-| `perPage` | number | no | Max 100 |
-| `filter` | string | no | Optional `all` per Netlify list filters if documented on the request |
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
+Inbound webhook events (:listen) emit normalized event data on output.
 
-### `operation = listen`
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `siteId` | string | yes | Site the hook belongs to |
-| `type` | string | yes | Hook type from `GET /hooks/types` (e.g. deploy succeeded / failed). Pass the official `type` string |
-| `url` | string | yes | HTTPS StudioQuack message-event ingress |
-| `event` | string | no | Event name when the type requires it |
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-## Output fields (by operation)
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `deploy` | object | deploy create/get/cancel | `id`, `state`, `ssl_url`, `deploy_ssl_url`, `error_message` — no tokens |
-| `required` | array | digest `deploy_create` | SHA-1 list still needing PUT (empty when complete) |
-| `deploys` | array | `deploy_list` | Page of deploys |
-| `site` | object | `site_get` | Site metadata |
-| `sites` | array | `site_list` | Page of sites |
-| `deleted` | boolean | `site_delete` | `true` on 204/200 |
-| `hook` | object | `listen` | Hook `id`, `type`, `site_id` — no secrets |
-| `error` | string | failure | HTTP status + body message. Never token |
+Settings
 
-## Legal
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+deploy_create (Deploy Create)
+deploy_get (Deploy Get)
+deploy_list (Deploy List)
+deploy_cancel (Deploy Cancel)
+site_get (Site Get)
+site_list (Site List)
+site_delete (Site Delete)
+listen (Listen (Incoming))
+Default: deploy_create.
+Choosing listen waits for an incoming webhook and does not use the input port.
 
-- Terms: https://www.netlify.com/legal/terms/
-- API get-started: https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/
-- Rate limits (published): 500 requests/minute typical; deploys **3/minute** and **100/day**. Headers `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`.
-- Password reset invalidates PATs.
-- SAML teams: token must be created with team access granted.
-- Official REST only. User-Agent should identify the integration (`StudioQuack/1.0 (ops@…)`).
+Token
+Required. Secret text. Netlify personal access token. Authorization: Bearer.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-## Implementation notes
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
 
-- JDK HTTP. `Authorization: Bearer {token}`, HTTPS only, TLS verify on. Host: `api.netlify.com`.
-- Digest deploy: compute SHA-1 per file, POST manifest, PUT each `required` hash to `/deploys/{id}/files/{path}` with `Content-Type: application/octet-stream`. Escape paths; reject `#` and `?` in paths.
-- ZIP deploy: POST with zip body per get-started docs. Cap files extracted is Netlify-side (25k).
-- API requests > 30s are terminated by Netlify — use `async: true` for large deploys and poll `deploy_get`.
-- Retry 429 with jitter, max 3. Honor deploy-specific stricter limits (do not retry deploy_create in a tight loop).
-- `{ error }` on OUTPUT. Never throw past dispatch. Never log token or file bytes.
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

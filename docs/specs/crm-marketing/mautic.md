@@ -1,214 +1,436 @@
-# Mautic
+MAUTIC
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/mautic/`
-- **Researched:** 2026-08-20
-- **Official API:** Mautic REST **`/api`** (classic JSON API). Docs pinned to **7.1**. Optional newer `/api/v2` (API Platform) is **out of scope** for these catalog verbs.
-- **Docs:** https://devdocs.mautic.org/en/7.1/rest_api/getting_started.html · Auth: https://devdocs.mautic.org/en/7.1/rest_api/authentication.html · Contacts: https://devdocs.mautic.org/en/7.1/rest_api/contacts.html
-- **Auth:** oauth2 (preferred) or HTTP Basic **if enabled** — secret bindings: `client_secret` / `password` / refresh token
+What this node is for
 
-## Scope
+Official Mautic 7.x API Platform REST at /api/v2 on the customer instance
+(https://devdocs.mautic.org/en/7.1/rest_api/api_v2.html). Bearer oauth_access_token.
+instance_host is hostname only (https assumed). CRUD uses /api/v2;
+points/DNC/campaign/segment/email-send stay on classic /api (legacy).
 
-One node against the operator’s Mautic base URL (self-host or Cloud). API is **off by default** (`Configuration → API Settings` or `api_enabled`). Base: `https://{host}/api`. OAuth2 grants: `authorization_code`, `refresh_token`, `client_credentials`. Token URL: `{base}/oauth/v2/token`. Prefer `Authorization: Bearer`. **Do not put access tokens on the query string.** Basic auth is still documented in 7.1 but must be turned on (`api_enable_basic_auth`); Mautic **recommends OAuth2**. Some hosted/Cloud builds disable Basic — treat Basic as fallback, not default. Do not ship the PHP api-library.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `contact.create` | POST | `/contacts/new` | Create contact |
-| `contact.get` | GET | `/contacts/{id}` | Fetch one |
-| `contact.list` | GET | `/contacts` | Search/page |
-| `contact.update` | PATCH | `/contacts/{id}/edit` | Partial update (`PUT` full replace also exists) |
-| `contact.delete` | DELETE | `/contacts/{id}/delete` | Delete |
-| `contact.points` | POST | `/contacts/{id}/points/plus/{points}` or `/minus/{points}` | Adjust points |
-| `contact.dnc` | POST | `/contacts/{id}/dnc/{channel}/add` or `/remove` | Do-not-contact |
-| `contact.sendEmail` | POST | `/emails/{emailId}/contact/{contactId}/send` | Send marketing email to contact |
-| `company.create` | POST | `/companies/new` | Create company |
-| `company.get` | GET | `/companies/{id}` | Fetch company |
-| `company.list` | GET | `/companies` | List companies |
-| `company.update` | PATCH | `/companies/{id}/edit` | Update |
-| `company.delete` | DELETE | `/companies/{id}/delete` | Delete |
-| `companyContact.add` | POST | `/companies/{companyId}/contact/{contactId}/add` | Link |
-| `companyContact.remove` | POST | `/companies/{companyId}/contact/{contactId}/remove` | Unlink |
-| `campaignContact.add` | POST | `/campaigns/{campaignId}/contact/{contactId}/add` | Add to campaign |
-| `campaignContact.remove` | POST | `/campaigns/{campaignId}/contact/{contactId}/remove` | Remove |
-| `segmentContact.add` | POST | `/segments/{segmentId}/contact/{contactId}/add` | Add to segment |
-| `segmentContact.remove` | POST | `/segments/{segmentId}/contact/{contactId}/remove` | Remove |
-| `segmentEmail.send` | POST | `/emails/{id}/send` (segment send as documented) | Send email to its segments |
-| `trigger.listen` | POST | `/hooks/new` | Create webhook (`name`, `webhookUrl`, `triggers[]`) |
+The node sends the Access token on the Authorization header, with the prefix Bearer.
 
-## Configuration parameters
+The vendor address starts from https://{instance_host}/api/v2. Fill the braced name from
+the matching setting. Use HTTPS.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `contact.get` | no | Chooses the row above |
-| `base_url` | string | yes | empty | no | Origin only, e.g. `https://mautic.example.com` (SSRF-allowlisted by daemon) |
-| `auth_mode` | select | yes | `oauth2` | no | `oauth2` \| `basic` |
-| `client_id` | string | if oauth2 | empty | no | API Credentials client id |
-| `client_secret` | password | if oauth2 | empty | yes | Client secret |
-| `oauth_access_token` | password | if oauth2 | empty | yes | Access token (refresh outside or on 401) |
-| `username` | string | if basic | empty | no | Mautic user |
-| `password` | password | if basic | empty | yes | User password |
-| `timeout_seconds` | number | no | `30` | no | Floor 1 s. |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-Validate `base_url` is https (except operator-local dev). No open redirects.
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include passwords |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-FUNCTION ports: none.
+Operations
 
-## Input fields (by operation)
+contact.create
+Create contact. The node calls POST https://{instance_host}/api/v2/contacts. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host and email. The body also includes firstname, lastname, ip,
+overwriteWithBlank, and fields when those values are set.
 
-### `operation = contact.create` | `contact.update`
+contact.get
+Fetch one. The node calls GET https://{instance_host}/api/v2/contacts/{contact_id}. Text
+in braces is filled from the setting or the input field with that name. Required:
+instance_host and contact_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | number | update yes | Path id |
-| `email` | string | create yes | Email |
-| `firstname` | string | no | First name |
-| `lastname` | string | no | Last name |
-| `fields` | object | no | Other Mautic fields (`overwriteWithBlank` as documented) |
-| `ip` | string | no | IP |
-| `overwrite_with_blank` | boolean | no | Clear empty fields |
+contact.list
+Search/page. The node calls GET https://{instance_host}/api/v2/contacts. Text in braces
+is filled from the setting or the input field with that name. Required: instance_host.
+The query string includes search, start, limit, orderBy, orderByDir, publishedOnly, and
+minimal.
 
-### `operation = contact.get` | `contact.delete`
+contact.update
+Partial update (PUT full replace also exists). The node calls PATCH
+https://{instance_host}/api/v2/contacts/{contact_id}. Text in braces is filled from the
+setting or the input field with that name. Required: instance_host and contact_id. The
+body also includes email, firstname, lastname, overwriteWithBlank, and fields when those
+values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | number | yes | Id |
+contact.delete
+Delete. The node calls DELETE https://{instance_host}/api/v2/contacts/{contact_id}. Text
+in braces is filled from the setting or the input field with that name. Required:
+instance_host and contact_id.
 
-### `operation = contact.list` | `company.list`
+contact.points
+Adjust points. The node calls POST
+https://{instance_host}/api/contacts/{contact_id}/points/{direction}/{delta}. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host, contact_id, direction, and delta. The body also includes __omit when
+those values are set. This operation uses its own base address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `search` | string | no | Search / commands |
-| `start` | number | no | Offset (default 0) |
-| `limit` | number | no | Default ~30 |
-| `order_by` | string | no | Column |
-| `order_by_dir` | string | no | `asc` / `desc` |
-| `published_only` | boolean | no | Filter |
-| `minimal` | boolean | no | Smaller payload |
+contact.dnc
+Do-not-contact. The node calls POST
+https://{instance_host}/api/contacts/{contact_id}/dnc/{channel}/{action}. Text in braces
+is filled from the setting or the input field with that name. Required: instance_host,
+contact_id, channel, and action. The body also includes reason and comments when those
+values are set. This operation uses its own base address, shown above.
 
-### `operation = contact.points`
+contact.sendEmail
+Send marketing email to contact. The node calls POST
+https://{instance_host}/api/emails/{email_id}/contact/{contact_id}/send. Text in braces
+is filled from the setting or the input field with that name. Required: instance_host,
+email_id, and contact_id. The body also includes tokens when those values are set. This
+operation uses its own base address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | number | yes | Contact |
-| `delta` | number | yes | Absolute points; sign via `direction` |
-| `direction` | string | yes | `plus` \| `minus` |
+company.create
+Create company. The node calls POST https://{instance_host}/api/v2/companies. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host and companyname. The body also includes fields when those values are set.
 
-### `operation = contact.dnc`
+company.get
+Fetch company. The node calls GET https://{instance_host}/api/v2/companies/{company_id}.
+Text in braces is filled from the setting or the input field with that name. Required:
+instance_host and company_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | number | yes | Contact |
-| `channel` | string | yes | `email` (default) / `sms` / … |
-| `action` | string | yes | `add` \| `remove` |
-| `reason` | number | no | 1 unsubscribed, 2 bounced, 3 manual |
-| `comments` | string | no | Note |
+company.list
+List companies. The node calls GET https://{instance_host}/api/v2/companies. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host. The query string includes search, start, limit, orderBy, and orderByDir.
 
-### `operation = contact.sendEmail`
+company.update
+Update. The node calls PATCH https://{instance_host}/api/v2/companies/{company_id}. Text
+in braces is filled from the setting or the input field with that name. Required:
+instance_host and company_id. The body also includes companyname and fields when those
+values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email_id` | number | yes | Email asset |
-| `contact_id` | number | yes | Contact |
-| `tokens` | object | no | Token replacements |
+company.delete
+Delete. The node calls DELETE https://{instance_host}/api/v2/companies/{company_id}.
+Text in braces is filled from the setting or the input field with that name. Required:
+instance_host and company_id.
 
-### `operation = company.create` | `company.update`
+companyContact.add
+Link. The node calls POST
+https://{instance_host}/api/companies/{company_id}/contact/{contact_id}/add. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host, company_id, and contact_id. The body also includes __omit when those
+values are set. This operation uses its own base address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `company_id` | number | update yes | Id |
-| `companyname` | string | create yes | Name |
-| `fields` | object | no | Other company fields |
+companyContact.remove
+Unlink. The node calls POST
+https://{instance_host}/api/companies/{company_id}/contact/{contact_id}/remove. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host, company_id, and contact_id. The body also includes __omit when those
+values are set. This operation uses its own base address, shown above.
 
-### `operation = company.get` | `company.delete`
+campaignContact.add
+Add to campaign. The node calls POST
+https://{instance_host}/api/campaigns/{campaign_id}/contact/{contact_id}/add. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host, campaign_id, and contact_id. The body also includes __omit when those
+values are set. This operation uses its own base address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `company_id` | number | yes | Id |
+campaignContact.remove
+Remove. The node calls POST
+https://{instance_host}/api/campaigns/{campaign_id}/contact/{contact_id}/remove. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host, campaign_id, and contact_id. The body also includes __omit when those
+values are set. This operation uses its own base address, shown above.
 
-### `operation = companyContact.add` | `companyContact.remove`
+segmentContact.add
+Add to segment. The node calls POST
+https://{instance_host}/api/segments/{segment_id}/contact/{contact_id}/add. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host, segment_id, and contact_id. The body also includes __omit when those
+values are set. This operation uses its own base address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `company_id` | number | yes | Company |
-| `contact_id` | number | yes | Contact |
+segmentContact.remove
+Remove. The node calls POST
+https://{instance_host}/api/segments/{segment_id}/contact/{contact_id}/remove. Text in
+braces is filled from the setting or the input field with that name. Required:
+instance_host, segment_id, and contact_id. The body also includes __omit when those
+values are set. This operation uses its own base address, shown above.
 
-### `operation = campaignContact.add` | `campaignContact.remove`
+segmentEmail.send
+Send email to its segments. The node calls POST
+https://{instance_host}/api/emails/{email_id}/send. Text in braces is filled from the
+setting or the input field with that name. Required: instance_host and email_id. The
+body also includes tokens when those values are set. This operation uses its own base
+address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_id` | number | yes | Campaign |
-| `contact_id` | number | yes | Contact |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = segmentContact.add` | `segmentContact.remove`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `segment_id` | number | yes | Segment |
-| `contact_id` | number | yes | Contact |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put oauth_access_token here. instance_host may come from
+config.
 
-### `operation = segmentEmail.send`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete),
+contact.points (Contact Points), contact.dnc (Contact Dnc), contact.sendEmail (Contact
+SendEmail), company.create (Company Create), company.get (Company Get), company.list
+(Company List), company.update (Company Update), company.delete (Company Delete),
+companyContact.add (CompanyContact Add), companyContact.remove (CompanyContact Remove),
+campaignContact.add (CampaignContact Add), campaignContact.remove (CampaignContact
+Remove), segmentContact.add (SegmentContact Add), segmentContact.remove (SegmentContact
+Remove), segmentEmail.send (SegmentEmail Send), trigger.listen (Listen (Incoming)).
+Default is contact.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email_id` | number | yes | Email with segments |
-| `tokens` | object | no | Replacements |
+instance_host
+Mautic host including scheme. Also config. Example: https://mautic.example.com. All HTTP
+operations. Required for contact.create, contact.get, contact.list, contact.update,
+contact.delete, contact.points, contact.dnc, contact.sendEmail, company.create,
+company.get, company.list, company.update, company.delete, companyContact.add,
+companyContact.remove, campaignContact.add, campaignContact.remove, segmentContact.add,
+segmentContact.remove, and segmentEmail.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+contact_id
+Contact id path for get/update/delete/points/dnc/sendEmail/company/campaign/segment ops.
+Required for contact.get, contact.update, contact.delete, contact.points, contact.dnc,
+contact.sendEmail, companyContact.add, companyContact.remove, campaignContact.add,
+campaignContact.remove, segmentContact.add, and segmentContact.remove.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Webhook name |
-| `webhook_url` | string | yes | Maps to `webhookUrl` (StudioQuack message-event ingress) |
-| `triggers` | array | yes | Event types e.g. `mautic.lead_post_save_new`, `mautic.lead_post_save_update` |
-| `secret` | string | no | HMAC secret; deliveries use `Webhook-Signature` |
-| `is_published` | boolean | no | `isPublished` |
-| `description` | string | no | Description |
+email
+Contact email for contact.create and contact.update. Example: ada@example.com. Required
+for contact.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+firstname
+Contact first name. Official firstname. Used when the operation is contact.create and
+contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | number | create/get | Contact/company/webhook id |
-| `contact` | object | contact ops | `contact` object (capped). Do not log email. |
-| `company` | object | company ops | Company object |
-| `items` | array | list | Contacts/companies |
-| `total` | number | list | Total count when present |
-| `error` | string | failure | `error.message` or OAuth `error_description` |
-| `http_status` | number | HTTP error | 401/403/404 |
-| `retry_after_seconds` | number | 429 / 5xx | If present |
+lastname
+Contact last name. Official lastname. Used when the operation is contact.create and
+contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-OAuth errors: `{ "error": "invalid_grant", "error_description": "…" }`. System: `{ "error": { "message", "code": 403 } }`.
+fields
+Extra contact/company fields map escape hatch for create/update. Used when the operation
+is contact.create, contact.update, company.create, and company.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-## Legal
+ip
+IP for contact.create. Official ip. Used when the operation is contact.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Auth: https://devdocs.mautic.org/en/7.1/rest_api/authentication.html
-- Contacts/DNC/points: https://devdocs.mautic.org/en/7.1/rest_api/contacts.html
-- Emails send: https://devdocs.mautic.org/en/7.1/rest_api/emails.html
-- Self-host: operator is the processor; they enable API and egress. Cloud: customer’s Mautic Cloud contract.
-- Contacts are PII. Caller owns CAN-SPAM / CASL / GDPR before `contact.sendEmail` / `segmentEmail.send`.
-- Never log passwords, client secrets, Bearer tokens, or emails.
-- Rate-limiter cache config is **gone in Mautic 7+** (getting started). Honor HTTP 429 anyway.
+overwriteWithBlank
+Official overwriteWithBlank on contact create/update. Used when the operation is
+contact.create and contact.update.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-## Implementation notes
+search
+List search query. Search and commands. Used when the operation is contact.list and
+company.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Join `{base_url}/api` + path. SSRF: only the configured host.
-- OAuth: Bearer header. Basic: `Authorization: Basic` of `username:password` **only** if `auth_mode=basic`.
-- Empty credentials or `api_enabled` off (typical 403) → `{ error }` with “enable API in Mautic”.
-- Response cap **1_000_000** bytes. Timeout default 30 s.
-- Optional `Mautic-Version` response header (since 2.4.0) may be copied to logs (not PII).
-- 429 → `{ error, http_status: 429, retry_after_seconds }`. Do not auto-retry inside the handler.
-- Logs: operation, host (not URL with tokens), http_status, ids, sizes — never emails or secrets.
+start
+List offset. Offset (default 0). Used when the operation is contact.list and
+company.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-Verified 7.1: companies `POST /companies/COMPANY_ID/contact/CONTACT_ID/add|remove`; webhooks `POST /hooks/new` with `name`, `webhookUrl`, `triggers` (https://devdocs.mautic.org/en/7.1/rest_api/webhooks.html). Basic is **not removed** in 7.1; catalog “deprecated in some versions” = must-enable + some Cloud hosts deny. `/api/v2` is a separate surface — do not mix paths.
+limit
+List page size. Default ~30. Used when the operation is contact.list and company.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+orderBy
+Sort column. Used when the operation is contact.list and company.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+orderByDir
+asc and desc. Used when the operation is contact.list and company.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+publishedOnly
+Filter. Used when the operation is contact.list.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+minimal
+Smaller payload. Used when the operation is contact.list.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+direction
+contact.points direction. Required for contact.points.
+Optional. The value is text.
+Allowed values: plus, minus. Leave it empty to omit it.
+
+delta
+Points delta for contact.points. Absolute points; sign via direction. Required for
+contact.points.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+channel
+DNC channel. Typical: email, sms. email (default) and sms /. Required for contact.dnc.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+action
+DNC action. Required for contact.dnc.
+Optional. The value is text.
+Allowed values: add, remove. Leave it empty to omit it.
+
+reason
+DNC reason. 1 unsubscribed, 2 bounced, 3 manual. Used when the operation is contact.dnc.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+comments
+DNC comments. Used when the operation is contact.dnc.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+email_id
+Email id path for contact.sendEmail and segmentEmail.send. Required for
+contact.sendEmail and segmentEmail.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+tokens
+Email tokens map for send operations. Token replacements. Replacements. Used when the
+operation is contact.sendEmail and segmentEmail.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+company_id
+Company id path. Id. Company. Required for company.get, company.update, company.delete,
+companyContact.add, and companyContact.remove.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+companyname
+Company name for company.create and company.update. Required for company.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+campaign_id
+Campaign id path for campaignContact operations. Required for campaignContact.add and
+campaignContact.remove.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+segment_id
+Segment id path for segmentContact operations. Required for segmentContact.add and
+segmentContact.remove.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+__omit
+Placeholder so add/remove POSTs send an empty JSON object. Leave blank. Used by 7
+operations, including contact.points, companyContact.add, companyContact.remove, and
+campaignContact.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code. 401/403/404.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Do not log emails, phones, or secrets.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete),
+contact.points (Contact Points), contact.dnc (Contact Dnc), contact.sendEmail (Contact
+SendEmail), company.create (Company Create), company.get (Company Get), company.list
+(Company List), company.update (Company Update), company.delete (Company Delete),
+companyContact.add (CompanyContact Add), companyContact.remove (CompanyContact Remove),
+campaignContact.add (CampaignContact Add), campaignContact.remove (CampaignContact
+Remove), segmentContact.add (SegmentContact Add), segmentContact.remove (SegmentContact
+Remove), segmentEmail.send (SegmentEmail Send), trigger.listen (Listen (Incoming)).
+Default is contact.get.
+
+Access token
+Stored as oauth_access_token. Mautic OAuth access token. Sent as Authorization: Bearer.
+Token URL {origin}/oauth/v2/token. Do not put it on the input. Do not put the token on
+the query string. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Instance host
+Stored as instance_host. Hostname only (no https://), e.g. mautic.example.com. Required.
+HTTPS is assumed.
+Required. The value is text.
+Allowed values: text. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 30.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

@@ -1,36 +1,63 @@
-# Neo4j
+Neo4j
 
-Handler: `OfficialApiNode` via `api_spec.json`.
+What this node is for
+This node runs one Cypher statement against a Neo4j database that you host, using Neo4j Query API version 2.
 
-- **Docs:** https://neo4j.com/docs/query-api/current/query/
-- **Verified official HTTP:** `http://localhost:7474` (researched 2026-08-20)
-- **Auth:** `password` (password secret). HTTP Basic (`username` + `password`).
-- Customer owns the database / project. StudioQuack stores only the secret.
+How it works
+The node sends a POST to http://localhost:7474/db/{database}/query/v2. There is no address setting, so Neo4j must be reachable at that address and port. The body is a statement and a parameters object. The username and password are sent as HTTP basic authentication. They stay on the node. Do not put the password on the input.
 
-Verified 2026-08-20: official Query API `POST /db/{databaseName}/query/v2` on port 7474 (Aura uses https://<id>.databases.neo4j.io). Not Bolt. Replace `api_spec.baseUrl`.
+The call needs a database name and a statement. Put them on the input for this run. The node also stores Database, Statement, and Parameters for the same purpose.
 
-## Operations
+Neo4j returns HTTP 202 when it accepts the request, including when the statement itself fails. Authentication failure is HTTP 401. This node treats any HTTP status in the 200 range as success, so a failed statement can still show status ok. Read data for the query error. Neo4j also accepts notification filters, a max execution time, and transaction metadata. This node does not send those fields. A statement must be one line. JSON does not allow a raw line break inside the string. Replace line breaks with spaces.
 
-| operation | HTTP | Path |
-|---|---|---|
-| `cypher.run` | POST | `/db/{database}/query/v2` |
+Use parameters for values that come from people. Putting those values inside the statement text is how Cypher injection happens.
 
-## Config
+Input port: input
+This port is required. Send one object. Do not put the password here.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `password` | password | yes | Official credential |
-| `timeout_seconds` | number | no | Default 25 |
+database
+The Neo4j database name. Text. Required for the call. Example: neo4j.
 
-`api_spec.baseUrl` is static. OfficialApiNode does not substitute host. Point this file at your cluster origin when it is not the documented default.
+statement
+The Cypher statement. Text. Required for the call. Example: MATCH (n:Person) RETURN n LIMIT 10. Keep it on one line.
 
-## Ports
+parameters
+Values for the placeholders in the statement, such as a dollar name in the query. Object. Optional. Example: a JSON object with a name field. Leave it empty when the statement has no placeholders.
 
-`input` / `output` only. Failures: `{ error }` — never includes `password`.
+Output port: output
+You receive this object when Neo4j returns a successful HTTP status. That includes HTTP 202. On a connection or authentication failure the node raises an error instead.
 
-## Legal
+status
+Text. The word ok when the HTTP status is in the 200 range. Also check data, because a statement error can still arrive with status ok.
 
-- Customer is the controller of data they query or write.
-- Minimize: send only the SQL / rows / ids required for the step.
-- Provider terms apply on the caller account.
-- Official HTTP/SQL API only. No invented wire-over-HTTP proxy.
+http_status
+Number. The HTTP status from Neo4j. A normal query response is 202. An authentication failure is 401.
+
+data
+Object. The JSON body. A successful query has data.fields and data.values. The body can also include bookmarks, notifications, and an error when the statement failed. The password is never copied here.
+
+Settings
+
+Password
+Required. Stored as password. The Neo4j password, sent with the username as HTTP basic authentication. Store it as a secret.
+
+Username
+Required. Stored as username. The HTTP basic username.
+Default: neo4j.
+
+Database
+Optional. Stored as database. The database name used when the input does not send one. Example: neo4j. The call still needs a database name from the input or from this setting.
+
+Parameters
+Optional. Stored as parameters. A Cypher parameters object used when the input does not send one. Example: an object with a name field.
+
+Statement
+Optional. Stored as statement. The Cypher statement used when the input does not send one.
+
+Timeout Seconds
+Optional. Stored as timeout_seconds. How long to wait for the connection and the response.
+Default: 25 seconds. Zero or a negative number also uses 25.
+Allowed values: a positive number of seconds.
+
+When the call fails
+Check the error on the error boundary event, and also check data when status is ok. INVALID_INPUT means database or statement was missing. AUTH_FAILED means the username or password was rejected (HTTP 401). RATE_LIMITED means Neo4j refused the call for rate. An error named HTTP_ and a status code means Neo4j returned that status. REQUEST_FAILED means the call did not finish, including a timeout or a database that is not listening on localhost port 7474. If status is ok but the statement failed, the explanation is inside data, not in the boundary error.

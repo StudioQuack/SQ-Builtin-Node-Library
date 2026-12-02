@@ -1,38 +1,84 @@
-# InfluxDB
+INFLUXDB
 
-Handler: `OfficialApiNode` via `api_spec.json`.
+What this node is for
 
-- **Docs:** https://docs.influxdata.com/influxdb3/core/query-data/execute-queries/influxdb-v3-api/
-- **Verified official HTTP:** `http://localhost:8181` (researched 2026-08-20)
-- **Auth:** `token` (password secret). Bearer.
-- Customer owns the database / project. StudioQuack stores only the secret.
+This node runs a SQL query or an InfluxQL query against InfluxDB 3. The default host in the definition is http://localhost:8181, and you can point the settings at your own server.
 
-Verified 2026-08-20: official InfluxDB 3 `POST /api/v3/query_sql` and `/api/v3/query_influxql` on port 8181. Flux is not supported on v3. Line-protocol write is raw text — skipped (OfficialApiNode JSON-encodes bodies).
+How it works
 
-## Operations
+The node calls http://localhost:8181. The access token in settings is sent as a Bearer authorization header. Set the operation on the node, or send operation on the input to override it. A blank field is left out of the request. The reply is on the output port.
 
-| operation | HTTP | Path |
-|---|---|---|
-| `query.sql` | POST | `/api/v3/query_sql` |
-| `query.influxql` | POST | `/api/v3/query_influxql` |
+query.sql
+Sends POST http://localhost:8181/api/v3/query_sql. You must send db and q.
 
-## Config
+query.influxql
+Sends POST http://localhost:8181/api/v3/query_influxql. You must send db and q.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Default verb |
-| `token` | password | yes | Official credential |
-| `timeout_seconds` | number | no | Default 25 |
+Input port: input
 
-`api_spec.baseUrl` is static. OfficialApiNode does not substitute host. Point this file at your cluster origin when it is not the documented default.
+This port is required. Send one object. Per-operation fields. Do not put token here. Example: {"operation":"query.sql"}.
 
-## Ports
+operation
+Overrides config. EXACT: query.sql or query.influxql.
+Optional. Text.
+Allowed values: query.sql or query.influxql.
 
-`input` / `output` only. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted. 
+db
+Database name (official body db).
+Optional. Text. Required when you run query.sql or query.influxql.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## Legal
+q
+SQL or InfluxQL text (official body q).
+Optional. Text. Required when you run query.sql or query.influxql.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-- Customer is the controller of data they query or write.
-- Minimize: send only the SQL / rows / ids required for the step.
-- Provider terms apply on the caller account.
-- Official HTTP/SQL API only. No invented wire-over-HTTP proxy.
+params
+Bind parameters for parameterized SQL.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
+
+format
+json or jsonl or csv. Default json.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+Output port: output
+
+This port is required. You receive one object. Success: status=ok, http_status, data. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Exact 'ok' on HTTP 2xx.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
+
+http_status
+Upstream HTTP status code.
+Present when the result includes it. Number.
+Allowed values: A number.
+
+data
+Provider JSON body. Secrets never copied here.
+Present when the result includes it. Object.
+Allowed values: One object.
+
+Settings
+
+Operation
+Default operation when input.operation is blank. EXACT: query.sql or query.influxql.
+Required. Choice. Default is query.sql.
+Allowed values: query.sql or query.influxql.
+
+Token
+InfluxDB token (secret). Bearer.
+Required. Secret text.
+Allowed values: Secret text. Keep it in settings.
+
+Timeout Seconds
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 then 25.
+Optional. Number. Default is 25.
+Allowed values: A number. Leave it empty to omit it.
+
+When the call fails
+
+Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted. Check the credential in settings, the operation you chose, and every field that operation requires. A 401 or 403 means the credential is missing or not permitted. A 404 means an id or address does not match. A 429 means the provider rate limit was hit. A timeout means the provider did not answer inside the timeout setting. The error text leaves secrets out.

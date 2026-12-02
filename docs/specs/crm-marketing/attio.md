@@ -1,154 +1,445 @@
-# Attio
+ATTIO
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/attio/`
-- **Researched:** 2026-08-20
-- **Official API:** Attio REST API **v2** (`https://api.attio.com`, OpenAPI `info.version` **2.0.0**). JSON over HTTPS. People/company convenience paths exist under `/v2/objects/people|companies/records` as well as generic `/v2/objects/{object}/records`.
-- **Docs:** Overview https://docs.attio.com/rest-api/overview · Auth https://docs.attio.com/rest-api/guides/authentication · Rate limits https://docs.attio.com/rest-api/guides/rate-limiting · Webhooks https://docs.attio.com/rest-api/guides/webhooks · Records https://docs.attio.com/rest-api/endpoint-reference/records/create-a-record · Index https://docs.attio.com/llms.txt
-- **Auth:** `oauth2` (multi-workspace) or workspace API key (Bearer). Secrets: `clientSecret`, `workspaceToken` (and stored `accessToken`).
+What this node is for
 
-## Scope
+Official Attio REST API v2 (OpenAPI 2.0.0) at https://api.attio.com. Bearer workspace
+token (single-workspace API key). Prefer OAuth for multi-workspace apps, engine auth is
+Bearer only. person.upsert and company.upsert are PUT upsert-by-matching-attribute.
 
-One node for Attio CRM. Prefer **OAuth 2.0** for multi-workspace apps (`https://app.attio.com/oauth/token`); a single-workspace **API key** from developer settings is allowed. Scopes are set on the app or on the key (e.g. `record_permission:read-write`, `object_configuration:read`). Standard objects: people, companies, deals, users, workspaces. Lists hold **entries** that point at a parent record.
+How it works
 
-`person.upsert` / `company.upsert` map to official `PUT` upsert-by-matching-attribute (email/domain).
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the Api Key on the Authorization header, with the prefix Bearer.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `record.create` | POST | `/v2/objects/{object}/records` | Create; **throws** on unique-attribute conflict |
-| `record.get` | GET | `/v2/objects/{object}/records/{record_id}` | One record |
-| `record.update` | PATCH | `/v2/objects/{object}/records/{record_id}` | Append multiselect; use PUT to overwrite multiselect |
-| `record.search` | POST | `/v2/objects/{object}/records/query` plus `/v2/records/search` for fuzzy | Filter/sort query or cross-object search |
-| `record.delete` | DELETE | `/v2/objects/{object}/records/{record_id}` | Delete |
-| `person.upsert` | PUT | `/v2/objects/people/records` (upsert) | Match on `email_addresses` (or configured unique attr) |
-| `company.upsert` | PUT | `/v2/objects/companies/records` (upsert) | Match on `domains` |
-| `list.create` | POST | `/v2/lists` | Create a list (`workspace_access` / member access rules apply) |
-| `list.entry.create` | POST | `/v2/lists/{list}/entries` | Add a parent record to a list |
-| `list.entry.update` | PATCH | `/v2/lists/{list}/entries/{entry_id}` | Update entry attributes |
-| `list.entry.delete` | DELETE | `/v2/lists/{list}/entries/{entry_id}` | Remove from list |
-| `list.entry.search` | POST | `/v2/lists/{list}/entries/query` | Filter/sort entries |
-| `attribute.create` | POST | `/v2/objects/{object}/attributes` or `/v2/lists/{list}/attributes` | Create an attribute |
-| `attribute.archive` | PATCH | `/v2/{objects\|lists}/{id}/attributes/{attribute}` | Set `is_archived: true` (no attribute DELETE in v2 index) |
-| `selectOption.create` | POST | attribute options sub-resource | Add a select option |
-| `task.create` | POST | `/v2/tasks` | Create a task |
-| `task.update` | PATCH | `/v2/tasks/{task_id}` | `deadline_at`, `is_completed`, `linked_records`, `assignees` only |
-| `trigger.listen` | POST `/v2/webhooks` + inbound | Create webhook subscriptions; receive events on ingress | Same node, not a second node |
+Calls go to https://api.attio.com.
 
-## Configuration parameters
+Timeout Seconds limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `record.create` | no | Chooses the row above |
-| `auth` | select | yes | `apiKey` | no | `apiKey` or `oauth2` |
-| `workspaceToken` | password | if apiKey | | **yes** | Single-workspace access token (Bearer) |
-| `clientId` | string | if oauth2 | | no | App id from https://build.attio.com |
-| `clientSecret` | password | if oauth2 | | **yes** | App secret |
-| `accessToken` | password | oauth2 runtime | | **yes** | Stored Bearer after code exchange |
-| `scopes` | string | oauth2 | | no | Space-delimited scopes |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Attribute values as Attio typed objects |
-| `output` | OUTPUT | `{ status, resource }` or `{ error }` | Never echo tokens |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-FUNCTION ports: none.
+Operations
 
-## Input fields (by operation)
+record.create
+Create; throws on unique-attribute conflict. The node calls POST
+https://api.attio.com/v2/objects/{object}/records. Text in braces is filled from the
+setting or the input field with that name. Required: object and data. The body also
+includes values when those values are set. Placement: values is placed at data.values.
+The body is JSON.
 
-### `operation = record.create | record.get | record.update | record.delete | record.search`
+record.get
+One record. The node calls GET
+https://api.attio.com/v2/objects/{object}/records/{record_id}. Text in braces is filled
+from the setting or the input field with that name. Required: object and record_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `object` | string | yes | Slug or id (`people`, `companies`, `deals`, custom) |
-| `recordId` | string | get/update/delete | `record_id` |
-| `values` | object | create/update | Attribute slug → Attio value arrays |
-| `matchingAttribute` | string | no | Used only if implementer routes create to upsert |
-| `filter` / `sorts` / `limit` / `offset` | mixed | search | Query body for `POST .../records/query` |
-| `query` | string | fuzzy search | Text for `POST /v2/records/search` |
-| `objects` | string[] | fuzzy search | Restrict objects |
+record.update
+Append multiselect; use PUT to overwrite multiselect. The node calls PATCH
+https://api.attio.com/v2/objects/{object}/records/{record_id}. Text in braces is filled
+from the setting or the input field with that name. Required: object and record_id. The
+body also includes data and values when those values are set. Placement: values is
+placed at data.values. The body is JSON.
 
-### `operation = person.upsert | company.upsert`
+record.search
+Filter/sort query or cross-object search. The node calls POST
+https://api.attio.com/v2/objects/{object}/records/query. Text in braces is filled from
+the setting or the input field with that name. Required: object. The body also includes
+filter, sorts, limit, and offset when those values are set. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `values` | object | yes | Person: typically `email_addresses`, `name`. Company: `domains`, `name` |
-| `matchingAttribute` | string | no | Override unique attr (`email_addresses` / `domains`) |
+record.delete
+Delete. The node calls DELETE
+https://api.attio.com/v2/objects/{object}/records/{record_id}. Text in braces is filled
+from the setting or the input field with that name. Required: object and record_id.
 
-`avatar_url` / `logo_url` cannot be set via API (official note).
+person.upsert
+Match on email_addresses (or configured unique attr). The node calls PUT
+https://api.attio.com/v2/objects/people/records. Required: data. The body also includes
+email and name when those values are set. The query string includes matching_attribute.
+Placement: email is placed at data.values.email_addresses[0] and name is placed at
+data.values.name. The body is JSON.
 
-### `operation = list.create`
+company.upsert
+Match on domains. The node calls PUT https://api.attio.com/v2/objects/companies/records.
+Required: data. The body also includes name and domains when those values are set. The
+query string includes matching_attribute. Placement: name is placed at data.values.name
+and domains is placed at data.values.domains. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | List name |
-| `parentObject` | string | yes | Object slug the list holds |
-| `workspaceAccess` | string | yes | Must be `full-access` **or** a member with `full-access` |
+list.create
+Create a list (workspace_access and member access rules apply). The node calls POST
+https://api.attio.com/v2/lists. Required: data. The body also includes name,
+parent_object, and api_slug when those values are set. Placement: name is placed at
+data.name, parent_object is placed at data.parent_object, and api_slug is placed at
+data.api_slug. The body is JSON.
 
-### `operation = list.entry.create | list.entry.update | list.entry.delete | list.entry.search`
+list.entry.create
+Add a parent record to a list. The node calls POST
+https://api.attio.com/v2/lists/{list}/entries. Text in braces is filled from the setting
+or the input field with that name. Required: list. The body also includes data,
+parent_record_id, parent_object, and entry_values when those values are set. Placement:
+parent_record_id is placed at data.parent_record_id, parent_object is placed at
+data.parent_object, and entry_values is placed at data.entry_values. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `list` | string | yes | List id or slug |
-| `entryId` | string | update/delete | `entry_id` |
-| `parentRecordId` | string | create | Parent record |
-| `parentObject` | string | create | Parent object |
-| `entryValues` | object | no | List-specific attributes |
-| `filter` / `sorts` | mixed | search | Query body |
+list.entry.update
+Update entry attributes. The node calls PATCH
+https://api.attio.com/v2/lists/{list}/entries/{entry_id}. Text in braces is filled from
+the setting or the input field with that name. Required: list and entry_id. The body
+also includes data, parent_record_id, parent_object, and entry_values when those values
+are set. Placement: parent_record_id is placed at data.parent_record_id, parent_object
+is placed at data.parent_object, and entry_values is placed at data.entry_values. The
+body is JSON.
 
-### `operation = attribute.create | attribute.archive | selectOption.create`
+list.entry.delete
+Remove from list. The node calls DELETE
+https://api.attio.com/v2/lists/{list}/entries/{entry_id}. Text in braces is filled from
+the setting or the input field with that name. Required: list and entry_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target` | string | yes | `object` or `list` id/slug |
-| `apiSlug` / `title` / `type` | string | create | Attribute definition |
-| `attributeId` | string | archive/option | Attribute id |
-| `optionTitle` | string | selectOption.create | Option label |
+list.entry.search
+Filter/sort entries. The node calls POST
+https://api.attio.com/v2/lists/{list}/entries/query. Text in braces is filled from the
+setting or the input field with that name. Required: list. The body also includes
+filter, sorts, limit, and offset when those values are set. The body is JSON.
 
-### `operation = task.create | task.update`
+attribute.create
+Create an attribute. The node calls POST
+https://api.attio.com/v2/objects/{object}/attributes. Text in braces is filled from the
+setting or the input field with that name. Required: object. The body also includes
+data, title, api_slug, and type when those values are set. Placement: title is placed at
+data.title, api_slug is placed at data.api_slug, and type is placed at data.type. The
+body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `taskId` | string | update | Task id |
-| `content` | string | create | Task body |
-| `deadlineAt` | string | no | ISO datetime |
-| `isCompleted` | boolean | no | Completion |
-| `assignees` | string[] | no | Workspace member ids |
-| `linkedRecords` | object[] | no | Record references |
+attribute.archive
+Set is_archived: true (no attribute DELETE in v2 index). The node calls POST
+https://api.attio.com/v2/objects/{object}/attributes/{attribute_id}/archive. Text in
+braces is filled from the setting or the input field with that name. Required: object
+and attribute_id.
 
-### `operation = trigger.listen`
+selectOption.create
+Add a select option. The node calls POST
+https://api.attio.com/v2/objects/{object}/attributes/{attribute_id}/options. Text in
+braces is filled from the setting or the input field with that name. Required: object
+and attribute_id. The body also includes data and title when those values are set.
+Placement: title is placed at data.title. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `targetUrl` | string | when registering | Ingress URL (`POST /v2/webhooks`) |
-| `subscriptions` | object[] | when registering | Event types (record.created, …) |
-| *(inbound)* | object | listen | Webhook body; verify Attio signature per webhooks guide |
+task.create
+Create a task. The node calls POST https://api.attio.com/v2/tasks. Required: data. The
+body also includes content, format, deadline_at, is_completed, and assignees when those
+values are set. Placement: content is placed at data.content, format is placed at
+data.format, deadline_at is placed at data.deadline_at, is_completed is placed at
+data.is_completed, and assignees is placed at data.assignees. The body is JSON.
 
-## Output fields (by operation)
+task.update
+deadline_at, is_completed, linked_records, assignees only. The node calls PATCH
+https://api.attio.com/v2/tasks/{task_id}. Text in braces is filled from the setting or
+the input field with that name. Required: task_id. The body also includes data, content,
+format, deadline_at, is_completed, and assignees when those values are set. Placement:
+content is placed at data.content, format is placed at data.format, deadline_at is
+placed at data.deadline_at, is_completed is placed at data.is_completed, and assignees
+is placed at data.assignees. The body is JSON.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `resource` | object | CRUD | `{ data: { id, values, ... } }` |
-| `data` | array | list/search | Records or entries |
-| `event` | object | listen | Inbound webhook |
-| `error` | object | 4xx/5xx | `{ code, message, status, type }` — no tokens, no emails |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-## Legal
+Input port: input
 
-- Attio developer terms via https://attio.com and the developer platform. OAuth apps are registered at https://build.attio.com.
-- Rate limits: **100 rps read**, **25 rps write**. `429` + `Retry-After`. List-records / list-entries also have **score-based** limits (per-query complexity and 10s sliding window).
-- CRM PII (people, emails, notes, tasks). **(a)** Minimize attributes in `values`. **(b)** Customer owns the Attio workspace and is the controller. **(c)** StudioQuack does not accept Attio ToS on their behalf. **(d)** Never log Bearer tokens or attribute values.
-- Official-API-first: `api.attio.com` only. SQL endpoint is Enterprise-only — out of this node’s catalog ops.
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put secrets here.
 
-## Implementation notes
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: record.create (Record Create), record.get (Record Get), record.update
+(Record Update), record.search (Record Search), record.delete (Record Delete),
+person.upsert (Person Upsert), company.upsert (Company Upsert), list.create (List
+Create), list.entry.create (List Entry Create), list.entry.update (List Entry Update),
+list.entry.delete (List Entry Delete), list.entry.search (List Entry Search),
+attribute.create (Attribute Create), attribute.archive (Attribute Archive),
+selectOption.create (SelectOption Create), task.create (Task Create), task.update (Task
+Update), trigger.listen (Listen (Incoming)). Default is record.create.
 
-- JDK `HttpClient` only. `Authorization: Bearer`. `Content-Type: application/json`.
-- Timeouts: connect 10s, read 30s. Body cap 1 MiB.
-- Retry: 429/5xx, max 3, honor `Retry-After`. Separate read vs write token buckets (100 / 25 rps).
-- Errors: 4xx/5xx → `{ error }` on OUTPUT. Unique-attribute conflicts on `record.create` are 400-class — operators should use upsert ops.
-- Webhook signatures: verify before dispatching `listen`. Registration is `trigger` behaviour on the same node.
+object
+Object slug or id for record operations, attribute operations, selectOption.create.
+Example: people. Required for record.create, record.get, record.update, record.search,
+record.delete, attribute.create, attribute.archive, and selectOption.create.
+Optional. The value is text.
+Allowed values: common: people, companies, deals, or a custom slug. Leave it empty to
+omit it.
+
+data
+Attio data envelope escape hatch. Purpose fields merge into data and data.values via
+bodyMap and win on conflict. Custom attributes stay in values or here. Example:
+{"values":{"job_title":["Engineer"]}}. Required for record.create, person.upsert,
+company.upsert, list.create, and task.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+values
+Record attribute map for record.create/update. Nested as data.values. Keys are attribute
+slugs. On person/company upsert use email/name/domains (or the data escape hatch),
+values is not sent on those ops. Example: {"email_addresses":["ada@example.com"]}. Used
+when the operation is record.create and record.update. On record.create the node places
+it at data.values. On record.update the node places it at data.values.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+email
+Person email on person.upsert. Nested as data.values.email_addresses[0] (Attio accepts a
+string). Example: ada@example.com. Used when the operation is person.upsert. On
+person.upsert the node places it at data.values.email_addresses[0].
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+name
+Person/company name (data.values.name) on person.upsert and company.upsert, or list name
+(data.name) on list.create. Example: Ada Lovelace. Used when the operation is
+person.upsert, company.upsert, and list.create. On person.upsert the node places it at
+data.values.name. On company.upsert the node places it at data.values.name. On
+list.create the node places it at data.name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+domains
+Company domains on company.upsert. Nested as data.values.domains. Example:
+["example.com"]. Used when the operation is company.upsert. On company.upsert the node
+places it at data.values.domains.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+parent_object
+List parent object slug on list.create and list.entry.create/update. Nested as
+data.parent_object. Example: people. Used when the operation is list.create,
+list.entry.create, and list.entry.update. On list.create the node places it at
+data.parent_object. On list.entry.create the node places it at data.parent_object. On
+list.entry.update the node places it at data.parent_object.
+Optional. The value is text.
+Allowed values: common: people, companies, deals. Leave it empty to omit it.
+
+api_slug
+API slug on list.create or attribute.create. Nested as data.api_slug. Example:
+hot_leads. Used when the operation is list.create and attribute.create. On list.create
+the node places it at data.api_slug. On attribute.create the node places it at
+data.api_slug.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+parent_record_id
+Parent record UUID on list.entry.create/update. Nested as data.parent_record_id.
+Example: 0f8c3e2a-. Used when the operation is list.entry.create and list.entry.update.
+On list.entry.create the node places it at data.parent_record_id. On list.entry.update
+the node places it at data.parent_record_id.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+entry_values
+List-entry attribute values on list.entry.create/update. Nested as data.entry_values.
+Example: {"stage":["Qualified"]}. Used when the operation is list.entry.create and
+list.entry.update. On list.entry.create the node places it at data.entry_values. On
+list.entry.update the node places it at data.entry_values.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+title
+Attribute or select-option title on attribute.create and selectOption.create. Nested as
+data.title. Example: Industry. Used when the operation is attribute.create and
+selectOption.create. On attribute.create the node places it at data.title. On
+selectOption.create the node places it at data.title.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+type
+Attribute type on attribute.create. Nested as data.type. Example: text. Used when the
+operation is attribute.create. On attribute.create the node places it at data.type.
+Optional. The value is text.
+Allowed values: common: text, number, date, timestamp, checkbox, email-address, domain,
+select. Leave it empty to omit it.
+
+content
+Task text on task.create/update (max 2000). Nested as data.content. Example: Follow up
+Monday. Used when the operation is task.create and task.update. On task.create the node
+places it at data.content. On task.update the node places it at data.content.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+format
+Task content format on task.create/update. Nested as data.format. Example: plaintext.
+Used when the operation is task.create and task.update. On task.create the node places
+it at data.format. On task.update the node places it at data.format.
+Optional. The value is text.
+Allowed values: plaintext, markdown. Leave it empty to omit it.
+
+deadline_at
+Task deadline ISO-8601 on task.create/update. Nested as data.deadline_at. Example:
+2026-12-01T17:00:00.000Z. Used when the operation is task.create and task.update. On
+task.create the node places it at data.deadline_at. On task.update the node places it at
+data.deadline_at.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+is_completed
+Task completed flag on task.create/update. Nested as data.is_completed. Example: false.
+Used when the operation is task.create and task.update. On task.create the node places
+it at data.is_completed. On task.update the node places it at data.is_completed.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+assignees
+Task actor array on task.create/update. Nested as data.assignees. Example:
+[{"referenced_actor_type":"workspace-member", "referenced_actor_id":"."}]. Used when the
+operation is task.create and task.update. On task.create the node places it at
+data.assignees. On task.update the node places it at data.assignees.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+record_id
+Record UUID for record.get/update/delete. Example: 0f8c3e2a-. Required for record.get,
+record.update, and record.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+filter
+Attio filter object for record.search and list.entry.search. Example:
+{"email_addresses":{"email_address":{"eq":"ada@example.com"}}}. Used when the operation
+is record.search and list.entry.search.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+sorts
+Sort array for record.search and list.entry.search. Example: [{"attribute":"created_at",
+"direction":"desc"}]. Used when the operation is record.search and list.entry.search.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+limit
+Page size for record.search and list.entry.search. Positive integer, Attio caps apply.
+Example: 50. Used when the operation is record.search and list.entry.search.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+offset
+Offset for record.search and list.entry.search. Example: 0. Used when the operation is
+record.search and list.entry.search.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+matching_attribute
+Unique attribute slug used as the upsert match query on person.upsert and
+company.upsert. Example: email_addresses. Used when the operation is person.upsert and
+company.upsert.
+Optional. The value is text.
+Allowed values: common: email_addresses, domains. Leave it empty to omit it.
+
+list
+List id or slug for list.entry operations. Example: hot_leads. Required for
+list.entry.create, list.entry.update, list.entry.delete, and list.entry.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+entry_id
+List entry UUID for list.entry.update/delete. Example: 0f8c3e2a-. Required for
+list.entry.update and list.entry.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+attribute_id
+Attribute id or slug for attribute.archive and selectOption.create. Example: industry.
+Required for attribute.archive and selectOption.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+task_id
+Task UUID for task.update. Allowed body fields: deadline_at, is_completed,
+linked_records, assignees, content, format. Required for task.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+HTTP status.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON body. Minimize retained PII. Records or entries.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: record.create (Record Create), record.get (Record Get), record.update
+(Record Update), record.search (Record Search), record.delete (Record Delete),
+person.upsert (Person Upsert), company.upsert (Company Upsert), list.create (List
+Create), list.entry.create (List Entry Create), list.entry.update (List Entry Update),
+list.entry.delete (List Entry Delete), list.entry.search (List Entry Search),
+attribute.create (Attribute Create), attribute.archive (Attribute Archive),
+selectOption.create (SelectOption Create), task.create (Task Create), task.update (Task
+Update), trigger.listen (Listen (Incoming)). Default is record.create.
+
+Api Key
+Stored as api_key. Workspace API token (developer settings) or OAuth access token.
+Authorization: Bearer. Admin API keys are 64 characters, partial copy causes HTTP 401.
+This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout Seconds
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

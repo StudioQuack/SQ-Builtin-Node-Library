@@ -1,171 +1,294 @@
-# BigCommerce
+BIGCOMMERCE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/bigcommerce/`
-- **Researched:** 2026-08-20
-- **Official API:** BigCommerce REST Management API — **Catalog v3** for products, **Customers v3**, **Orders v2** (orders have no v3 Management replacement as of this date), **Webhooks v3**.
-- **Docs:** Catalog products: https://docs.bigcommerce.com/docs/rest-catalog/products — Customers: https://developer.bigcommerce.com/docs/rest-management/customers — Orders: https://developer.bigcommerce.com/docs/rest-management/orders — Webhooks: https://docs.bigcommerce.com/developer/docs/integrations/webhooks/overview — Rate limits: https://developer.bigcommerce.com/docs/start/best-practices/api-rate-limits — Auth: https://developer.bigcommerce.com/
-- **Auth:** Store API account — secret binding: `access_token` (`X-Auth-Token`). `X-Auth-Client` is not required (deprecated 2020-10-09).
+What this node is for
 
-## Scope
+This node is for BigCommerce. BigCommerce Management API, Catalog v3, Orders v2, Webhooks v3.
+BigCommerce REST: Catalog v3, Orders v2, Customers v3.
+Header X-Auth-Token.
+Path includes store_hash.
 
-One node for a merchant-owned BigCommerce store. Host is always `https://api.bigcommerce.com` (not the storefront). Path includes `{store_hash}`. The customer owns the store and the API account.
+How it works
 
-Storefront webhooks are the `trigger` operation on this same node (`POST /v3/hooks`). Callback payloads are **id-only**; the handler (or a following step) must `order_get` / `product_get` for full records.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the X-Auth-Token header.
+The base address is https://api.bigcommerce.com/stores.
+Choosing trigger waits for an incoming webhook and does not use the input port.
 
-Card capture is **not** this node. Cross-ref Finance PSP nodes in `docs/catalog/finance-accounting.md`.
+Operations
 
-## Operations (`operation` config values)
+product_list
+GET https://api.bigcommerce.com/stores/{store_hash}/v3/catalog/products
+Required fields: none.
+Query fields: limit, page, sku, name, is_visible.
 
-Base: `https://api.bigcommerce.com/stores/{store_hash}`.
+product_get
+GET https://api.bigcommerce.com/stores/{store_hash}/v3/catalog/products/{product_id}
+Required fields: product_id.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `product_list` | GET | `/v3/catalog/products` | Paginated catalog (`limit` ≤ 250) |
-| `product_get` | GET | `/v3/catalog/products/{product_id}` | One product |
-| `product_create` | POST | `/v3/catalog/products` | Create a product |
-| `order_list` | GET | `/v2/orders` | Paginated orders (**v2**) |
-| `order_get` | GET | `/v2/orders/{id}` | One order (**v2**) |
-| `order_update` | PUT | `/v2/orders/{id}` | Update status, staff notes, billing/shipping |
-| `customer_get` | GET | `/v3/customers?id:in={id}` | Customers v3 is filter-based; there is no `/customers/{id}` singleton |
-| `trigger` | POST/GET/PUT/DELETE | `/v3/hooks` / `/v3/hooks/{id}` | Subscribe, list, update, delete webhooks |
+product_create
+POST https://api.bigcommerce.com/stores/{store_hash}/v3/catalog/products
+Required fields: name, type, weight, price.
+Body fields: name, type, weight, price, sku, description, categories, brand_id, brand_name, inventory_level, sale_price, cost_price, retail_price, is_visible.
 
-Omitted: Catalog GraphQL Storefront API (shopper), B2B Edition host `api-b2b.bigcommerce.com`.
+order_list
+GET https://api.bigcommerce.com/stores/{store_hash}/v2/orders
+Required fields: none.
+Query fields: limit, page, status_id.
 
-## Configuration parameters
+order_get
+GET https://api.bigcommerce.com/stores/{store_hash}/v2/orders/{id}
+Required fields: id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `order_get` | no | Chooses the row above |
-| `store_hash` | string | yes | | no | Permanent store id from the API path (`stores/{store_hash}`). Alphanumeric; reject slashes |
-| `access_token` | password | yes | | yes | API account token. Header `X-Auth-Token` |
-| `timeout_seconds` | number | no | `25` | no | Per-request timeout |
+order_update
+PUT https://api.bigcommerce.com/stores/{store_hash}/v2/orders/{id}
+Required fields: id.
+Body fields: status_id, staff_notes, customer_message, customer_id, payment_method, billing_address, shipping_addresses, is_deleted.
 
-## Ports
+customer_get
+GET https://api.bigcommerce.com/stores/{store_hash}/v3/customers
+Required fields: none.
+Query fields: id:in, email:in, limit, page, include.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Secrets never on this port |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+trigger
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-FUNCTION ports: none.
 
-## Input fields (by operation)
+Input port: input
 
-### `operation = product_list`
+This port is required. Send one object. Do not put secrets on this port.
+One official API operation.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Default `1` |
-| `limit` | number | no | Default `50`, max `250` |
-| `sku` | string | no | Filter |
-| `name` | string | no | Filter |
-| `is_visible` | boolean | no | Visibility |
-| `keyword` | string | no | Keyword search |
-| `include` | string | no | Comma list e.g. `variants,images,custom_fields` |
+operation
+Optional. Text. Official API verb. Example: product_create.
+Allowed values:
+product_list (Product List)
+product_get (Product Get)
+product_create (Product Create)
+order_list (Order List)
+order_get (Order Get)
+order_update (Order Update)
+customer_get (Customer Get)
+trigger (Trigger (Incoming))
+Leave this blank to use the Operation setting.
 
-### `operation = product_get`
+id
+Optional. Text. Order id for order_get / order_update path {id}. Example: 100.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is order_get or order_update.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `product_id` | number | yes | Catalog product id |
-| `include` | string | no | Sub-resources |
+limit
+Optional. A number. Page size for product_list, order_list, customer_get. Example: 50.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_list as query, order_list as query, customer_get as query.
 
-### `operation = product_create`
+page
+Optional. A number. Page number for product_list, order_list, customer_get. Example: 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_list as query, order_list as query, customer_get as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Product name |
-| `type` | string | yes | `physical` / `digital` |
-| `weight` | number | when physical | Weight |
-| `price` | number | yes | Price |
-| `sku` | string | no | SKU |
-| `description` | string | no | HTML description |
-| `is_visible` | boolean | no | Storefront visibility |
-| `inventory_level` | number | no | Stock |
-| `inventory_tracking` | string | no | `none` / `product` / `variant` |
-| `categories` | array | no | Category ids |
-| `brand_id` | number | no | Brand |
+product_id
+Optional. A number. product_get path {product_id}. Example: 77.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Required when the operation is product_get.
 
-### `operation = order_list`
+status_id
+Optional. A number. order_list query filter and order_update body status id. Example: 11 (Awaiting Fulfillment).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on order_list as query, order_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Default `1` |
-| `limit` | number | no | Default `50`, max `250` |
-| `min_id` / `max_id` | number | no | Id window |
-| `min_date_created` / `max_date_created` | string | no | RFC 2822 or ISO date |
-| `status_id` | number | no | Status id |
-| `customer_id` | number | no | Customer |
-| `email` | string | no | Customer email filter |
+id:in
+Optional. Text. customer_get query id:in (comma-separated customer ids).
+Allowed values: text. Leave it empty to omit it.
+Also sent on customer_get as query.
 
-### `operation = order_get`
+name
+Optional. Text. product_create required unique product name. product_list query filter. Example: Studio mug.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is product_create.
+Also sent on product_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Order id |
+type
+Optional. Text. product_create required type. Example: physical.
+Allowed values: physical or digital.
+Required when the operation is product_create.
 
-### `operation = order_update`
+weight
+Optional. A number. product_create required weight in the store's unit. Example: 4.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Required when the operation is product_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Order id |
-| `status_id` | number | no | New status |
-| `staff_notes` | string | no | Internal notes |
-| `customer_message` | string | no | Message |
-| `billing_address` | object | no | Address fields |
-| `shipping_addresses` | array | no | Address updates (v2 nested resource — prefer status updates here) |
+price
+Optional. A number. product_create required price (tax included or excluded per store settings). Example: 10.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Required when the operation is product_create.
 
-### `operation = customer_get`
+sku
+Optional. Text. product_create SKU (unique). product_list query filter. Example: MUG-001.
+Allowed values: text. Leave it empty to omit it.
+Also sent on product_list as query, product_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Customer id (sent as `id:in`) |
-| `include` | string | no | e.g. `addresses,formfields` |
+description
+Optional. Text. product_create HTML description.
+Allowed values: text. Leave it empty to omit it.
+Also sent on product_create as body.
 
-### `operation = trigger`
+categories
+Optional. A list. product_create category id array. Required when Catalog V2 product experience is enabled. Example: [23,21].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on product_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | select | yes | `subscribe` / `unsubscribe` / `list` / `update` |
-| `scope` | string | when subscribe | Core: `store/order/created`, `store/order/updated`, `store/order/statusUpdated`, `store/product/created`, `store/product/updated`, `store/product/deleted`, `store/customer/created`, `store/customer/updated`, `store/customer/deleted` |
-| `destination` | string | when subscribe | HTTPS URL on **port 443 only** (custom ports unsupported) |
-| `is_active` | boolean | no | Default `true` |
-| `headers` | object | no | Extra callback headers (do not put store tokens here; use a dedicated ingress secret) |
-| `id` | number | when unsubscribe/update | Hook id |
-| `page` / `limit` | number | when list | Pagination |
+brand_id
+Optional. A number. product_create existing brand id. Alternative to brand_name.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_create as body.
 
-## Output fields (by operation)
+brand_name
+Optional. Text. product_create brand name (created if missing). Alternative to brand_id.
+Allowed values: text. Leave it empty to omit it.
+Also sent on product_create as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok` |
-| `product` | object | product get/create | `id`, `name`, `sku`, `price`, `inventory_level`, `is_visible` |
-| `products` | array | `product_list` | `data` array from v3 envelope |
-| `meta` | object | v3 lists | Pagination `meta.pagination` |
-| `order` | object | order get/update | v2 order: `id`, `status_id`, `status`, `total_inc_tax`, `customer_id`, `billing_address`, `date_created` |
-| `orders` | array | `order_list` | v2 array (no `data` wrapper) |
-| `customer` | object | `customer_get` | First match: `id`, `email`, `first_name`, `last_name` (PII; do not log) |
-| `webhook` | object | `trigger` subscribe/update | `id`, `scope`, `destination`, `is_active` |
-| `webhooks` | array | `trigger` list | Hook summaries |
-| `rate_limit_requests_left` | string | when header present | `X-Rate-Limit-Requests-Left` |
-| `error` | string | failure | Mapped error. Never tokens |
+inventory_level
+Optional. A number. product_create current inventory (when inventory_tracking is on). Example: 50.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_create as body.
 
-## Legal
+sale_price
+Optional. A number. product_create sale price override.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_create as body.
 
-- BigCommerce Incorporated Terms / API terms: linked from https://developer.bigcommerce.com/docs/start/best-practices/api-rate-limits (“BigCommerce: Incorporated terms - API terms”). Merchant ToS: https://www.bigcommerce.com/terms/
-- Rate limits (published): OAuth quota refreshed every **30 seconds**. **Plus & Standard: 150 / 30s** (20k/hour). **Pro: 450 / 30s** (60k/hour). Enterprise by plan/resource. All apps on a store **share** the store quota. Headers: `X-Rate-Limit-Time-Window-Ms`, `X-Rate-Limit-Time-Reset-Ms`, `X-Rate-Limit-Requests-Quota`, `X-Rate-Limit-Requests-Left`. HTTP **429** — wait `X-Rate-Limit-Time-Reset-Ms` (or `Retry-After`). A 429 **without** those headers means platform overload; retry later.
-- Webhooks: max 10 hooks per `store_id`+`client_id`+`scope`. Destination port 443 only. Inactive after 90 days. Deleted on app uninstall / API account delete. Retry window ~48 hours then `is_active=false`.
-- PII: orders and customers include emails and addresses. Callback payloads are light (ids) — still treat follow-up GETs as PII.
-- PCI: no PAN. Cross-ref `docs/catalog/finance-accounting.md`.
-- Official-API-first: `api.bigcommerce.com` only. No control-panel scrape.
+cost_price
+Optional. A number. product_create cost price (not displayed).
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_create as body.
 
-## Implementation notes
+retail_price
+Optional. A number. product_create retail/MSRP shown on the product page.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_create as body.
 
-- JDK HTTP only. Headers: `X-Auth-Token`, optional `X-Auth-Client`, `Accept: application/json`, `Content-Type: application/json`.
-- Timeout 25s. Body cap 8 MiB. Product list `limit` cap 250.
-- v3 responses wrap `{ data, meta }`; v2 orders return a raw array/object. Normalize onto OUTPUT without leaking headers that contain tokens.
-- HTTP 4xx/5xx → `{ error }` (`401`, `403`, `404`, `422`, `429`, `5xx`). Never throw past dispatch. Retry 429 once after `X-Rate-Limit-Time-Reset-Ms` (usleep that many ms; cap wait at 30s).
-- `trigger`: destination = env message-event ingress. Respond 200 immediately. Deduplicate using payload `hash`. Then `order_get` / `product_get` as needed.
-- Never log `access_token`, client secrets, emails, or addresses. Log method, path, status, resource ids, remaining quota.
+is_visible
+Optional. Yes or no. product_create visibility. product_list query filter. Example: true.
+Allowed values: yes or no.
+Also sent on product_list as query, product_create as body.
+
+staff_notes
+Optional. Text. order_update staff-only notes.
+Allowed values: text. Leave it empty to omit it.
+Also sent on order_update as body.
+
+customer_message
+Optional. Text. order_update customer-facing message / order comment.
+Allowed values: text. Leave it empty to omit it.
+Also sent on order_update as body.
+
+customer_id
+Optional. A number. order_update customer id. Example: 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on order_update as body.
+
+payment_method
+Optional. Text. order_update payment method label. Example: Manual.
+Allowed values: text. Leave it empty to omit it.
+Also sent on order_update as body.
+
+billing_address
+Optional. An object. order_update billing address {first_name,last_name,street_1,city,state,zip,country,country_iso2}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on order_update as body.
+
+shipping_addresses
+Optional. A list. order_update shipping address objects.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on order_update as body.
+
+is_deleted
+Optional. Yes or no. order_update archive flag. true archives the order.
+Allowed values: yes or no.
+Also sent on order_update as body.
+
+email:in
+Optional. Text. customer_get query email:in (comma-separated emails). Example: ada@example.com.
+Allowed values: text. Leave it empty to omit it.
+Also sent on customer_get as query.
+
+include
+Optional. Text. customer_get query include. Example: addresses,storecredit.
+Allowed values: text. Leave it empty to omit it.
+Also sent on customer_get as query.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+status=ok + data on 2xx.
+Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status. Never includes secrets.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body. May contain order PII, do not log values.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+product_list (Product List)
+product_get (Product Get)
+product_create (Product Create)
+order_list (Order List)
+order_get (Order Get)
+order_update (Order Update)
+customer_get (Customer Get)
+trigger (Trigger (Incoming))
+Default: product_list.
+Choosing trigger waits for an incoming webhook and does not use the input port.
+
+Access Token
+Required. Secret text. StudioQuack secret. Auth type header. Never log. Customer owns the merchant account.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Store Hash
+Required. Text. Store hash from the control panel.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Per-request HTTP timeout seconds (connect + read).
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

@@ -1,108 +1,129 @@
-# Loop Returns
+LOOP RETURNS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/loop-returns/`
-- **Researched:** 2026-08-20
-- **Official API:** Loop Returns API **v1** (`https://api.loopreturns.com/api/v1`)
-- **Docs:** https://docs.loopreturns.com/api-reference/getting-started (canonical as of 2026-08-20; `developers.loopreturns.com` is the older hostname). Auth: https://docs.loopreturns.com/api-reference/authentication. Webhooks: https://docs.loopreturns.com/webhook-reference/getting-started
-- **Auth:** api_key — secret binding: `api_key` (header `X-Authorization`). Webhook HMAC secret: `webhook_secret`
+What this node is for
 
-## Scope
+This node is for Loop Returns. Loop Returns API v1.
+Shopify-centric returns.
+Header X-Authorization.
+Never log buyer PII.
+Loop's documentation uses a dated version in the path and says the name v1 is an alias for an older dated version. This node calls the base address in the definition, https://api.loopreturns.com/api/v1, and sends the key in the X-Authorization header.
 
-One node for Loop’s Shopify-centric returns platform (also used on other commerce stacks via Loop’s commerce APIs). The customer owns the Loop shop and API key. Starting verbs: list/get/process returns, plus `trigger` for Loop webhooks on **this same node** (not a second node).
+How it works
 
-Do not scrape the Loop Admin or customer portal. Card capture is not this node — refunds/exchanges are Loop outcomes against the merchant’s commerce provider.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the X-Authorization header.
+The base address is https://api.loopreturns.com/api/v1.
+Choosing trigger waits for an incoming webhook and does not use the input port.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `return_list` | GET | `/warehouse/return/list` | Paginated detailed returns in a time window (max 120 days; default last 24 h if `from`/`to` omitted) |
-| `return_get` | GET | `/warehouse/return/details` | One return by `return_id`, commerce `order_id`, or `order_name` |
-| `return_process` | POST | `/warehouse/return/{id}/process` | Queue processing (archive + fulfill remaining outcomes). **200 means queued**, not finished |
-| `trigger` | inbound POST | Loop webhook → StudioQuack ingress | Listen for Loop topics (`return.created`, `return.updated`, `return.closed`, `label.*`, `restock.requested`, `giftcard.requested`, `shipment.processed`, …) |
+return_list
+GET https://api.loopreturns.com/api/v1/warehouse/return/list
+Required fields: none.
+Query fields: from, to, page.
 
-Base origin: `https://api.loopreturns.com/api/v1`. Programmatic webhook CRUD is `POST/GET/PATCH/DELETE /webhooks` and currently requires **OAuth 2.0** + `developer_tools` scope; merchants may also create subscriptions in Loop Admin. This node’s `trigger` verifies inbound payloads; optional `webhook_register` is out of starting ops.
+return_get
+GET https://api.loopreturns.com/api/v1/warehouse/return/details
+Required fields: none.
+Query fields: return_id, order_id, order_name.
 
-## Configuration parameters
+return_process
+POST https://api.loopreturns.com/api/v1/warehouse/return/{id}/process
+Required fields: id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `return_list` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Loop API key (`X-Authorization`). Needs `returns` scope for list/get/process. Never on INPUT |
-| `webhook_secret` | password | no | empty | yes | HMAC secret from Loop Developer Tools. Required for `trigger` verify |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1 s |
+trigger
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-## Ports
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. Return payloads include shopper PII — do not log |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` / `webhook_secret` |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Do not put secrets on this port.
+One official API operation.
 
-## Input fields (by operation)
+operation
+Optional. Text. Official API verb.
+Allowed values: return_list (Return List), return_get (Return Get), return_process (Return Process), or trigger (Trigger (Incoming)).
 
-### `operation = return_list`
+id
+Optional. Text. Return id path for return_process.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is return_process.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `from` | string | no | Window start (ISO). With `to`, span ≤ 120 days |
-| `to` | string | no | Window end |
-| `state` | string | no | Filter. Default provider behavior: open, closed, expired |
-| `page` | number | no | Pagination page |
-| `page_size` | number | no | Page size as Loop documents |
+from
+Optional. Text. Start date for return_list. Example: 2026-01-01.
+Allowed values: text. Leave it empty to omit it.
+Also sent on return_list as query.
 
-### `operation = return_get`
+to
+Optional. Text. End date for return_list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on return_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `return_id` | number | conditional | Loop return id (one of return_id / order_id / order_name) |
-| `order_id` | number | conditional | Commerce (e.g. Shopify) order id |
-| `order_name` | string | conditional | Commerce order name |
-| `currency_type` | string | no | `shop` \| `presentment` |
+page
+Optional. A number. Page for return_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on return_list as query.
 
-### `operation = return_process`
+return_id
+Optional. Text. Return id query for return_get.
+Allowed values: text. Leave it empty to omit it.
+Also sent on return_get as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `return_id` | number | yes | Path `{id}` |
+order_id
+Optional. Text. Order id query for return_get.
+Allowed values: text. Leave it empty to omit it.
+Also sent on return_get as query.
 
-### `operation = trigger`
+order_name
+Optional. Text. Order name query for return_get. Example: 1042.
+Allowed values: text. Leave it empty to omit it.
+Also sent on return_get as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `headers` | object | yes | Inbound headers including `X-Loop-Signature` |
-| `raw_body` | string | yes | **Exact** raw POST body for HMAC (do not re-serialize JSON) |
-| `topic` | string | no | Expected Loop topic for filtering |
+Output port: output
 
-## Output fields (by operation)
+This port is required. You receive one object when the call succeeds.
+status=ok + data on 2xx.
+Inbound webhook events (:listen) emit normalized event data on output.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx / verified trigger | `ok` |
-| `returns` | array | `return_list` | Return summaries (ids, state, order refs). Strip emails from logs |
-| `return` | object | `return_get` | Full return JSON capped by body limit |
-| `queued` | boolean | `return_process` | Provider queued processing |
-| `event` | object | `trigger` | `{ topic, trigger, return_id, … }` — no raw PII in logs |
-| `error` | string | failure | Actionable, no secrets |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx/timeout |
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-## Legal
+http_status
+Returned when the call succeeds. A number. Provider HTTP status. Never includes secrets.
+Allowed values: a number.
 
-- Docs / ToS: merchant Loop contract; API: https://docs.loopreturns.com/api-reference/getting-started
-- Rate limit: **300 requests per minute per API key**. HTTP 429 → pause; do not tight-loop.
-- Shopper name, email, address, and return photos are PII. GDPR/CCPA: merchant is controller; Loop is processor per their DPA.
-- Shopify-centric: also obey Shopify API / app terms when the shop is on Shopify.
-- Official-API-first: no scrape of admin.loopreturns.com or the returns portal.
+data
+Returned when the call succeeds. An object. Parsed JSON body. May contain order PII, do not log values.
+Allowed values: an object.
 
-## Implementation notes
+Settings
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Header: `X-Authorization: {api_key}`, `Accept: application/json`. Empty key → `{ error }` — no HTTP.
-- Response body cap **1_000_000** bytes. Timeout default 30 s (floor 1).
-- `trigger`: HMAC-SHA256 of **raw body** with `webhook_secret`, Base64; compare to `X-Loop-Signature` (constant-time). Mismatch → `{ error }` HTTP 401 to Loop conceptually; do not process. Loop expects 200/202/204 within **10 s**. Ten consecutive failures deactivate the webhook in Loop Admin.
-- Logs: operation, return id, HTTP status, sizes — never API key, signature, shopper email, or return body text.
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: return_list (Return List), return_get (Return Get), return_process (Return Process), or trigger (Trigger (Incoming)).
+Default: return_list.
+Choosing trigger waits for an incoming webhook and does not use the input port.
+
+Api Key
+Required. Secret text. StudioQuack secret. Auth type header. Never log. Customer owns the merchant account.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Per-request HTTP timeout seconds (connect + read).
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

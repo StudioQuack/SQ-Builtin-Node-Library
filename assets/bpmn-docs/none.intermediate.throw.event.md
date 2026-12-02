@@ -1,46 +1,47 @@
-# None Throw
+NONE THROW
 
-## Overview
+What this node is for
+BPMN None Intermediate Throw Event: a pass-through / documentation point on the sequence
+flow. It does not correlate a message, signal, escalation, compensation, or link; the
+token continues with the inbound context.
 
-None Throw (`none.intermediate.throw.event`) is the BPMN 2.0 None Intermediate Throw Event. Template version 1.0.0. Category: BPMN Events. Node type: `intermediate`.
+How it works
+Exact value set: engine-managed throw with bpmnType none.intermediate.throw.event.
+Example: place after a milestone label in the diagram to mark "payment authorized"
+without changing runtime routing.
 
-BPMN None Intermediate Throw Event: a pass-through / documentation point on the sequence flow. It does not correlate a message, signal, escalation, compensation, or link; the token continues with the inbound context. Exact value set: engine-managed throw with bpmnType none.intermediate.throw.event. Example: place after a milestone label in the diagram to mark "payment authorized" without changing runtime routing.
+Input port: in
+This port is required. Inbound pass-through context. Purpose: accept the current
+token/data so it can be forwarded unchanged for documentation or milestone marking.
+Exact value set: JSON object with dynamic keys (no fixed key set). Example:
+{"orderId":"O-1","milestone":"payment_authorized"}.
 
-## BPMN 2.0 semantics
+payload
+Purpose: arbitrary process context entering the none throw. Exact value set: JSON object
+with dynamic keys (no fixed key set). Example:
+{"orderId":"O-1","milestone":"payment_authorized"}.
+This field is optional.
+Allowed values: an object.
 
-Notation is a double thin circle with an open center. There is no inner marker because the event throws nothing.
+Output port: out
+This port is required. Outbound pass-through context. Purpose: forward the inbound
+token/data to the next sequence flow without correlation side effects. Exact value set:
+JSON object mirroring the inbound context. Example:
+{"orderId":"O-1","milestone":"payment_authorized"}.
 
-The catalog maps `none.intermediate.throw.event` to an `IntermediateThrowEvent` with no event definition.
+payload
+Purpose: process context exiting the none throw (same shape as input). Exact value set:
+JSON object with dynamic keys (no fixed key set). Example:
+{"orderId":"O-1","milestone":"payment_authorized"}.
+This field is optional.
+Allowed values: an object.
 
-## Ports
+Settings
 
-| Name | Direction | Value | Required | Connections |
-| --- | --- | --- | --- | --- |
-| In | INPUT | `in` | yes | 1 |
-| Out | OUTPUT | `out` | yes | unlimited |
+This node has no settings.
 
-### In
-
-Inbound pass-through context. Purpose: accept the current token/data so it can be forwarded unchanged for documentation or milestone marking. Exact value set: JSON object with dynamic keys (no fixed key set). Example: {"orderId":"O-1","milestone":"payment_authorized"}.
-
-| Field | Label | Type | Required | Meaning |
-| --- | --- | --- | --- | --- |
-| `payload` | Payload | object | no | Purpose: arbitrary process context entering the none throw. Exact value set: JSON object with dynamic keys (no fixed key set). Example: {"orderId":"O-1","milestone":"payment_authorized"}. |
-
-### Out
-
-Outbound pass-through context. Purpose: forward the inbound token/data to the next sequence flow without correlation side effects. Exact value set: JSON object mirroring the inbound context. Example: {"orderId":"O-1","milestone":"payment_authorized"}.
-
-| Field | Label | Type | Required | Meaning |
-| --- | --- | --- | --- | --- |
-| `payload` | Payload | object | no | Purpose: process context exiting the none throw (same shape as input). Exact value set: JSON object with dynamic keys (no fixed key set). Example: {"orderId":"O-1","milestone":"payment_authorized"}. |
-
-## Configuration Parameters
-
-None Throw has no configuration parameters.
-
-## Usage notes
-
-- Use None Throw as a milestone marker on the sequence flow. It does not catch or throw a message, signal, escalation, or link.
-- The outbound payload mirrors the inbound payload. Routing does not change.
-- The template records a small footprint for this node: 1 CPU, 256 MB RAM, 128 MB disk.
+When the call fails
+When this step does not continue, read the run error. Then check every required setting
+and every required input field above. A name or code that must match another node has to
+match character for character. A gateway with no true branch and no default fails the
+run.

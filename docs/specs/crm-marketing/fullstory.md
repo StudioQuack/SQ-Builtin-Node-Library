@@ -1,128 +1,168 @@
-# FullStory
+FULLSTORY
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/fullstory/`
-- **Researched:** 2026-08-20
-- **Official API:** Fullstory **Server API V2** (`api.fullstory.com/v2`)
-- **Docs:** https://developer.fullstory.com/server/getting-started/ — Users https://developer.fullstory.com/server/users/introduction/ — List Sessions https://developer.fullstory.com/server/sessions/list-sessions/ — Get Session Events https://developer.fullstory.com/server/sessions/get-session-events/
-- **Auth:** `api_key` — secret binding: `apiKey` (`Authorization: Basic {API_KEY}` per V2 Users intro)
+What this node is for
 
-## Scope
+Official Fullstory Server API V2 at https://api.fullstory.com/v2. Auth: Authorization:
+Basic {apiKey}. Session replay URLs and event streams are highly sensitive (DPA).
+segment.list is omitted (V1-only).
 
-One node for Fullstory **Server API V2**. Users CRUD/list, list session replay URLs, and (where entitled) session event payloads. **Session replay and event streams are highly sensitive** (keystrokes, DOM, emails, support context). This node **does not download raw replay video files**; it returns provider **replay URLs and event JSON**. Get Session Events is part of **Anywhere: Activation** (paid). Segment listing/export remains on **V1** per getting-started — **omitted** (no guessed V2 path). **Customer owns the Fullstory org and DPA.** Never log session URLs, emails, `uid`, or event bodies.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `user.get` | GET | `/v2/users/{id}` | Fetch Fullstory user by FS id |
-| `user.search` | GET | `/v2/users` | List users matching filter criteria |
-| `session.search` | GET | `/v2/sessions` | Recent replay URLs by `uid`, `email`, or `session_uid` |
-| `event.search` | GET | `/v2/sessions/{sessionId}/events` | Captured events for one session (Activation) |
+The node sends the API key on the Authorization header, with the prefix Basic.
 
-Omitted: `segment.list` (V1 Segment Export only — do not invent a V2 route). V1 Set User Properties is retired; use V2 `POST /v2/users` only if a later catalog revision adds `user.upsert`.
+Calls go to https://api.fullstory.com.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `user.get` | no | Chooses the row above |
-| `apiKey` | password | yes | | yes | Key from Fullstory app; Admin/Architect required for many reads |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-`session.search` / `event.search` return replay URLs / event JSON. Select them only when the customer DPA covers recordings/events. OfficialApiNode does not enforce a product flag.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Ports
+Operations
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | No API key; replay URLs only if opted in |
+user.get
+Fetch Fullstory user by FS id. The node calls GET
+https://api.fullstory.com/v2/users/{id}. Text in braces is filled from the setting or
+the input field with that name. Required: id.
 
-FUNCTION ports: none.
+user.search
+List users matching filter criteria. The node calls GET
+https://api.fullstory.com/v2/users. The query string includes email, uid, limit, and
+paginationToken.
 
-## Input fields (by operation)
+session.search
+Recent replay URLs by uid, email, or session_uid. The node calls GET
+https://api.fullstory.com/v2/sessions. The query string includes uid, email,
+session_uid, and limit.
 
-### `operation = user.get`
+event.search
+Captured events for one session (Activation). The node calls GET
+https://api.fullstory.com/v2/sessions/{sessionId}/events. Text in braces is filled from
+the setting or the input field with that name. Required: sessionId. The query string
+includes limit.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Fullstory-generated user id |
+Input port: input
 
-### `operation = user.search`
+This port is required. Send one object.
+Per-operation fields. Do not put apiKey here.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | no | Filter (query names from live List Users OpenAPI at build) |
-| `uid` | string | no | Customer user id |
-| `limit` | number | no | Page size |
-| `paginationToken` | string | no | Next page token if the 200 body includes one |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: user.get, user.search, session.search, and event.search. Default is
+user.get.
 
-The List Users HTML page does not currently print query parameter names; copy them from the interactive “Request” panel / OpenAPI on https://developer.fullstory.com/server/users/list-users/ at implementation.
+id
+Fullstory-generated user id for user.get. Fullstory-generated user id. FS user id.
+Required for user.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = session.search`
+sessionId
+Provider session id for event.search (userId:sessionId form; path-encoded). Required for
+event.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `uid` | string | one of uid/email/`session_uid` | Customer uid |
-| `email` | string | one of | User email (URL-encode) |
-| `session_uid` | string | one of | Mutually exclusive with uid/email |
-| `limit` | number | no | Max sessions; default 20; single page only |
+email
+user.search and session.search email filter. Official email. Used when the operation is
+user.search and session.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = event.search`
+uid
+Customer user id for user.search and session.search. Used when the operation is
+user.search and session.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sessionId` | string | yes | Provider session id (`userId:sessionId` form; URL-encode `:`) |
-| `limit` | number | no | If the events endpoint paginates |
+session_uid
+Mutually exclusive with uid/email on session.search. Used when the operation is
+session.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Cap response size; do not dump full DOM. Select only when the customer DPA covers event payloads.
+limit
+Page size. session.search default 20; single page only. Used when the operation is
+user.search, session.search, and event.search.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-## Output fields (by operation)
+paginationToken
+Next page token for user.search when the 200 body includes one. Used when the operation
+is user.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `user.get` / `user.search`
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `id` | string | `user.get` | FS user id |
-| `user` | object | `user.get` | Profile fields (`uid`, `email`, `display_name`, `app_url`) — PII |
-| `users` | object[] | `user.search` | Matching users |
-| `nextPaginationToken` | string | when present | Next page |
-| `error` | object | failure | `{ status, code, message }` |
+You receive one object. Success: status=ok, http_status, data. Do not persist replay
+URLs.
 
-### `session.search`
+status
+HTTP status.
+Returned with the result. The value is text.
+Allowed values: text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `sessions` | object[] | success | Map from provider `results[]`: `{ id, created_time, app_url }` replay metadata |
-| `error` | object | failure | `{ status, code, message }` or opt-in denied |
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-### `event.search`
+data
+Provider JSON. Highly sensitive for session.search and event.search, do not log.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `sessionId` | string | success | Echo id |
-| `events` | object[] | success | Event list (highly sensitive) |
-| `error` | object | failure | `{ status, code, message }` including Activation/plan 403 |
+Settings
 
-## Legal
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-- Terms: https://www.fullstory.com/legal/terms-of-service/
-- Privacy / DPA: https://www.fullstory.com/legal/privacy-policy/ and customer DPA (operator must have one for session data)
-- Data residency: requests to `api.fullstory.com` route to `na1` or `eu1` from the **key prefix / login host** (`app.fullstory.com` vs `app.eu1.fullstory.com`). Do not pin a wrong region.
-- Server event quota: exceeding monthly server-event quota → `429` (getting-started).
-- Session recordings may include health, financial, or authentication data if the customer’s privacy rules failed. StudioQuack must not retain replay URLs in logs or long-lived stores.
-- Official-API-first: `api.fullstory.com` only. ToS forbids scraping the replay player.
+Operation
+Default operation when input.operation is blank. session.search and event.search return
+replay URLs and event JSON, operator DPA must allow.
+Required. The value is one of the listed choices.
+Allowed values: user.get, user.search, session.search, and event.search. Default is
+user.get.
 
-## Implementation notes
+API key
+Stored as apiKey. Fullstory Server API key. Sent as Authorization: Basic {apiKey} per V2
+Users. Do not put it on the input. Admin/Architect required for many reads. This is a
+secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
 
-- JDK `HttpClient` only. Host: `api.fullstory.com`.
-- Auth: `Authorization: Basic <apiKey>` as documented on Users V2 (do not invent Bearer unless a later official page changes this).
-- Timeouts: connect 10s, read 30s (`event.search` read 60s). Caps: 1 MiB users/sessions; **512 KiB** events (truncate with `{ error }` if larger — do not stream unbounded DOM).
-- Retry: `429` honor `Retry-After`; `5xx` backoff + jitter, max 3.
-- Redact `email`, `uid`, `fsUrl`, and event payloads from all logs.
-- Errors → `{ error }` on OUTPUT.
-- **DO NOT BUILD** in this task.
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25. Use 60
+for event.search.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

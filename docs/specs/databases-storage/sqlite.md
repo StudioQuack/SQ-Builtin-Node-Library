@@ -1,52 +1,138 @@
-# SQLite (local file) — do not build
+SQLITE
 
-- **Status:** planned (do not build — host filesystem path)
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** none
-- **Researched:** 2026-08-20
-- **Official API:** SQLite 3 C API (file-backed database). Public domain / blessing: https://www.sqlite.org/copyright.html
-- **Docs:** https://www.sqlite.org/docs.html
-- **Auth:** none for a local file (the path *is* the capability)
+What this node is for
 
-## Scope
+This node is for SQLite. SQLite, query and write a database file.
+Run SQL on a SQLite database file.
+It uses the SQLite JDBC driver (sqlite-jdbc).
+The database arrives as a file value (max 8 MiB) or starts empty; execute and insert return the updated database on output file, query never changes it.
+Values bind as ?
+parameters; ATTACH and extension loading are disabled.
 
-**DO NOT BUILD this node.** Catalog status remains `planned` so the row stays in the index, but implementers must not ship `nodes/sqlite/`.
+How it works
 
-A local SQLite database is addressed by `filePath` / `localPath`. That is a **host filesystem path**. StudioQuack execution forbids exposing host FS paths to nodes (sandbox: no host path, secrets on tmpfs only). `backup.export` to a host path is the same violation.
+Choose the database file in the settings, or send the file on the input. Choose query, execute, or insert. Send the statement and its placeholder values, or the rows to insert. Put values in the parameters list instead of pasting them into the statement text. After a write, the output can include the updated database file.
+The operations this node accepts are the Operation setting values.
 
-Hosted SQLite dialect (libSQL over HTTP) is **Turso**. Implement [`turso.md`](turso.md) instead (`nodes/turso/`).
 
-Do not implement:
+Input port: input
 
-- `filePath`, `localPath`, relative paths, or `jdbc:sqlite:/…`
-- libSQL embedded / local replica files
-- attaching additional files via SQL `ATTACH DATABASE '…'` with a path
+This port is required. Send one object. Do not put secrets on this port.
+One SQL call.
+Non-blank fields override the node configuration.
 
-## Operations (`operation` config values)
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: query, execute, or insert.
+Leave this blank to use the Operation setting.
 
-Catalog listed `execute.sql`, `row.select`, `row.insert`, `row.update`, `row.delete`, `backup.export`. **None are to be implemented** on a local file.
+database
+Optional. A file. SQLite database file (path, ContentBlock or $fileRef). Overrides the config Database File. Blank starts a new database.
+Allowed values: a file.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| — | — | — | Use Turso Cloud HTTP (`turso.md`) |
+query
+Optional. Text. SQL for query/execute with ? placeholders. Alias: sql.
+Allowed values: text. Leave it empty to omit it.
 
-## Configuration parameters
+parameters
+Optional. A list. Positional values for the ? placeholders. Alias: params.
+Allowed values: a list. Leave it empty when you are not setting it.
 
-Do not add `filePath` / `readOnly` as shippable config.
+table
+Optional. Text. Target table for insert.
+Allowed values: text. Leave it empty to omit it.
 
-## Ports
+rows
+Optional. A list. Array of column → value objects for insert.
+Allowed values: a list. Leave it empty when you are not setting it.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | unused | Do not ship |
-| `output` | OUTPUT | unused | Do not ship |
+Output port: output
 
-## Legal
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', operation, rows?, columns?, row_count?, truncated?, affected_rows?, file?, data:{value}}.
+file is the updated SQLite database after execute or insert.
 
-- SQLite license: https://www.sqlite.org/copyright.html
-- No cloud rate limits (local file). Irrelevant because this node is not built.
-- Official-API-first: N/A for an unbuilt node.
+status
+Returned when the call succeeds. Text. Present on success.
+Allowed values: ok.
 
-## Implementation notes
+operation
+Returned when the call succeeds. Text. The operation that ran.
+Allowed values: query, execute, or insert.
 
-Redirect all SQLite-dialect work to [`turso.md`](turso.md) (Bearer token + `POST /v2/pipeline`).
+rows
+Returned when the call succeeds. A list. Result rows as column → value objects (query, or execute with a result set). Binary values are base64; LOBs are capped at 1 MiB.
+Allowed values: a list.
+
+columns
+Returned when the call succeeds. A list. Column labels in result order (insert: the inserted columns).
+Allowed values: a list.
+
+row_count
+Returned when the call succeeds. A number. Number of rows returned.
+Allowed values: a number.
+
+truncated
+Returned when the call succeeds. Yes or no. true when max_rows cut the result set.
+Allowed values: yes or no.
+
+affected_rows
+Returned when the call succeeds. A number. Rows changed by execute or insert.
+Allowed values: a number.
+
+file
+Returned when the call succeeds. A file. Updated database (application/vnd.sqlite3, max 8 MiB) after execute or insert. Absent for query. Wire it to a storage node to keep the changes.
+Allowed values: a file.
+
+data
+Returned when the call succeeds. An object. data.value = rows for queries, affected_rows otherwise. Never includes secrets.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. What to run. EXACT: query (SELECT, returns rows) or execute (INSERT/UPDATE/DELETE/DDL or a call; returns affected_rows, plus rows when the statement returns a result set) or insert (batch-insert input rows into one table in one transaction). Input operation overrides this when non-blank.
+Allowed values: query, execute, or insert.
+Default: query.
+
+Database File
+Optional. A file. Stored name: database. SQLite database file (path, ContentBlock or $fileRef from an upstream node), max 8 MiB. Input database overrides this. Blank starts a new empty database. execute and insert return the updated database on output file; query never changes it.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+SQL
+Optional. Long text. Stored name: query. SQL statement for query and execute. Purpose: one statement; use ? placeholders for values and put them in parameters, never concatenate input into SQL. Example: SELECT id, total FROM "orders" WHERE customer_id = ?
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Parameters
+Optional. A list. Positional values for the ? placeholders, in order. Accepted: JSON array of strings, numbers, booleans or null; objects/arrays are sent as JSON text. Example: [42, 100.5].
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Max Rows
+Optional. A number. Row cap for returned result sets. Purpose: bound memory and output size. Default 1000, max 10000. truncated=true when more rows existed.
+Allowed values: a number.
+Default: 1000.
+
+Table
+Optional. Text. Target table for insert: table, schema.table or database.schema.table. Accepted: identifiers an identifier that starts with a letter or underscore, then letters, digits, underscore, dollar sign, or a number sign; each part is quoted. Example: 'sales.orders'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Rows
+Optional. A list. Rows for insert. Accepted: JSON array of objects (column → value), up to 10000. Columns are the union of all keys; a missing key inserts NULL. All rows commit together or roll back together.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Statement timeout (and lock wait for SQLite). Default 30, max 300.
+Allowed values: a number.
+Default: 30.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

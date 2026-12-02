@@ -1,226 +1,176 @@
-# Azure Key Vault
+AZURE KEY VAULT
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/azure-key-vault/`
-- **Researched:** 2026-08-20
-- **Official API:** Azure Key Vault data-plane REST, API version **2025-07-01** (Learn still indexes some pages under view `rest-keyvault-*-7.4`, which resolve to 2025-07-01)
-- **Docs:** https://learn.microsoft.com/en-us/rest/api/keyvault/
-- **Auth:** entraClientCredentials | managedIdentity — secret bindings: `clientSecret`; managed identity uses IMDS (no SQ secret)
+What this node is for
+This node gets, sets, deletes, and lists secrets, gets a key, encrypts and decrypts with a key, and gets a certificate, on the Azure Key Vault data plane. Secret values are secret material. Do not log them.
 
-## Scope
+How it works
+Set the vault host with no scheme, such as myvault.vault.azure.net. Calls use HTTPS to that host. The token is an Entra access token for the vault audience, sent as a bearer token. This node does not sign in to Entra for you. Every call adds the query api-version. The default is 7.6. 7.4 still works. A date-based version can also be sent if you set it.
 
-One node for a **customer** Azure Key Vault (or compatible vault URL). Data-plane calls go to `{vaultUrl}` with `api-version=2025-07-01`. This is **not** the ARM vault-management API (create vault, access-policy CRUD on the resource).
+Get secret is GET /secrets/ and the name. Set secret is PUT that path. Delete is DELETE. List is GET /secrets. Get key is GET /keys/ and the name. Encrypt is POST /keys/ and the name / and the key version /encrypt. Decrypt uses /decrypt. Get certificate is GET /certificates/ and the name. Encrypt and decrypt require a key version. The description says you can omit the version for the latest only if the API allows it. This node's path still requires keyVersion.
 
-**Secret-value rule:** `get-secret` returns metadata + `secretRef` — never SecretBundle `value`. `set-secret` `value` comes from SQ secret bindings. `delete-secret` may return `value` on DeletedSecretBundle — **strip it**. `decrypt` plaintext → `secretRef`. `encrypt` ciphertext may be emitted. `get-key` returns the **public** JWK (`n`,`e`,`kty`,…) — omit private fields `d`,`p`,`q`,`dp`,`dq`,`qi`,`k` if ever present. `get-certificate` may emit `cer` (public X.509); do not fetch the backing secret’s private key.
+Prefer RSA-OAEP-256 for alg. The plaintext for encrypt and the secret value for set-secret must come from a secret binding. Decrypt sends the ciphertext in value.
 
-Purge-protection / soft-delete: DELETE is recoverable when the vault recovery level is not `Purgeable`. This node does **not** implement purge or recover.
+Listen does not call Key Vault. It is an inbound event. There is no webhook key on this node.
 
-RBAC vs access policies: the vault’s permission model is an Azure-side choice. The app needs data-plane RBAC (e.g. Key Vault Secrets User / Crypto User) **or** an access policy with `secrets/get` etc. Handler cannot switch models.
+If the input leaves operation blank, the operation setting is used. The same names exist as settings. A blank input uses the setting when the setting is set.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token or a secret value in a log.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `get-secret` | GET | `{vaultUrl}/secrets/{name}/{version}?api-version=2025-07-01` | Latest if `version` omitted |
-| `set-secret` | PUT | `{vaultUrl}/secrets/{name}?api-version=2025-07-01` | Create or new version |
-| `delete-secret` | DELETE | `{vaultUrl}/secrets/{name}?api-version=2025-07-01` | Soft-delete entire secret (not one version) |
-| `list-secrets` | GET | `{vaultUrl}/secrets?api-version=2025-07-01&maxresults=` | Metadata only (`id`, attributes, tags) |
-| `get-key` | GET | `{vaultUrl}/keys/{name}/{version}?api-version=2025-07-01` | Public key material |
-| `encrypt` | POST | `{vaultUrl}/keys/{name}/{version}/encrypt?api-version=2025-07-01` | Encrypt one block; plaintext from SQ secret |
-| `decrypt` | POST | `{vaultUrl}/keys/{name}/{version}/decrypt?api-version=2025-07-01` | Decrypt → `secretRef` |
-| `get-certificate` | GET | `{vaultUrl}/certificates/{name}/{version}?api-version=2025-07-01` | Certificate bundle (public `cer`) |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: get-secret, set-secret, delete-secret, list-secrets, get-key, encrypt, decrypt, get-certificate, listen.
 
-Dropped: purge, recover, list-deleted, wrap/unwrap, sign/verify, backup/restore, ARM vault CRUD, Managed HSM-only paths.
+secretName
+The secret. Optional on the port. Required for get, set, and delete secret.
+Allowed values: the secret name.
 
-## Configuration parameters
+keyName
+The key. Optional on the port. Required for get-key, encrypt, and decrypt.
+Allowed values: the key name.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `get-secret` | no | Chooses the row above |
-| `auth` | select | yes | `entraClientCredentials` | no | `entraClientCredentials` \| `managedIdentity` |
-| `vaultUrl` | string | yes | empty | no | Vault origin, `https` only. Example: `https://myvault.vault.azure.net` (no trailing slash) |
-| `tenantId` | string | if entra | empty | no | Directory tenant |
-| `clientId` | string | if entra | empty | no | App registration id |
-| `clientSecret` | password | if entra | empty | yes | App client secret |
-| `managedIdentityClientId` | string | no | empty | no | User-assigned identity client id (IMDS `client_id`) |
-| `azureAuthorityHost` | string | no | `https://login.microsoftonline.com` | no | Sovereign clouds (US Gov, China) |
-| `tokenScope` | string | no | `https://vault.azure.net/.default` | no | Data-plane scope |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout |
+certificateName
+The certificate. Optional on the port. Required for get-certificate.
+Allowed values: the certificate name.
 
-Token: POST `{azureAuthorityHost}/{tenantId}/oauth2/v2.0/token` with `grant_type=client_credentials`, `client_id`, `client_secret`, `scope={tokenScope}`. Managed identity: GET `http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://vault.azure.net` with header `Metadata: true`. **Only works on Azure compute.** If IMDS is unreachable → `{ error }` (do not fall back to HTTP vault). Header `Authorization: Bearer {access_token}`.
+value
+The secret text, the encrypt plaintext, or the decrypt ciphertext. Optional. Sent on set-secret, encrypt, and decrypt. There is also a Value setting, which is a password.
+Allowed values: a secret binding for a new secret or plaintext. For decrypt, the ciphertext string. Never log it.
 
-## Ports
+alg
+The encryption algorithm. Optional. Sent on encrypt and decrypt.
+Allowed values: a JSON Web Key encryption algorithm. Prefer RSA-OAEP-256.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No secret `value`, no client secret |
+contentType
+The secret content type. Optional. Sent on set-secret.
+Allowed values: text, or empty.
 
-FUNCTION ports: none.
+tags
+Tags on the secret. Optional. Sent on set-secret.
+Allowed values: an object.
 
-## Input fields (by operation)
+attributes
+Secret attributes. Optional. Sent on set-secret.
+Allowed values: an object.
 
-### `operation = get-secret`
+maxresults
+How many secrets to list. Optional. Sent on list-secrets.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `secretName` | string | yes | Path `secret-name` |
-| `secretVersion` | string | no | Omit for latest |
+iv
+The initialization vector. Optional. Sent on encrypt and decrypt when the algorithm needs it.
+Allowed values: text.
 
-### `operation = set-secret`
+aad
+Additional authenticated data. Optional. Sent on encrypt and decrypt when the algorithm needs it.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `secretName` | string | yes | Pattern `^[0-9a-zA-Z-]+$` |
-| `value` | password / secret-typed | yes | Body `value`. Never a logged field |
-| `contentType` | string | no | e.g. `text/plain` |
-| `tags` | object | no | String map |
-| `enabled` | boolean | no | `attributes.enabled` |
-| `exp` | number | no | `attributes.exp` Unix |
-| `nbf` | number | no | `attributes.nbf` Unix |
+tag
+The authentication tag. Optional. Sent on decrypt when the algorithm needs it.
+Allowed values: text.
 
-### `operation = delete-secret`
+keyVersion
+The key version in the encrypt and decrypt path. Optional on the port. Required for those two calls.
+Allowed values: the version string. The description says you may omit it for the latest only if the API allows that. This path still includes the version segment.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `secretName` | string | yes | |
+Output port: output
+You receive this object when the call succeeds. The token is never included. Data can contain a secret or plaintext. Do not log it.
 
-### `operation = list-secrets`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Key Vault returns a status from 200 to 299. It is absent when the call fails.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `maxresults` | number | no | 1–25 (Azure max) |
-| `nextLink` | string | no | Full `nextLink` URL from a prior page. Must be same `vaultUrl` host — reject other hosts (SSRF) |
+http_status
+The status code from Key Vault.
+Allowed values: a number.
 
-### `operation = get-key`
+data
+The parsed body. Bind secret values. Do not print them.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `keyName` | string | yes | |
-| `keyVersion` | string | no | Omit for latest |
+Settings
 
-### `operation = encrypt` | `decrypt`
+Operation
+Required. The call used when input operation is blank. Default get-secret.
+Allowed values: get-secret, set-secret, delete-secret, list-secrets, get-key, encrypt, decrypt, get-certificate, listen.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `keyName` | string | yes | |
-| `keyVersion` | string | yes | Azure path marks version required; empty segment for latest is **UNVERIFIED** — require an explicit version **or** allow empty and omit the segment (prefer omit-segment for latest, same as GET key) |
-| `alg` | string | yes | `JsonWebKeyEncryptionAlgorithm`: prefer `RSA-OAEP-256`. Avoid `RSA1_5` / `RSA-OAEP` (SHA-1) unless operator opts in |
-| `value` | password (encrypt) or string (decrypt) | yes | Encrypt: plaintext from SQ secret, base64url. Decrypt: ciphertext string (not a vault secret value) |
-| `iv` | string | no | Base64url IV (symmetric) |
-| `aad` | string | no | Base64url AAD |
-| `tag` | string | no | Base64url tag (decrypt GCM) |
+Access token
+Required. An Entra token for the vault. Sent as a bearer token. Never log it. This node does not refresh it.
+Allowed values: a token whose audience is the vault.
 
-### `operation = get-certificate`
+Vault host
+Required. The host only, with no scheme.
+Allowed values: a host such as myvault.vault.azure.net.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `certificateName` | string | yes | |
-| `certificateVersion` | string | no | Omit for latest |
+API version
+Optional. Sent as api-version. Default 7.6.
+Allowed values: 7.6, 7.4, or another version string the vault accepts, including a date-based version if you have a reason to send one.
 
-## Output fields (by operation)
+Secretname
+Optional. The secret name used when the input secretName is empty.
+Allowed values: a secret name, or empty.
 
-Azure errors: `{ "error": { "code", "message" } }`. Map to `{ error, http_status }`. 429 throttling is documented.
+Tags
+Optional. Stored tags for set-secret.
+Allowed values: an object, or empty.
 
-### `get-secret` (2xx)
+Contenttype
+Optional. A stored content type.
+Allowed values: text, or empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | 2xx | Secret identifier URL |
-| `contentType` | string | if present | |
-| `kid` | string | if present | Backing key id |
-| `managed` | boolean | if present | |
-| `attributes` | object | if present | `enabled`, `created`, `updated`, `exp`, `nbf`, `recoveryLevel`, `recoverableDays` |
-| `tags` | object | if present | |
-| `secretRef` | string | 2xx | Handle for `value`. **Do not** emit `value` |
+Attributes
+Optional. Stored secret attributes.
+Allowed values: an object, or empty.
 
-### `set-secret` (2xx)
+Value
+Optional. A stored secret value used when the input value is empty. Never log it.
+Allowed values: a secret, or empty.
 
-Same as get-secret metadata + `secretRef` **omitted** (do not round-trip the value). Include `id`, `attributes`, `contentType`, `tags`.
+Maxresults
+Optional. A stored page size for list-secrets.
+Allowed values: a number, or empty.
 
-### `delete-secret` (2xx)
+Keyname
+Optional. The key name used when the input keyName is empty.
+Allowed values: a key name, or empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | 2xx | |
-| `recoveryId` | string | if present | Soft-delete locator |
-| `deletedDate` | number | if present | |
-| `scheduledPurgeDate` | number | if present | |
-| `attributes` | object | if present | Includes `recoveryLevel` (purge-protection signal) |
+Alg
+Optional. A stored algorithm.
+Allowed values: an algorithm name. Prefer RSA-OAEP-256.
 
-**Strip `value`.**
+Aad
+Optional. Stored additional authenticated data.
+Allowed values: text, or empty.
 
-### `list-secrets` (2xx)
+Iv
+Optional. A stored initialization vector.
+Allowed values: text, or empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `value` | array | 2xx | `SecretItem[]`: `id`, `contentType`, `attributes`, `tags`, `managed` — **no secret bytes** |
-| `nextLink` | string | if present | Opaque next page URL |
+Tag
+Optional. A stored authentication tag for decrypt.
+Allowed values: text, or empty.
 
-### `get-key` (2xx)
+Certificatename
+Optional. The certificate name used when the input certificateName is empty.
+Allowed values: a certificate name, or empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `key` | object | 2xx | Public JWK: `kid`, `kty`, `key_ops`, `n`, `e`, `crv`, `x`, `y` as present. **Drop** `d`,`p`,`q`,`dp`,`dq`,`qi`,`k`,`key_hsm` |
-| `attributes` | object | if present | |
-| `tags` | object | if present | |
-| `managed` | boolean | if present | |
+Key Version
+Optional. The key version used when the input keyVersion is empty.
+Allowed values: a version string, or empty.
 
-### `encrypt` (2xx)
+Timeout (seconds)
+Optional. How long to wait for connect and read. Default 25.
+Allowed values: a number of seconds.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `kid` | string | 2xx | |
-| `value` | string | 2xx | Ciphertext (base64url) — not vault secret plaintext |
-| `iv` | string | if present | |
-| `tag` | string | if present | |
-| `aad` | string | if present | |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message. Do not log data.
 
-### `decrypt` (2xx)
+INVALID_INPUT means the vault host or the name is missing, or encrypt or decrypt is missing keyVersion or alg.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `kid` | string | 2xx | |
-| `secretRef` | string | 2xx | Handle for decoded plaintext. **Do not** emit `value` |
-| `iv` | string | if present | |
-| `tag` | string | if present | |
+AUTH_FAILED means the Entra token was rejected, it is for the wrong audience, or the vault access policy does not allow that operation.
 
-### `get-certificate` (2xx)
+RATE_LIMITED means Key Vault asked you to slow down.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | 2xx | |
-| `kid` | string | if present | |
-| `sid` | string | if present | Backing secret id (do not GET it) |
-| `x5t` | string | if present | Thumbprint |
-| `cer` | string | if present | Public cert bytes (base64) |
-| `contentType` | string | if present | |
-| `attributes` | object | if present | |
-| `policy` | object | if present | Management policy (no private key) |
-| `tags` | object | if present | |
+A name that starts with HTTP_ and a status number means Key Vault returned an error status. A 404 means the name or version does not exist. A deleted secret is not the same as a missing one until it is purged.
 
-## Legal
-
-- REST index: https://learn.microsoft.com/en-us/rest/api/keyvault/
-- Get/Set/Delete/List secrets, Get key, Encrypt, Get certificate: Learn pages under `rest/api/keyvault/` (version **2025-07-01**)
-- Service limits: https://learn.microsoft.com/en-us/azure/key-vault/general/service-limits — secrets “all other transactions” **4000 / 10 s / vault / region**; CREATE secret **300 / 10 s** shared with import cert/key; subscription-wide 5× vault limit. HTTP **429**.
-- Microsoft Online / Azure legal: operator’s Microsoft Customer Agreement / Online Services Terms
-- Google-style APIs Terms do not apply. Azure ToS bind the Azure customer.
-- PII: secret values and certificate subjects may be personal data. Residency follows the vault’s Azure region.
-- Official-API-first: no Portal scrape.
-
-## Implementation notes
-
-- JDK HTTP. TLS required on `vaultUrl`. `Redirect.NEVER`.
-- Timeouts: connect 10 s, request `timeout_seconds`. Body cap **256 KiB**. Response cap **1 MiB**.
-- Retry: no inner loop. 429 → `{ error, http_status, retry_after_seconds }` from `Retry-After` (Azure throttling guidance) or 10.
-- Never log `clientSecret`, IMDS tokens, secret `value`, decrypt plaintext.
-- `nextLink` host must equal `vaultUrl` host.
+REQUEST_FAILED means the call did not finish, such as a timeout.

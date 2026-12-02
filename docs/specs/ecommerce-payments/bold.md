@@ -1,93 +1,148 @@
-# Bold Commerce
+BOLD COMMERCE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/bold/`
-- **Researched:** 2026-08-20
-- **Official API:** **Bold Subscriptions API v1** (`/subscriptions/v1/…`) on `https://api.boldcommerce.com`. Date header `Bold-API-Version-Date` (fallback **`2022-05-01`**). **Not** Bold Checkout / Price Rules — those are separate Bold APIs; this catalog row is subscriptions.
-- **Docs:** https://developer.boldcommerce.com/api/subscriptions · getting started: https://developer.boldcommerce.com/guides/subscriptions-v2/getting-started · versioning: https://developer.boldcommerce.com/guides/subscriptions-v2/resources/api-versioning · Shopify Checkout APIs help: https://support.boldcommerce.com/boldsubscriptions/customizations-styling/apis-in-subscriptions-for-shopify-checkout
-- **Auth:** Bearer API access token — secret binding: `api_token`. Shop identifier GUID from `GET /shops/v1/info` (config `shop` may be domain; resolve to `shop_identifier`)
+What this node is for
 
-## Scope
+This node is for Bold Commerce. Bold Subscriptions API v1.
+Bold Subscriptions API v1.
+Docs: https://developer.boldcommerce.com/api/subscriptions PATCH wraps fields in {subscription:{ and similar values}}.
+Header Bold-API-Version-Date from config.
+Bearer api_token.
 
-One node for Bold **Subscriptions** (Shopify Checkout / Recurring Orders app). The customer owns the Bold + Shopify merchant accounts and must install Bold Subscriptions. **PCI stays with Shopify / Bold Checkout** — no PAN on the daemon. Card capture is **not** this node — use Finance PSP nodes in `docs/catalog/finance-accounting.md` (Stripe, PayPal, Square, …). Do not call Bold Checkout payment endpoints from this node. Do not scrape the Bold Account Center.
+How it works
 
-## Operations (`operation` config values)
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.boldcommerce.com.
+Every request also sends Bold-API-Version-Date taken from the settings.
+Choosing trigger waits for an incoming webhook and does not use the input port.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `subscription_get` | GET | `/subscriptions/v1/shops/{shop_identifier}/subscriptions/{subscription_id}` | Retrieve one subscription (`expand=customer` optional via query) |
-| `subscription_update` | PUT or PATCH | `/subscriptions/v1/shops/{shop_identifier}/subscriptions/{subscription_id}` | Full replace (`PUT`) or partial (`PATCH`) — prefer PATCH for status/line changes |
-| `trigger` | inbound POST | Bold webhook subscription | Events from `/webhooks/topics`; register at `/webhooks/subscriptions` |
+Operations
 
-Resolve shop: `GET https://api.boldcommerce.com/shops/v1/info` with the same Bearer token → `shop_identifier` GUID. Cache per dispatch only.
+subscription_get
+GET https://api.boldcommerce.com/subscriptions/v1/shops/{shop}/subscriptions/{subscription_id}
+Required fields: subscription_id.
+Query fields: expand.
 
-## Configuration parameters
+subscription_update
+PATCH https://api.boldcommerce.com/subscriptions/v1/shops/{shop}/subscriptions/{subscription_id}
+Required fields: subscription_id.
+Body fields: subscription_status, next_order_datetime, note, order_note, payment_method_token.
+subscription_status is sent as subscription.subscription_status.
+next_order_datetime is sent as subscription.next_order_datetime.
+note is sent as subscription.note.
+order_note is sent as subscription.order_note.
+payment_method_token is sent as subscription.payment_method_token.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `subscription_get` | no | Chooses the row above |
-| `api_token` | password | yes | empty | yes | Bold Account Center API access token (`Authorization: Bearer`). Scopes: Subscriptions (and Shops read) |
-| `shop` | string | yes | empty | no | Shop domain **or** Bold `shop_identifier` GUID. If not a GUID, resolve via Get Shop Info |
-| `api_version_date` | string | no | `2022-05-01` | no | Header `Bold-API-Version-Date` (`YYYY-MM-DD`). Never a future date in production |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1 s |
+trigger
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-## Ports
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets, no PAN |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_token` |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Do not put secrets on this port.
+One official API operation.
 
-## Input fields (by operation)
+operation
+Optional. Text. Official Bold Subscriptions verb. Example: subscription_update.
+Allowed values: subscription_get (Subscription Get), subscription_update (Subscription Update), or trigger (Trigger (Incoming)).
+Leave this blank to use the Operation setting.
 
-### `operation = subscription_get`
+subscription_id
+Optional. Text. Path subscription id. Required for get and update. Example: 15274.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is subscription_get or subscription_update.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `subscription_id` | string | yes | Path id |
-| `expand` | string | no | e.g. `customer` |
+expand
+Optional. Text. subscription_get query expand (comma-separated relations). Example: line_items,customer.
+Allowed values: text. Leave it empty to omit it.
+Also sent on subscription_get as query.
 
-### `operation = subscription_update`
+subscription_status
+Optional. Text. subscription_update subscription.subscription_status. Example: active.
+Allowed values:
+active
+inactive
+paused
+scheduled
+processing
+app_uninstalled
+waiting_sca_authorization
+Also sent on subscription_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `subscription_id` | string | yes | Path id |
-| `subscription` | object | yes | Bold `subscription` body (status, interval, line items as documented). No payment-card fields |
-| `partial` | boolean | no | `true` → PATCH; default PUT |
+next_order_datetime
+Optional. Text. subscription_update subscription.next_order_datetime (ISO-8601). Example: 2026-11-15T00:00:00Z.
+Allowed values: text. Leave it empty to omit it.
+Also sent on subscription_update as body.
 
-### `operation = trigger`
+note
+Optional. Text. subscription_update subscription.note (internal). Shopify Checkout only.
+Allowed values: text. Leave it empty to omit it.
+Also sent on subscription_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `headers` | object | yes | Inbound Bold webhook headers (verify per Bold webhook docs) |
-| `raw_body` | string | yes | Raw JSON |
-| `topic` | string | no | Expected topic |
+order_note
+Optional. Text. subscription_update subscription.order_note (customer-facing). Shopify Checkout only.
+Allowed values: text. Leave it empty to omit it.
+Also sent on subscription_update as body.
 
-## Output fields (by operation)
+payment_method_token
+Optional. Text. subscription_update subscription.payment_method_token.
+Allowed values: text. Leave it empty to omit it.
+Also sent on subscription_update as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `shop_identifier` | string | success | Resolved GUID |
-| `subscription` | object | get/update | Subscription resource (subscriber PII — do not log) |
-| `event` | object | `trigger` | Topic + subscription id |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 / 30 |
+Output port: output
 
-## Legal
+This port is required. You receive one object when the call succeeds.
+status=ok + data on 2xx.
+Inbound webhook events (:listen) emit normalized event data on output.
 
-- Bold developer docs + Bold Subscriptions merchant terms. **Shopify Partner / App Store terms** apply when the shop is on Shopify.
-- Token scopes are created in Bold Account Center (Customer / Subscription / Subscription Group / Shop keys). Least-privilege: Subscriptions read/write + Shop read.
-- Official-API-first: no scrape of apps.shopify.com listings or Bold admin.
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-## Implementation notes
+http_status
+Returned when the call succeeds. A number. Provider HTTP status. Never includes secrets.
+Allowed values: a number.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Headers: `Authorization: Bearer {api_token}`, `Bold-API-Version-Date: {api_version_date}`, `Content-Type: application/json`.
-- Reject PAN-shaped fields on `subscription` before HTTP.
-- Body cap **1_000_000** bytes. Timeout default 30 s.
-- Logs: operation, shop_identifier, subscription id, HTTP status — never token, emails, or payment methods.
+data
+Returned when the call succeeds. An object. Parsed JSON body. May contain order PII, do not log values.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: subscription_get (Subscription Get), subscription_update (Subscription Update), or trigger (Trigger (Incoming)).
+Default: subscription_get.
+Choosing trigger waits for an incoming webhook and does not use the input port.
+
+Api Token
+Required. Secret text. StudioQuack secret. Auth type bearer. Never log. Customer owns the merchant account.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Shop
+Required. Text. Bold shop_identifier GUID or shop domain.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Api Version Date
+Optional. Text. Bold-API-Version-Date header, YYYY-MM-DD. Default 2022-05-01 (Bold fallback version). Do not use a future date on production stores.
+Allowed values: text, unless the description above names a tighter set.
+Default: 2022-05-01.
+
+Timeout Seconds
+Optional. A number. Per-request HTTP timeout seconds (connect + read).
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

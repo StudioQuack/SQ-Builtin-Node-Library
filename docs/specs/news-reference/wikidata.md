@@ -1,95 +1,86 @@
-# Wikidata
+WIKIDATA
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/wikidata/`
-- **Researched:** 2026-08-20
-- **Official API:** Wikidata Query Service (SPARQL) + Wikibase Action API
-- **Docs:** Data access https://www.wikidata.org/wiki/Wikidata:Data_access — SPARQL https://query.wikidata.org — Wikibase API https://www.mediawiki.org/wiki/Wikibase/API — endpoint https://www.wikidata.org/w/api.php
-- **Auth:** none (public read)
+What this node is for
+This node searches Wikidata entities and reads entities by id. The data is CC0. This node does not run SPARQL. The SPARQL service is a different host, query.wikidata.org, and it is not a call on this node. Do not scrape the HTML site.
 
-## Scope
+How it works
+Calls go to https://www.wikidata.org. Search is GET /w/api.php with action wbsearchentities and format json. It requires the search text. Entity read is GET /w/api.php with action wbgetentities and format json. It requires ids.
 
-One node for official Wikidata read surfaces: SPARQL on WDQS, `wbgetentities`, and `wbsearchentities`. Default SPARQL graph is **main** `https://query.wikidata.org/sparql`. Scholarly articles live on a **split graph** `https://query-scholarly.wikidata.org/sparql` — optional `endpoint` input, not the default.
+There is no API key. The node description says the request should carry a contact User-Agent. This node has no field for that header.
 
-Required User-Agent with contact. Do not scrape wikidata.org HTML. Heavy SPARQL is killed — keep queries narrow.
+There is no webhook listener.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `sparql` | GET or POST | `https://query.wikidata.org/sparql` | SPARQL `query=`. Prefer POST for long queries. |
-| `entity_get` | GET | `/w/api.php?action=wbgetentities` | Entity JSON by Q/P id. |
-| `search` | GET | `/w/api.php?action=wbsearchentities` | Search labels. |
+Input port: input
+This port is required. Send one object.
 
-## Configuration parameters
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: search, entity_get.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | Chooses the row above |
-| `user_agent` | string | yes | empty | no | App + contact. Blank → `{ error }` no HTTP. |
-| `timeout_seconds` | number | no | `25` | no | SPARQL should default **20** (WDQS kills long queries). `<= 0` → 25 / 20. |
+search
+The words to search. Optional on the port. Required for search.
+Allowed values: text, such as Earth.
 
-## Ports
+language
+The language of the search. Optional on this node. Sent on search. The search help page says this parameter is required, and that it only chooses which entities match. The language of the returned labels is a different parameter, uselang, which this node does not send.
+Allowed values: a language code the search page accepts, such as en.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Query / ids |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Cap SPARQL rows |
+limit
+How many search hits to return. Optional. Sent on search. The stored default is 0. The search help page allows from 0 to 50 and defaults to 7 when the parameter is omitted.
+Allowed values: a number from 0 to 50.
 
-FUNCTION ports: none.
+type
+What kind of entity to search. Optional. Sent on search. The search help page also lists entity-schema, form, lexeme, and sense, and it defaults to item. This node accepts item or property.
+Allowed values: item or property.
 
-## Input fields (by operation)
+ids
+The entities to read. Optional on the port. Required for entity_get.
+Allowed values: Wikidata ids such as Q2 for an item or a P id for a property. Separate more than one id with a vertical bar.
 
-### `operation = sparql`
+languages
+Which languages to return labels in. Optional. Sent on entity_get.
+Allowed values: a language code, such as en. Separate more than one with a vertical bar if you need several.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | SPARQL string. Empty → `{ error }` no HTTP. Cap length (e.g. 32 KiB). |
-| `endpoint` | string | no | `main` (default) \| `scholarly`. Maps to query.wikidata.org vs query-scholarly.wikidata.org. Reject other hosts (SSRF). |
+props
+Which parts of the entity to return. Optional. Sent on entity_get.
+Allowed values: labels, descriptions, claims, and sitelinks. The node example joins the names with a vertical bar, such as labels then descriptions.
 
-Send `Accept: application/sparql-results+json`. POST `application/x-www-form-urlencoded` with `query=`.
+Output port: output
+You receive this object when the call succeeds.
 
-### `operation = entity_get`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Wikidata returns a status from 200 to 299. It is absent when the call fails.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ids` | string | yes | Pipe-separated Q/P ids (`Q42` or `Q42\|Q5`). |
-| `languages` | string | no | Wire `languages` (e.g. `en`). |
-| `props` | string | no | Wire `props` default `labels\|descriptions\|claims\|sitelinks`. |
+http_status
+The status code from Wikidata.
+Allowed values: a number. The stored default before a call is 0.
 
-`format=json`.
+data
+The parsed body. Search returns matches. Entity read returns the entities you asked for. A MediaWiki error can also sit inside a success body. Read data.
+Allowed values: an object.
 
-### `operation = search`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Wire `search`. |
-| `language` | string | no | Wire `language` default `en`. |
-| `type` | string | no | `item` \| `property` \| `lexeme` (if documented). Default `item`. |
-| `limit` | number | no | 1–50. Default 10. |
+Operation
+Required. The call used when input operation is blank. Default search.
+Allowed values: search, entity_get.
 
-## Output fields (by operation)
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `bindings` | array | `sparql` | SPARQL JSON `results.bindings` (cap e.g. 500 rows). |
-| `entities` | object | `entity_get` | `entities` map. |
-| `search` | array | `search` | Search hits (`id`,`label`,`description`,`url`). |
-| `license` | string | success | Wikidata data **CC0**. |
-| `error` | string | failure | Actionable. |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch.
 
-## Legal
+INVALID_INPUT means search is missing the search text, entity_get is missing ids, or type is not item or property.
 
-- Wikidata **structured data is CC0**. Wikipedia sitelink **text** you might follow is still CC BY-SA — this node returns Wikidata, not article prose.
-- UA + robot policy: gzip, low concurrency, honor 429 / `Retry-After`. https://www.wikidata.org/wiki/Wikidata:Data_access
-- WDQS: set a sensible timeout; do not use SPARQL as a bulk dump (use dumps).
-- Official-API-first: WDQS + Action API only.
+AUTH_FAILED is uncommon because there is no key. A blocked client can still be refused.
 
-## Implementation notes
+RATE_LIMITED means Wikidata asked you to slow down.
 
-- JDK `HttpClient` only. TLS verified.
-- SPARQL GET only when the encoded query is short; else POST.
-- Body cap ~8 MiB. Fail closed on huge SPARQL XML/JSON.
-- Failures on OUTPUT `{ error }`. Never throw past dispatch.
+A name that starts with HTTP_ and a status number means Wikidata returned an error status. Read http_status. An unknown Q id can also come back inside data with status ok.
+
+REQUEST_FAILED means the call did not finish, such as a timeout. SPARQL is not available by switching the operation. It is a different service.

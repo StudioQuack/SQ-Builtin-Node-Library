@@ -1,45 +1,90 @@
-# OpenAPI
+OpenAPI
 
-## Overview
+What this node is for
 
-StudioQuack builtin (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_OPENAPI`). Handler: `OfficialApiNode` + `api_spec.json`. Generic GET stub against a configured host (default `https://example.com`); this is not an OpenAPI parser. Spec: https://spec.openapis.org/oas/latest.html.
+Docs: https://spec.openapis.org/oas/latest.html. Operations: import_spec and list_operations GET /{spec_path}; invoke GET /{path} only, methods beyond GET are not selectable. Default baseUrl https://example.com.
 
-Inbound provider webhooks are **not** handled by this node. `listen` / `trigger` operations are `kind: ingress`: use a BPMN message start, intermediate catch, or boundary message event. StudioQuack webhook ingress correlates onto those events.
+How it works
 
-## Ports
+The node calls https://example.com. The credential is sent as a bearer token and stays on the node. Do not put it on the input. The default wait is 25 seconds (setting timeout_seconds).
 
-| Port | Direction | Type | Required | Schema / flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | Per-operation fields. Never put `auth_token` here. |
-| `output` | OUTPUT | object | yes | Success: `status=ok`, `http_status`, `data`. Failure: `{error}` only. |
+Leave operation blank on the input when the node has an Operation setting, and that setting is used. import_spec sends GET /{spec_path}. list_operations sends GET /{spec_path}. invoke sends GET /{path}. Body fields: body.
 
-## Operations
+Input port: input
 
-| operation | HTTP | Path | Notes |
-|---|---|---|---|
-| `import_spec` | GET | `/{spec_path}` | GET stub — does not parse OpenAPI |
-| `list_operations` | GET | `/{spec_path}` | Same GET as import_spec |
-| `invoke` | GET | `/{path}` | GET only |
+This port is required. Per-operation fields. Do not put secrets here. Path params such as id match api_spec.json placeholders.
 
-## Configuration parameters
+operation
 
-| Name | Type | Required | Secret | Purpose |
-|---|---|---|---|---|
-| `operation` | select | yes | no | Chooses the row above |
-| `auth_token` | password | yes | yes | Optional passthrough bearer for invoke. Leave unused for public specs. |
-| `timeout_seconds` | number | no | no | Default 25 |
+Which official API call to run. EXACT values: import_spec, list_operations, invoke. Prefer the instance config operation select. listen/trigger are ingress: they do not call HTTP, use a BPMN message event. Example: 'import_spec'.
+Text. Optional. Default: import_spec.
 
-## How it works
+spec_path
 
-1. `OfficialApiHandlers` registers this folder key because `api_spec.json` exists.
-2. Path `{placeholders}` are taken from input or config and URL-encoded.
-3. JDK HTTP via `DataSupport.exchange`. Response cap is engine-bounded.
-4. HTTP 2xx → `status=ok`. Other statuses → `error` plus `http_status`.
-5. Ingress operations return an instruction to use BPMN message events — no HTTP call.
+Path or URL segment of an OpenAPI document for import_spec / list_operations. Example: openapi.json.
+Text. Optional. Required for import_spec, list_operations.
 
-## Security & legal
+path
 
-- Secrets only from `configurationParameters.auth_token`. Never logged, never returned.
-- [OpenAPI 3.1 / HTTP (RFC 9110) docs](https://spec.openapis.org/oas/latest.html). Terms: https://www.rfc-editor.org/rfc/rfc9110.html.
-- Parse official OpenAPI then HTTP. invoke follows HTTP Request rules (allowlisted methods, daemon SSRF/egress). No random site crawl. Packaged host is a placeholder; this node documents the contract more than it executes arbitrary hosts.
-- Official API only. No HTML scrape. File fields use type `file` (ref-id).
+Relative path to invoke. Example: /pets/1.
+Text. Optional. Required for invoke.
+
+method
+
+HTTP method for invoke. EXACT: GET, POST, PUT, PATCH, DELETE. Default GET.
+Choice. Optional. Default: GET.
+
+body
+
+JSON request body for invoke when method is not GET/HEAD. Example: {"name":"Rex"}.
+Object. Optional. Used by invoke.
+
+Output port: output
+
+This port is required. Success {status:ok, http_status, data}. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_, REQUEST_FAILED); secrets are redacted.
+
+status
+
+Exact ok on HTTP 2xx. Absent on failure.
+Text. Optional.
+
+http_status
+
+Provider HTTP status code.
+Number. Optional. Default: 0.
+
+data
+
+Parsed JSON body from the official API, or raw text.
+Object. Optional.
+
+Settings
+
+Operation
+
+Official API operation. EXACT: import_spec, list_operations, invoke. listen is BPMN ingress, not a socket.
+Stored as operation. Required. Choice. Default: import_spec. Allowed values: import_spec, list_operations, invoke.
+
+Auth Token
+
+Optional passthrough bearer for invoke. Leave unused for public specs.
+Stored as auth_token. Required. Secret.
+
+Timeout (seconds)
+
+Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Stored as timeout_seconds. Optional. Number. Default: 25.
+
+Method
+
+HTTP method for invoke. EXACT: GET, POST, PUT, PATCH, DELETE. Default GET.
+Stored as method. Optional. Choice. Default: GET. Allowed values: GET, POST, PUT, PATCH, DELETE.
+
+Body
+
+JSON request body for invoke when method is not GET/HEAD. Example: {"name":"Rex"}.
+Stored as body. Optional. Object. Default: {}.
+
+When the call fails
+
+Success {status:ok, http_status, data}. Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_, REQUEST_FAILED); secrets are redacted. Check the error on the error boundary event. INVALID_INPUT means a required field for that operation is missing. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service throttled the call. An error named HTTP_ and a status code means the service returned that status. REQUEST_FAILED means the call did not finish, including a timeout. On success, status is the word ok when this node reports HTTP success. Read data before you trust a body that can carry its own error.

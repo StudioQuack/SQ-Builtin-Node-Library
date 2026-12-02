@@ -1,98 +1,84 @@
-# Open Library
+OPEN LIBRARY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/open-library/`
-- **Researched:** 2026-08-20
-- **Official API:** Open Library JSON APIs (Internet Archive)
-- **Docs:** https://openlibrary.org/developers/api — Search https://openlibrary.org/dev/docs/api/search — Works/editions/authors via `{path}.json`
-- **Auth:** none (identify with User-Agent + email). Optional access_key **not** required on current public JSON endpoints (2026-08-20).
+What this node is for
+This node searches Open Library and reads one work, one edition, one author, or one book by ISBN. Open Library is part of the Internet Archive. There is no API key. Be polite with how often you call it.
 
-## Scope
+How it works
+Calls go to https://openlibrary.org. Search is GET /search.json and requires q. A work is GET /works/ and the work id .json. An edition is GET /books/ and the edition id .json. An author is GET /authors/ and the author id .json. An ISBN is GET /isbn/ and the ISBN .json.
 
-One node for official Open Library JSON: search, work GET, ISBN/edition GET, author GET. Covers are a separate Covers API (`https://covers.openlibrary.org`) — return cover URLs, do not bulk-harvest.
+There is no webhook listener.
 
-APIs are for **human-facing, low-volume discovery**, not a bulk backend. Use monthly dumps for harvest. Do not scrape HTML.
+If the input leaves operation blank, the operation setting is used. The input default text is the word first, which is not a real operation. The setting default is search.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required. Send one object.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `search` | GET | `/search.json` | Book/author search. |
-| `work_get` | GET | `/works/{olid}.json` | Work record (`OL…W`). |
-| `isbn_get` | GET | `/isbn/{isbn}.json` | Edition by ISBN. |
-| `author_get` | GET | `/authors/{olid}.json` | Author (`OL…A`). |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: search, work_get, edition_get, author_get, isbn_get.
 
-Legacy Partner/Read JSON APIs are deprecated — do not call them.
+author_id
+The author id. Optional on the port. Required for author_get. It is the path segment, such as OL23919A.
+Allowed values: the Open Library author id.
 
-## Configuration parameters
+edition_id
+The edition id. Optional on the port. Required for edition_get.
+Allowed values: the Open Library edition id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | Chooses the row above |
-| `user_agent` | string | yes | empty | no | `AppName (contact@domain)`. Identified clients get 3 rps vs 1 rps. Blank → `{ error }` no HTTP. |
-| `email` | string | no | empty | no | Contact; may be folded into UA. |
-| `timeout_seconds` | number | no | `25` | no | `<= 0` → 25. |
+isbn
+The ISBN. Optional on the port. Required for isbn_get.
+Allowed values: an ISBN-10 or ISBN-13, digits only or with the hyphens the site accepts.
 
-## Ports
+limit
+How many search hits to return. Optional. Sent on search. The port type is text.
+Allowed values: a number written as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Query / ids |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Cap arrays |
+page
+Which search page. Optional. Sent on search. The port type is text.
+Allowed values: a number written as text.
 
-FUNCTION ports: none.
+q
+The search words. Optional on the port. Required for search.
+Allowed values: text, such as a title or an author name.
 
-## Input fields (by operation)
+work_id
+The work id. Optional on the port. Required for work_get.
+Allowed values: the Open Library work id, such as OL45804W.
 
-### `operation = search`
+Output port: output
+You receive this object when the call succeeds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Wire `q`. |
-| `limit` | number | no | Wire `limit` (max 100). Default 20. |
-| `offset` | number | no | Offset. |
-| `fields` | string | no | Comma field list if documented. |
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Open Library returns a status from 200 to 299.
 
-### `operation = work_get`
+http_status
+The status code from Open Library.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `work_id` | string | yes | `OL…W` or full `/works/OL…W`. |
+data
+The parsed body. Search returns a list of works. A get returns one record.
+Allowed values: an object.
 
-### `operation = isbn_get`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `isbn` | string | yes | ISBN-10 or ISBN-13 (hyphens stripped). |
+Operation
+Required. The call used when input operation is blank. Default search.
+Allowed values: search, work_get, isbn_get, author_get, edition_get.
 
-### `operation = author_get`
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25.
+Allowed values: a number of seconds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `author_id` | string | yes | `OL…A`. |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch.
 
-## Output fields (by operation)
+INVALID_INPUT means search is missing q, or a get is missing the id that operation needs.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `num_found` | number | `search` | Provider `num_found`. |
-| `docs` | array | `search` | Search docs (key, title, author_name, isbn, cover_i). |
-| `work` / `edition` / `author` | object | get ops | Provider JSON (trimmed). |
-| `cover_url` | string | when `cover_i` or ISBN known | `https://covers.openlibrary.org/b/id/{cover_i}-M.jpg` (hotlink covers; respect Covers API). |
-| `error` | string | failure | Actionable. |
+AUTH_FAILED does not apply in the usual way, because this node sends no key. A block for calling too fast can still arrive as a status error.
 
-## Legal
+RATE_LIMITED means Open Library asked you to slow down. Leave a gap between calls.
 
-- Usage guidelines on https://openlibrary.org/developers/api (edited May 2026): identify UA+email; cache; no HTML scrape; no 5+ IP rotation; no bulk harvest via API; no high-traffic backend use. Violations → aggressive rate limit/block.
-- Rate: **1 rps** anonymous, **3 rps** identified.
-- Book **covers and texts have their own licences** — not all public domain. Check edition/work `identifiers` and IA borrow/read flags. Do not assume CC0.
-- Internet Archive / Open Library terms apply. Contact openlibrary@archive.org for bulk.
-- Official-API-first: JSON APIs + Covers URLs only.
+A name that starts with HTTP_ and a status number means Open Library returned an error status. A 404 means that work, edition, author, or ISBN is not in the catalog.
 
-## Implementation notes
-
-- JDK `HttpClient` only. Host `openlibrary.org` (and `covers.openlibrary.org` only as URL strings, not extra hops unless fetching a single cover is explicitly in-scope — **v1 returns URLs only**).
-- Serialize calls (~1–3 rps). Body cap ~8 MiB.
-- Failures on OUTPUT `{ error }`. Never throw past dispatch.
+REQUEST_FAILED means the call did not finish, such as a timeout.

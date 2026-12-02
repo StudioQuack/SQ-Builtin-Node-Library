@@ -1,149 +1,110 @@
-# ShipStation
+SHIPSTATION
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/shipstation/`
-- **Researched:** 2026-08-20
-- **Official API:** ShipStation API V2 (default) + ShipStation API V1 (legacy, still official)
-- **Docs:** https://docs.shipstation.com/api-overview ; V2 https://docs.shipstation.com/apis/openapi ; V1 https://docs.shipstation.com/apis/shipstation-v1/docs/start-here/requirements ; auth https://docs.shipstation.com/authentication
-- **Auth:** api_key — secret binding: `api_key` (V2); V1 also `api_secret`
+What this node is for
+This node lists shipments, creates shipments, and buys labels in ShipStation API v2. It does not create the older sales-order records. A list is a list of shipments.
 
-## Scope
+How it works
+Calls go to https://api.shipstation.com. The key is sent in the header API-Key, which is the header ShipStation documents for this API.
 
-One node for the merchant’s own ShipStation account. Official surfaces:
+List is GET /v2/shipments. Create is POST /v2/shipments with a shipments array. A label is POST /v2/labels. You buy a label from a shipment object, from a rate id, or from a shipment id you already created.
 
-| Surface | Base URL | Auth | Status |
-|---|---|---|---|
-| **V2 (default)** | `https://api.shipstation.com/v2` | Header `API-Key` (one V2 key) | Current recommended for Standard/Premium ShipStation plans. |
-| **V1 (legacy)** | `https://ssapi.shipstation.com` | HTTP Basic `api_key:api_secret` | Still supported; **deprecated**, will be removed. Catalog’s key+secret pair matches V1. |
-| ShipStation API formerly ShipEngine | `https://api.shipengine.com/v1` | Separate product | **Do not build** on this node. |
+If you choose trigger, the node does not call ShipStation. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-V2 has **no sandbox** for ShipStation platform users; calls are production and may incur postage. V2 has no distinct “orders” resource — docs state v2 **shipments** are what v1 called orders. Map `order_list` / `order_create` to `/v2/shipments` when `api_version=v2`. Labels download as `file` (ref-id), never inline PDF/ZPL in logs. Customer owns the ShipStation merchant account. **Do not build:** Endicia Label Server as this node; scraping the ShipStation UI.
+If the input leaves operation blank, the operation setting is used.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required for the HTTP calls. Send one object.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `order_list` | GET | V2: `/v2/shipments` · V1: `/orders` | List orders (V1) or shipments (V2). |
-| `order_create` | POST | V2: `/v2/shipments` · V1: `/orders/createorder` | Create an order (V1) or shipment (V2). V1 upserts when `orderKey` matches. |
-| `shipment_create` | POST | V2: `/v2/shipments` · V1: N/A as a distinct resource | V2: create shipment without buying postage. V1: shipments appear when a label is purchased — use `label_create`. |
-| `label_create` | POST | V2: `/v2/labels` · V1: `/shipments/createlabel` or `/orders/createlabelfororder` | Buy postage; return label as `file`. |
-| `trigger` | POST | V2: `/v2/environment/webhooks` · V1: `/webhooks/subscribe` | Register official webhooks (`label_created_v2`, `shipment_created_v2`, V1 store events). Inbound events are delivered through the StudioQuack engine's message-event ingress. |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: order_list, shipment_create, label_create, trigger. order_list still reads shipments, not a separate orders resource.
 
-Retired / unofficial verbs are omitted, not listed as "later".
+page
+Which page to read. Optional. Sent on order_list. The first page is 1.
+Allowed values: a number. The stored default is 0, so set 1 or higher when you want a real page.
 
-## Configuration parameters
+page_size
+How many shipments on a page. Optional. Sent on order_list.
+Allowed values: a number. The stored default is 0.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `order_list` | no | Chooses the row above |
-| `api_version` | select | no | `v2` | no | `v2` (recommended) or `v1` (legacy). |
-| `api_key` | password | yes | | yes | V2: `API-Key` header. V1: Basic username. |
-| `api_secret` | password | no | | yes | V1 Basic password. Required when `api_version=v1`. Unused on V2. |
-| `webhook_url` | string | no | | no | HTTPS StudioQuack ingress URL for `trigger`. |
-| `timeout_ms` | number | no | `120000` | no | Label buy can be slow. |
+shipments
+The shipments to create. Optional on the port. Required for shipment_create.
+Allowed values: a list. Each item needs ship_to, packages, and either ship_from or warehouse_id. You can also set carrier_id, service_code, items, and customs. ShipStation documents this array as required on POST /v2/shipments, and documents validate_address on each shipment as no_validation, validate_only, or validate_and_clean. This node does not put validate_address on the create call. That field is only sent on label_create.
 
-File payloads (upload, download, convert) use type `file` (platform ref-id),
-never inline bytes, on both this table and the ports below.
+shipment
+The shipment to print when you are not using a rate id or a shipment id. Optional. Sent on label_create.
+Allowed values: an object. It needs carrier_id, service_code, ship_to, ship_from, and packages. Each package needs a weight.
 
-## Ports
+rate_id
+A quoted rate to buy. Optional. Sent on label_create.
+Allowed values: the rate id from an earlier quote.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Addresses/PII only as needed. Label output is `file`. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include secrets. Never echo `labelData` base64. |
+shipment_id
+A shipment you already created. Optional. Sent on label_create.
+Allowed values: the shipment id.
 
-FUNCTION ports: none unless this node must invoke another node N times.
+validate_address
+How the label call checks the address. Optional. Sent on label_create.
+Allowed values: no_validation, validate_only, or validate_and_clean. ShipStation documents those three values.
 
-## Input fields (by operation)
+label_format
+The label file type. Optional. Sent on label_create.
+Allowed values: pdf, png, or zpl.
 
-### `operation = order_list`
+label_layout
+The label paper size. Optional. Sent on label_create.
+Allowed values: 4x6 or letter.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page index. |
-| `page_size` | number | no | Page size (respect provider max). |
-| `order_status` | string | no | V1 filter (`awaiting_shipment`, …). |
-| `create_date_start` / `create_date_end` | string | no | V1 date window (PST/PDT `yyyy-mm-dd hh:mm:ss`). |
-| `shipment_status` | string | no | V2 filter (`pending`, `processing`, `label_purchased`, `cancelled`). |
+shipment_status
+A list filter. Optional. Sent on order_list.
+Allowed values: pending, processing, label_purchased, or cancelled.
 
-### `operation = order_create`
+batch_id
+A list filter for one batch. Optional. Sent on order_list.
+Allowed values: the batch id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `order_number` | string | V1 yes | V1 order number. |
-| `order_key` | string | no | V1 upsert key. |
-| `order_date` | string | V1 yes | V1 order date. |
-| `order_status` | string | V1 yes | e.g. `awaiting_shipment`. |
-| `bill_to` / `ship_to` | object | V1 yes | Name + address. |
-| `items` | object[] | no | Line items. |
-| `ship_to` / `ship_from` | object | V2 yes | V2 shipment addresses. |
-| `packages` | object[] | V2 yes | Weight/dimensions (min 1). |
-| `external_shipment_id` | string | no | V2 merchant id (max 50). |
-| `carrier_id` / `service_code` | string | no | V2 carrier/service. |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-### `operation = shipment_create`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when ShipStation returns a status from 200 to 299.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ship_to` | object | yes | Recipient. |
-| `ship_from` | object | yes | Origin. |
-| `packages` | object[] | yes | Weight/dims. |
-| `external_shipment_id` | string | no | Merchant id. |
-| `carrier_id` / `service_code` | string | no | Optional preselect. |
-| `items` | object[] | no | Line items. |
-| `customs` | object | no | International. |
+http_status
+The status code from ShipStation.
+Allowed values: a number. The stored default before a call is 0.
 
-V1: if `api_version=v1`, return `{ error }` explaining shipments are created by `label_create` (no distinct create-shipment resource).
+data
+The parsed body, or the webhook event. Shipments contain addresses. Do not write those values to a log.
+Allowed values: an object.
 
-### `operation = label_create`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `shipment_id` | string | no | V2: buy for existing shipment (`POST /v2/labels/shipment` variant when only id). |
-| `shipment` | object | V2 often yes | Inline shipment for `POST /v2/labels`. |
-| `order_id` | number | V1 if labeling an order | `POST /orders/createlabelfororder`. |
-| `carrier_code` / `service_code` / `package_code` | string | V1 yes | V1 standalone `/shipments/createlabel`. |
-| `ship_date` | string | V1 yes | Ship date. |
-| `weight` / `dimensions` | object | V1 often | Package. |
-| `label_format` | string | no | `pdf` / `zpl` / `png` as supported. |
-| `test_label` | boolean | no | V1 USPS test labels only. |
+Operation
+Required. The call used when input operation is blank. Default order_list.
+Allowed values: order_list, shipment_create, label_create, trigger.
 
-### `operation = trigger`
+Api Key
+Required. The v2 API key. Sent as the header API-Key. Never log it.
+Allowed values: the key from the ShipStation account.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | select | no | `subscribe` (default), `list`, `unsubscribe`. |
-| `event` | string | no | V2 event (e.g. `label_created_v2`). V1 webhook type + optional `store_id`. |
-| `url` | string | no | HTTPS callback; defaults to `webhook_url`. |
-| `webhook_id` | string | no | For unsubscribe/update. |
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
 
-## Output fields (by operation)
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `orders` / `shipments` | object[] | list/create | Ids, status, tracking — no extra PII in logs. |
-| `order_id` / `shipment_id` | string | create | Provider id. |
-| `label` | file | `label_create` | Label PDF/ZPL/PNG as platform ref-id. Never `labelData` base64 on OUTPUT. |
-| `tracking_number` | string | label | Carrier tracking. |
-| `label_id` | string | V2 label | `se-…` id. |
-| `cost` | object | label | Postage amount/currency (not card data). |
-| `webhook` | object | `trigger` | Subscription id/url/event. |
-| `error` | object | failure | `{ message, http_status }` — no keys, no label bytes. |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
 
-## Legal
+INVALID_INPUT means a required body is missing. Create needs shipments. A label needs shipment, or rate_id, or shipment_id. Check validate_address, label_format, and label_layout against the values listed above.
 
-- ToS / developer policy URL: [ShipStation API Terms](https://www.shipengine.com/api-terms-of-service/); platform overview https://docs.shipstation.com/api-overview ; V1 requirements https://docs.shipstation.com/apis/shipstation-v1/docs/start-here/requirements
-- Rate limits / quota notes (as published): **V2: 200 requests / minute** default; 429 includes `Retry-After`. Carrier/third-party limits may appear as `error_source`. **V1: 40 requests / minute** per key+secret; headers `X-Rate-Limit-Limit/Remaining/Reset`.
-- PII / residency / prohibited uses: TLS 1.2+ required. Do not log buyer addresses beyond the call, or label bytes. PCI: labels are **not** card capture. Cross-ref `docs/catalog/finance-accounting.md` only if a Finance PSP node charges the buyer.
-- Official-API-first: no scrape, no unofficial Discord/web wrapper
+AUTH_FAILED means the API key was rejected.
 
-## Implementation notes
+RATE_LIMITED means ShipStation asked you to slow down.
 
-- JDK HTTP only (no vendor SDK) unless a reason is stated.
-- Timeouts, size caps, retry posture. Label buy: **120s** timeout. Cap label download (suggest 5 MiB) then store as `file`. Retry 429 using `Retry-After` / `X-Rate-Limit-Reset` globally (avoid thundering herd). Do not retry successful-unknown label purchases (postage).
-- Error mapping: HTTP 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch.
-- V2 headers: `API-Key`, `Content-Type: application/json`. V1: `Authorization: Basic base64(key:secret)`.
-- V1 `labelData` is base64 PDF: decode in-process, write `file` ref, drop the string. V2 `label_download` URLs: GET the bytes once, store as `file`, do not log the URL query secrets if present.
-- V2 `trigger`: `POST /v2/environment/webhooks`. V1: `POST /webhooks/subscribe`. Verify provider signatures if documented for that version before correlating ingress.
+A name that starts with HTTP_ and a status number means ShipStation returned an error status. Read http_status. A carrier or address problem often shows up inside data when the HTTP status is still a success, so read the shipment or label status in the body.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

@@ -1,97 +1,68 @@
-# OpenThesaurus
+OPENTHESAURUS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/openthesaurus/`
-- **Researched:** 2026-08-20
-- **Official API:** OpenThesaurus HTTP JSON search (site version 1.3.209 as of research date)
-- **Docs:** https://www.openthesaurus.de/about/api · Licence: https://www.openthesaurus.de/about · Download/licence: https://www.openthesaurus.de/about/download
-- **Auth:** none
+What this node is for
+This node looks up German synonyms in OpenThesaurus. The only call is synonyms. There is no API key. Link back to openthesaurus.de when you show the results. The service allows about 60 requests a minute from one address.
 
-## Scope
+How it works
+The call is GET https://www.openthesaurus.de/synonyme/search with format set to application/json. It requires q, the German word. The node description says the request should send a User-Agent that includes a contact. This node has no User-Agent field, so that header is not something you set here.
 
-One node for the official **German** thesaurus JSON search. Operation `synonyms` only. GET `https://www.openthesaurus.de/synonyme/search` with `format=application/json`. Do not scrape HTML search pages. Do not call Wikipedia/Wiktionary search (explicitly unsupported). XML (`format=text/xml`) is documented; this node uses JSON only.
+There is no webhook listener.
 
-Live check 2026-08-20: `GET /synonyme/search?q=test&format=application/json` returns `metaData.apiVersion: "0.2"` and `synsets[]`.
+If the input leaves operation blank, the operation setting is used. The only value is synonyms.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required. Send one object.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `synonyms` | GET | `/synonyme/search?q={q}&format=application/json` | German synonym groups for a query word |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: synonyms.
 
-Origin: `https://www.openthesaurus.de`.
+q
+The German word to look up. Optional on the port. Required for the call. URL-encode letters such as umlauts if you pass the word through an address yourself. This node sends it as the query.
+Allowed values: text, such as Test.
 
-## Configuration parameters
+similar
+Whether to include similar spellings. Optional.
+Allowed values: text. Send true to include them. Leave it empty to skip the flag.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `synonyms` | no | Only `synonyms` |
-| `user_agent` | string | yes | empty | no | Must contain a contact homepage or email (API rule 2). Example: `StudioQuack/1.0 (ops@example.com)`. Empty → `{ error }` no HTTP. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. |
+substring
+Whether to match inside a word. Optional.
+Allowed values: text. Send true for substring matches. Leave it empty to skip the flag.
 
-## Ports
+Output port: output
+You receive this object when the call succeeds.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — query + flags | No secrets |
-| `output` | OUTPUT | object — `{ status, synsets, … }` or `{ error }` | Failures never include secrets (none) |
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when OpenThesaurus returns a status from 200 to 299. It is absent when the call fails.
 
-FUNCTION ports: none.
+http_status
+The status code from OpenThesaurus.
+Allowed values: a number. The stored default before a call is 0.
 
-## Input fields (by operation)
+data
+The parsed body. It contains the synonym sets for the word.
+Allowed values: an object.
 
-### `operation = synonyms`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `q` | string | yes | German query word. Trim. Empty → `{ error }` no HTTP. UTF-8 URL-encode (e.g. `hören` → `h%C3%B6ren`). Alias `word`. |
-| `similar` | boolean | no | `similar=true` — up to five similarly spelled words (`distance` = Levenshtein) |
-| `substring` | boolean | no | `substring=true` — up to ten substring matches |
-| `substringFromResults` | number | no | Offset for substring hits (with `substring`) |
-| `substringMaxResults` | number | no | Count of substring hits; default 10, max **250** |
-| `startswith` | boolean | no | `startswith=true` — prefix matches |
-| `startsWithFromResults` | number | no | Offset for prefix hits |
-| `startsWithMaxResults` | number | no | Count cap for prefix hits |
-| `supersynsets` | boolean | no | Include hypernyms per synset |
-| `subsynsets` | boolean | no | Include hyponyms per synset |
-| `baseform` | boolean | no | JSON only: lemma if the query is inflected (`Krankenhäuser` → `Krankenhaus`) |
+Operation
+Required. The call used when input operation is blank. Default synonyms.
+Allowed values: synonyms.
 
-Boolean true → send `true` as the query value. Omit false/absent params.
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
 
-## Output fields (by operation)
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `synsets` | array | success | `{ id, categories, terms: [{ term, level? }] }` |
-| `similarTerms` | array | `similar=true` | Provider similar-word list when present |
-| `substringTerms` | array | substring/prefix | Provider extra lists when present |
-| `baseforms` | array | `baseform=true` | Lemma list when present |
-| `meta` | object | success | `apiVersion`, `license`, `source`, `copyright` from `metaData` (pass through; include `source` for attribution) |
-| `attribution` | string | success | `https://www.openthesaurus.de` (no `nofollow`) |
-| `error` | string | failure | Actionable |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout / rate-limit | 60 on 429; 30 on 5xx/timeout |
+INVALID_INPUT means q is missing.
 
-## Legal
+AUTH_FAILED is uncommon because there is no key. A missing contact User-Agent can still be refused by the site. This node cannot set that header.
 
-- API rules: https://www.openthesaurus.de/about/api
-  1. Visible link to www.openthesaurus.de **without `nofollow`**. Background-only use: imprint credit is enough.
-  2. Every request **User-Agent must include contact** (homepage or email).
-  3. **> 60 requests/minute/IP → error.** Bulk via database download, not the API.
-  4. Long-term users should email `feedback@openthesaurus.de` first (format-change notice).
-- Data licence (operator chooses one): **CC BY-SA 4.0** or **GNU LGPL 2.1** — https://www.openthesaurus.de/about and https://www.openthesaurus.de/about/download. Redistribute only under that licence **and** with a real link to openthesaurus.de.
-- Site software is AGPL (GitHub); this node calls the public HTTP API only.
-- German-language thesaurus. Umlauts are folded with ASCII equivalents (`tur` matches `Tür`).
-- Do not scrape HTML.
+RATE_LIMITED means you passed about 60 requests a minute.
 
-## Implementation notes
+A name that starts with HTTP_ and a status number means OpenThesaurus returned an error status. Read http_status.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Headers: `Accept: application/json`, `User-Agent: {user_agent}` (must include contact).
-- Query: always `format=application/json`.
-- Response body cap **1_000_000** bytes. Timeout default 25 s (floor 1).
-- Do not auto-retry (rate-limit is per IP; retry loops make it worse).
-- Logs: operation, status, synset count, sizes — not the query word beyond length.
-- Site warning in `metaData.warning` asks serious users to contact feedback@ — surface `meta.warning` on output; do not strip it.
+REQUEST_FAILED means the call did not finish, such as a timeout.

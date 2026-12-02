@@ -1,140 +1,193 @@
-# RabbitMQ
+RABBITMQ
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/rabbitmq/`
-- **Researched:** 2026-08-20
-- **Official API:** AMQP **0-9-1** (13 November 2008) as implemented by RabbitMQ. Current RabbitMQ docs tree **4.3**.
-- **Docs:** https://www.rabbitmq.com/docs/amqp-0-9-1-protocol · https://www.rabbitmq.com/amqp-0-9-1-reference.html · https://www.rabbitmq.com/docs/connections · spec PDF: https://www.rabbitmq.com/resources/specs/amqp0-9-1.pdf
-- **Auth:** `userPass` — secret binding: `password`
+What this node is for
 
-## Scope
+This node is for RabbitMQ. RabbitMQ Management HTTP API.
+Official RabbitMQ management HTTP API at http://localhost:15672 (not AMQP from 0 to 9-1, not AMQP 1.0).
+exchange.send PUT /api/exchanges/{vhost}/{name}/publish; queue.send PUT /api/exchanges/{vhost}/amq.default/publish; queue.get POST /api/queues/{vhost}/{name}/get; trigger.listen is kind ingress.
+Auth HTTP basic (user + password).
+Customer owns the broker.
+Never log password or payloads.
 
-Publish and consume on a **customer-owned** RabbitMQ node using **AMQP 0-9-1 only** (channels, exchanges, routing keys, `basic.publish` / `basic.get` / `basic.consume`).
+How it works
 
-**AMQP 1.0 is a different protocol and a different node** (`amqp.md`: Azure Service Bus, Qpid, ActiveMQ). RabbitMQ can speak AMQP 1.0 on the same ports; this node must still use 0-9-1 framing (connection.start / tune / open, then channels). Do not mix 1.0 sessions/links here.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+HTTP Basic uses the setting user as the username and password as the password.
+The base address is http://localhost:15672.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-**Not HTTP.** The Management plugin (`:15672`) is out of scope. JDK HTTP cannot speak AMQP.
+Operations
 
-## Operations (`operation` config values)
+exchange.send
+PUT http://localhost:15672/api/exchanges/{vhost}/{name}/publish
+Required fields: payload.
+Body fields: routing_key, payload, payload_encoding, properties.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `queue.send` | — (AMQP 0-9-1) | `basic.publish` to the **default exchange** (`""`) with `routing-key` = queue name | Put a message on a named queue |
-| `exchange.send` | — (AMQP 0-9-1) | `basic.publish` to a named exchange + routing key | Publish to direct / topic / fanout / headers |
-| `queue.get` | — (AMQP 0-9-1) | `basic.get` | Synchronous single-message poll (`get-ok` or `get-empty`) |
-| `trigger.listen` | — (AMQP 0-9-1) | `basic.consume` (preferred) or repeated `basic.get` | Wait for the next delivery on a queue |
+queue.send
+PUT http://localhost:15672/api/exchanges/{vhost}/amq.default/publish
+Required fields: payload.
+Body fields: routing_key, payload, payload_encoding, properties.
 
-`immediate` on `basic.publish` is not supported by modern RabbitMQ; do not send it. `mandatory` is optional (see inputs).
+queue.get
+POST http://localhost:15672/api/queues/{vhost}/{name}/get
+Required fields: vhost, name, count, ackmode, encoding.
+Body fields: count, ackmode, encoding, truncate.
 
-## Configuration parameters
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `queue.send` | no | Row above |
-| `auth` | select | yes | `userPass` | no | Only `userPass` (AMQP PLAIN). Virtual-host access is the broker ACL |
-| `host` | string | yes | | no | Broker hostname. Example: `rabbitmq.internal.example.com` |
-| `port` | number | no | `5672` (`5671` if `tls=true`) | no | AMQP port. Official defaults: **5672** clear, **5671** TLS |
-| `vhost` | string | no | `/` | no | Virtual host. Must be percent-encoded in URIs; pass the raw name here |
-| `user` | string | yes | | no | AMQP username |
-| `password` | password | yes | | yes | AMQP password. Daemon secret. Never on INPUT |
-| `tls` | boolean | no | `false` | no | AMQPS. When true, default port 5671 |
-| `tlsVerify` | boolean | no | `true` | no | Verify server certificate |
-| `clientCert` | file | no | | no | Optional mTLS cert, platform `file` ref-id. Never a host path |
-| `clientKeyPem` | password | no | | yes | Optional mTLS key PEM |
-| `heartbeatSeconds` | number | no | `30` | no | AMQP heartbeat (negotiated). 0 = off (not recommended) |
-| `connectTimeoutSeconds` | number | no | `10` | no | TCP connect timeout |
-| `requestTimeoutSeconds` | number | no | `30` | no | Publish confirm / get wait |
-| `listenTimeoutSeconds` | number | no | `25` | no | `trigger.listen` cap for this invoke. Max `120` |
-| `maxPayloadBytes` | number | no | `1048576` | no | Cap on message body (1 MiB). Fail closed if exceeded |
-| `publisherConfirms` | boolean | no | `true` | no | Wait for `basic.ack` on publish when the broker supports confirms |
-| `maxRetries` | number | no | `3` | no | Retries on connect / unexpected close only — not on 403 ACCESS_REFUSED |
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — success or `{ error }` | Never echo password or PEM |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+Do not put password here.
 
-FUNCTION ports: none.
+operation
+Optional. Text. Overrides config operation when non-blank. Do not put password here. Example: 'exchange.send'.
+Allowed values: exchange.send, queue.send, queue.get, or trigger.listen.
 
-## Input fields (by operation)
+name
+Optional. Text. Exchange name for exchange.send; queue name for queue.get. Path {name}.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is queue.get.
+Also sent on exchange.send as path.
 
-### `operation = queue.send`
+routing_key
+Optional. Text. Official publish routing_key. queue.send: queue name on the default exchange.
+Allowed values: text. Leave it empty to omit it.
+Also sent on exchange.send as body, queue.send as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `queue` | string | yes | Queue name = routing key on the default exchange |
-| `body` | string | yes | UTF-8 body (or use `bodyBase64`) |
-| `bodyBase64` | string | no | If set, decode as body bytes |
-| `contentType` | string | no | AMQP `content-type` property. Example: `application/json` |
-| `persistent` | boolean | no | `delivery-mode` 2 if true (default true) |
-| `correlationId` | string | no | Property `correlation-id` |
-| `replyTo` | string | no | Property `reply-to` |
-| `headers` | object | no | AMQP headers table (string/number/boolean values only) |
-| `mandatory` | boolean | no | `basic.publish` mandatory bit. Unroutable messages surface as `{ error }` if confirms/returns are collected |
+payload
+Optional. Text. Message body. Official field payload.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is exchange.send or queue.send.
 
-### `operation = exchange.send`
+payload_encoding
+Optional. Text. Official mandatory.
+Allowed values: string or base64.
+Also sent on exchange.send as body, queue.send as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `exchange` | string | yes | Exchange name (not the default `""` — use `queue.send` for that) |
-| `routingKey` | string | no | Routing key. Empty string is valid (fanout) |
-| `body` / `bodyBase64` / `contentType` / `persistent` / `correlationId` / `replyTo` / `headers` / `mandatory` | (same as `queue.send`) | | |
+properties
+Optional. An object. AMQP properties object. Official mandatory (send {}).
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on exchange.send as body, queue.send as body.
 
-### `operation = queue.get`
+count
+Optional. A number. queue.get max messages.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Required when the operation is queue.get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `queue` | string | yes | Queue to poll |
-| `autoAck` | boolean | no | `no-ack=true` if true (default **false** — ack after successful OUTPUT) |
+ackmode
+Optional. Text. The node passes this value through.
+Allowed values: ack_requeue_true, reject_requeue_true, ack_requeue_false, or reject_requeue_false.
+Required when the operation is queue.get.
 
-### `operation = trigger.listen`
+encoding
+Optional. Text. queue.get encoding: auto or base64.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is queue.get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `queue` | string | yes | Queue to consume |
-| `autoAck` | boolean | no | Default **false**. Ack (`basic.ack`) only after successful OUTPUT |
-| `prefetch` | number | no | `basic.qos` prefetch-count (default 1) |
+truncate
+Optional. A number. Optional truncate bytes on get.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on queue.get as body.
 
-## Output fields (by operation)
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` or `empty` (`queue.get` / listen timeout with no delivery) |
-| `exchange` | string | consume | Exchange from `basic.deliver` / `get-ok` |
-| `routingKey` | string | consume | Routing key |
-| `deliveryTag` | number | consume | Delivery tag (do not log as a secret; still do not put on other systems as auth) |
-| `redelivered` | boolean | consume | Redelivered flag |
-| `body` | string | consume | UTF-8 body if valid |
-| `bodyBase64` | string | consume | Raw body |
-| `contentType` | string | consume | Property if present |
-| `correlationId` | string | consume | Property if present |
-| `messageCount` | number | `queue.get` | Remaining count from `get-ok` |
-| `error` | string | failure | Non-secret |
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
 
-## `trigger.listen` mapping (poll vs connection)
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-Do not add a new BPMN construct. One invoke is one **delivery window**.
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-1. Prefer a **stateful instance** so the AMQP **connection + channel** stay open. On invoke: `basic.qos`, `basic.consume` (or keep an existing consumer), wait until one delivery **or** `listenTimeoutSeconds`. Then `basic.ack` after OUTPUT. Cancel the consumer only when the instance stops.
-2. Ephemeral job: connect, consume/get once, ack, disconnect. Bound by listen timeout and the 300 s sandbox deadline.
-3. AMQP 0-9-1 **pushes** deliveries on a live channel (`basic.deliver`). That is a long-lived TCP connection, not an HTTP poll. `queue.get` is the poll equivalent and may be used if consume is unavailable; `trigger.listen` should still prefer `basic.consume` with a wait cap so the invoke returns.
+data
+Returned when the call succeeds. An object. Provider JSON. Never includes secrets.
+Allowed values: an object.
 
-## Legal
+Settings
 
-- AMQP 0-9-1 specification (AMQP license as published by RabbitMQ): https://www.rabbitmq.com/amqp-0-9-1-protocol
-- RabbitMQ commercial/support terms are the operator’s (VMware/Broadcom offering or self-host). Product docs: https://www.rabbitmq.com/docs
-- Queue payloads may be PII/PHI. Customer owns the broker. Do not log bodies.
-- Official AMQP 0-9-1 only. Do not scrape the Management UI.
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values: exchange.send, queue.send, queue.get, or trigger.listen.
+Default: exchange.send.
 
-## Implementation notes
+Username
+Required. Text. Stored name: user. Management HTTP username (basic auth userKey). Not a secret field; password is separate.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-- **Binary protocol:** AMQP 0-9-1 over TCP. Default ports **5672** / **5671** (TLS) per RabbitMQ networking docs (4.3).
-- Distinct from `amqp.md` (OASIS AMQP 1.0).
-- Timeouts: connect, heartbeat, and per-invoke listen cap. Do not block past `listenTimeoutSeconds`.
-- Size: reject publish if body > `maxPayloadBytes`.
-- Retry: reconnect with backoff on unexpected TCP close. Do not retry ACCESS_REFUSED / NOT_FOUND as if they were transient without a cap (max 1 retry on 404-style missing queue, then `{ error }`).
-- Errors: channel/connection exceptions → `{ error }` with reply-code/text, never the password. Never throw past dispatch.
-- Customer owns the broker. Secrets in the daemon. No host FS paths.
+Password
+Required. Secret text. Management HTTP password (same user database as the broker). StudioQuack secret. Never on INPUT. Default guest/guest is loopback-only.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Virtual host
+Required. Text. Stored name: vhost. Virtual host. Path-encoded (/ → %2F). Default /.
+Allowed values: text, unless the description above names a tighter set.
+Default: /.
+
+Properties
+Optional. An object. AMQP properties object. Official mandatory (send {}).
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Payload Encoding
+Optional. Text. Official mandatory.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Name
+Optional. Text. Exchange name for exchange.send; queue name for queue.get. Path {name}.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Payload
+Optional. Text. Message body. Official field payload.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Routing Key
+Optional. Text. Official publish routing_key. queue.send: queue name on the default exchange.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Truncate
+Optional. A number. Optional truncate bytes on get.
+Allowed values: a number.
+Default: empty.
+
+Ackmode
+Optional. Text. A setting on this node.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Count
+Optional. A number. queue.get max messages.
+Allowed values: a number.
+Default: empty.
+
+Encoding
+Optional. Text. queue.get encoding: auto or base64.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

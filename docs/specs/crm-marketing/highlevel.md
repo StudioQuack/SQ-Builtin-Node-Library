@@ -1,207 +1,482 @@
-# HighLevel
+HIGHLEVEL
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/highlevel/`
-- **Researched:** 2026-08-20
-- **Official API:** HighLevel (GoHighLevel) Public API **v2**, host `https://services.leadconnectorhq.com`. Required header `Version` (date-based default **`2021-07-28`**; some newer docs pages enumerate `v3` — send what that endpoint’s Version switcher lists).
-- **Docs:** https://marketplace.gohighlevel.com/docs/
-- **Auth:** OAuth 2.0 (Marketplace app: agency **or** location token) **or** Private Integration Token (PIT, typically `pit-…`). Secret bindings: `access_token` / PIT, plus `client_id`/`client_secret` for OAuth refresh. **API v1 reached end-of-support 2025-12-31** — do not call v1.
+What this node is for
 
-## Scope
+Official HighLevel (LeadConnector) Public API at https://services.leadconnectorhq.com.
+Bearer location PIT or OAuth location access token. API v1 reached end-of-support
+2025-12-31, not called. extraHeaders send Version: v3 (current named version;
+https://marketplace.gohighlevel.com/docs/ghl/contacts/get-contact/).
 
-Sub-account CRM: contacts, opportunities, tasks, calendar free-slots and booking, webhook listen. One node. **Agency vs location:**
+How it works
 
-- **Location token / location PIT:** call location-scoped resources (`locationId` on the contact, opportunities for that sub-account).
-- **Agency token:** agency resources only unless you mint a location token via `POST /oauth/locationToken` (`companyId` + `locationId`, `oauth.write`, form-urlencoded). Do not write contacts with a raw agency token (cross-location leak).
-- Marketplace distribution: Agency vs Sub-Account install; follow Marketplace ToS.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the Access token on the Authorization header, with the prefix Bearer.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `contact.upsert` | POST | `/contacts/upsert` | Create/update per location duplicate settings (`locationId` required) |
-| `contact.get` | GET | `/contacts/{contactId}` | |
-| `contact.list` | POST | `/contacts/search` | Search/list. Legacy `GET /contacts/` is deprecated. |
-| `contact.update` | PUT | `/contacts/{contactId}` | |
-| `contact.delete` | DELETE | `/contacts/{contactId}` | |
-| `opportunity.create` | POST | `/opportunities/` | Pipeline deal |
-| `opportunity.get` | GET | `/opportunities/{id}` | |
-| `opportunity.list` | GET | `/opportunities/search` | Query filters |
-| `opportunity.update` | PUT | `/opportunities/{id}` | |
-| `opportunity.delete` | DELETE | `/opportunities/{id}` | |
-| `task.create` | POST | `/contacts/{contactId}/tasks` | Contact task |
-| `task.get` | GET | `/contacts/{contactId}/tasks/{taskId}` | |
-| `task.list` | GET | `/contacts/{contactId}/tasks` | |
-| `task.update` | PUT | `/contacts/{contactId}/tasks/{taskId}` | |
-| `task.delete` | DELETE | `/contacts/{contactId}/tasks/{taskId}` | |
-| `calendar.freeSlots` | GET | `/calendars/{calendarId}/free-slots` | Availability |
-| `calendar.book` | POST | `/calendars/events/appointments` | Book slot |
-| `trigger.listen` | n/a | Marketplace app webhook settings (50+ events) | SQ ingress; verify per HighLevel webhook signature docs |
+Calls go to https://services.leadconnectorhq.com.
 
-Task paths verified: https://marketplace.gohighlevel.com/docs/ghl/contacts/create-task/ and get-all-tasks. Create body requires `title`, `dueDate`, `completed`.
+Every call also sends Version from the API Version header setting.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `contact.upsert` | no | |
-| `auth_type` | select | yes | `pit` | no | `pit` \| `oauth_location` \| `oauth_agency` |
-| `access_token` | password | yes | empty | yes | PIT or OAuth access token (location-scoped for CRM writes) |
-| `client_id` | string | OAuth | empty | no | Marketplace app |
-| `client_secret` | password | OAuth | empty | yes | Refresh |
-| `locationId` | string | yes for location ops | empty | no | Sub-account id. bodyFrom/queryFrom fallback when INPUT `locationId` is blank. |
-| `company_id` | string | agency→location exchange | empty | no | |
-| `api_version` | string | no | `2021-07-28` | no | `Version` header |
-| `timeout_seconds` | number | no | `25` | no | |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Contacts are PII |
-| `output` | OUTPUT | object or `{ error }` | |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-FUNCTION ports: none.
+Operations
 
-## Input fields (by operation)
+contact.upsert
+Create/update per location duplicate settings (locationId required). The node calls POST
+https://services.leadconnectorhq.com/contacts/upsert. Required: locationId. The body
+also includes email, phone, firstName, lastName, name, tags, customFields,
+createNewIfDuplicateAllowed, dnd, source, assignedTo, address1, city, state, postalCode,
+website, and companyName when those values are set.
 
-### `contact.upsert`
+contact.get
+Contact Get. The node calls GET
+https://services.leadconnectorhq.com/contacts/{contactId}. Text in braces is filled from
+the setting or the input field with that name. Required: contactId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `locationId` | string | yes unless config | Body `locationId` |
-| `email` | string | no | Duplicate-match key |
-| `phone` | string | no | Duplicate-match key |
-| `first_name` / `last_name` / `name` | string | no | |
-| `tags` | array | no | Overwrites all tags if sent — prefer dedicated tag APIs for add/remove (out of catalog) |
-| `custom_fields` | array | no | `{ id, field_value }` as documented |
-| `create_new_if_duplicate_allowed` | boolean | no | Maps `createNewIfDuplicateAllowed` |
-| `dnd` | boolean | no | |
-| `source` | string | no | |
-| `assigned_to` | string | no | User id |
+contact.list
+Search/list. Legacy GET /contacts/ is deprecated. The node calls POST
+https://services.leadconnectorhq.com/contacts/search. Required: locationId. The body
+also includes query, page, pageLimit, and filters when those values are set.
 
-### `contact.get` / `contact.update` / `contact.delete`
+contact.update
+Contact Update. The node calls PUT
+https://services.leadconnectorhq.com/contacts/{contactId}. Text in braces is filled from
+the setting or the input field with that name. Required: contactId. The body also
+includes firstName, lastName, name, email, phone, tags, customFields, dnd, source,
+assignedTo, address1, city, state, postalCode, website, and companyName when those
+values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | string | yes | |
-| `record` | object | update yes | Partial contact JSON |
+contact.delete
+Contact Delete. The node calls DELETE
+https://services.leadconnectorhq.com/contacts/{contactId}. Text in braces is filled from
+the setting or the input field with that name. Required: contactId.
 
-### `contact.list`
+opportunity.create
+Pipeline deal. The node calls POST https://services.leadconnectorhq.com/opportunities/.
+Required: locationId, contactId, pipelineId, and pipelineStageId. The body also includes
+name, monetaryValue, and status when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `locationId` | string | yes | Search body/query as docs |
-| `query` | string | no | |
-| `page` / `page_limit` | number | no | |
-| `filters` | object | no | Official search filters only |
+opportunity.get
+Opportunity Get. The node calls GET
+https://services.leadconnectorhq.com/opportunities/{id}. Text in braces is filled from
+the setting or the input field with that name. Required: id.
 
-### Opportunity ops
+opportunity.list
+Query filters. The node calls GET
+https://services.leadconnectorhq.com/opportunities/search. Required: locationId. The
+query string includes locationId, q, status, pipelineId, and pipelineStageId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | get/update/delete | Opportunity id |
-| `contact_id` | string | create | |
-| `pipeline_id` | string | create | |
-| `pipeline_stage_id` | string | create | |
-| `name` | string | no | |
-| `monetary_value` | number | no | |
-| `status` | string | no | |
-| `locationId` | string | list | Search query |
+opportunity.update
+Opportunity Update. The node calls PUT
+https://services.leadconnectorhq.com/opportunities/{id}. Text in braces is filled from
+the setting or the input field with that name. Required: id. The body also includes
+name, monetaryValue, status, pipelineId, and pipelineStageId when those values are set.
 
-### Task ops
+opportunity.delete
+Opportunity Delete. The node calls DELETE
+https://services.leadconnectorhq.com/opportunities/{id}. Text in braces is filled from
+the setting or the input field with that name. Required: id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | string | yes | |
-| `task_id` | string | get/update/delete | |
-| `title` | string | create yes | |
-| `body` | string | no | |
-| `due_date` | string | create yes | ISO-8601 `dueDate` |
-| `completed` | boolean | create yes | |
-| `assigned_to` | string | no | |
+task.create
+Contact task. The node calls POST
+https://services.leadconnectorhq.com/contacts/{contactId}/tasks. Text in braces is
+filled from the setting or the input field with that name. Required: contactId and
+title. The body also includes dueDate, completed, and assignedTo when those values are
+set.
 
-### `calendar.freeSlots`
+task.get
+Task Get. The node calls GET
+https://services.leadconnectorhq.com/contacts/{contactId}/tasks/{taskId}. Text in braces
+is filled from the setting or the input field with that name. Required: contactId and
+taskId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `calendar_id` | string | yes | |
-| `start_date` | string | yes | Query as documented (epoch or `YYYY-MM-DD`) |
-| `end_date` | string | yes | |
-| `timezone` | string | no | |
-| `user_id` | string | no | |
+task.list
+Task List. The node calls GET
+https://services.leadconnectorhq.com/contacts/{contactId}/tasks. Text in braces is
+filled from the setting or the input field with that name. Required: contactId.
 
-### `calendar.book`
+task.update
+Task Update. The node calls PUT
+https://services.leadconnectorhq.com/contacts/{contactId}/tasks/{taskId}. Text in braces
+is filled from the setting or the input field with that name. Required: contactId and
+taskId. The body also includes title, dueDate, completed, and assignedTo when those
+values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `calendar_id` | string | yes | |
-| `locationId` | string | yes | |
-| `contact_id` | string | yes | |
-| `start_time` | string | yes | ISO-8601 |
-| `end_time` | string | no | |
-| `title` | string | no | |
-| `appointment_status` | string | no | e.g. `confirmed` |
-| `assigned_user_id` | string | no | |
+task.delete
+Task Delete. The node calls DELETE
+https://services.leadconnectorhq.com/contacts/{contactId}/tasks/{taskId}. Text in braces
+is filled from the setting or the input field with that name. Required: contactId and
+taskId.
 
-### `trigger.listen`
+calendar.freeSlots
+Availability. The node calls GET
+https://services.leadconnectorhq.com/calendars/{calendarId}/free-slots. Text in braces
+is filled from the setting or the input field with that name. Required: calendarId,
+startDate, and endDate. The query string includes startDate, endDate, timezone, and
+userId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `payload` | object | yes | Webhook JSON (`type`, location, contact ids) |
-| `signature` | string | yes | Provider signature header as Marketplace webhook docs |
+calendar.book
+Book slot. The node calls POST
+https://services.leadconnectorhq.com/calendars/events/appointments. Required:
+calendarId, locationId, contactId, and startTime. The body also includes endTime, title,
+appointmentStatus, and assignedUserId when those values are set.
 
-## Output fields (by operation)
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### Contact / opportunity / task / calendar.book
+Input port: input
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `resource` | object | 2xx | `contact` / opportunity / task / appointment |
-| `new` | boolean | upsert 2xx | HighLevel `new` flag |
-| `trace_id` | string | when present | |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx | 30 |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields using HighLevel JSON keys (locationId, contactId, firstName,.).
+Config locationId fills body/query when INPUT locationId is blank. trigger.listen does
+not call HTTP.
 
-### `contact.list` / `opportunity.list` / `task.list`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: contact.upsert (Contact Upsert), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete),
+opportunity.create (Opportunity Create), opportunity.get (Opportunity Get),
+opportunity.list (Opportunity List), opportunity.update (Opportunity Update),
+opportunity.delete (Opportunity Delete), task.create (Task Create), task.get (Task Get),
+task.list (Task List), task.update (Task Update), task.delete (Task Delete),
+calendar.freeSlots (Calendar FreeSlots), calendar.book (Calendar Book), trigger.listen
+(Listen (Incoming)). Default is contact.upsert.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `results` | array | 2xx | |
-| `meta` | object | 2xx | Pagination |
+locationId
+Sub-account id. Required on upsert/list/create/book. Copy from config. Required for
+contact.upsert, contact.list, opportunity.create, opportunity.list, and calendar.book.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `calendar.freeSlots`
+contactId
+Contact id for get/update/delete/tasks/book. Required for contact.get, contact.update,
+contact.delete, opportunity.create, task.create, task.get, task.list, task.update,
+task.delete, and calendar.book.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `slots` | object | 2xx | Date-keyed availability map |
+email
+Contact email (upsert duplicate-match key). PII, minimize. Used when the operation is
+contact.upsert and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `trigger.listen`
+phone
+Contact phone (upsert duplicate-match key). Used when the operation is contact.upsert
+and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | verified | `ok` |
-| `event_type` | string | | |
-| `payload` | object | | |
+firstName
+Given name. Used when the operation is contact.upsert and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+lastName
+Family name. Used when the operation is contact.upsert and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Docs: https://marketplace.gohighlevel.com/docs/
-- Upsert: https://marketplace.gohighlevel.com/docs/ghl/contacts/upsert-contact/
-- Create task: https://marketplace.gohighlevel.com/docs/ghl/contacts/create-task/
-- V1 EOS: https://help.gohighlevel.com/support/solutions/articles/48001060529-highlevel-api-documentation
-- Marketplace / OAuth: https://help.gohighlevel.com/support/solutions/articles/155000000136-how-to-get-started-with-the-developer-s-marketplace
-- Operator accepts HighLevel Marketplace and product ToS. Contacts, SMS consent, and call recordings (out of this node) are PII. Never log Bearer/PIT.
-- SMS/email sends are **not** catalog ops on this node (Conversations API is a different surface).
+name
+Full name if not split. Used when the operation is contact.upsert, contact.update,
+opportunity.create, and opportunity.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+tags
+Tag array. Upsert overwrites all tags if sent. Used when the operation is contact.upsert
+and contact.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-- Every request: `Authorization: Bearer`, `Version: {api_version}`, `Accept: application/json`. JDK HTTP. No vendor SDK.
-- If `auth_type=oauth_agency` and operation is location CRM: first `POST https://services.leadconnectorhq.com/oauth/locationToken` (form-urlencoded `companyId`, `locationId`); use returned location token; **do not log it**.
-- Timeout 25 s. Body cap 1 MiB. TLS verified. `Redirect.NEVER`.
-- 4xx/5xx → `{ error }` on OUTPUT. No inner retry.
+customFields
+Array { id, field_value } as documented. Used when the operation is contact.upsert and
+contact.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+createNewIfDuplicateAllowed
+Maps HighLevel createNewIfDuplicateAllowed. Used when the operation is contact.upsert.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+dnd
+Do-not-disturb flag. Used when the operation is contact.upsert and contact.update.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+source
+Lead source string. Used when the operation is contact.upsert and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+assignedTo
+User id. Used when the operation is contact.upsert, contact.update, task.create, and
+task.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+id
+Opportunity id for get/update/delete. Required for opportunity.get, opportunity.update,
+and opportunity.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+pipelineId
+Opportunity pipeline id. Required for opportunity.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+pipelineStageId
+Opportunity stage id. Required for opportunity.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+monetaryValue
+Opportunity value. Used when the operation is opportunity.create and opportunity.update.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+status
+Opportunity status as documented. Used when the operation is opportunity.create,
+opportunity.list, and opportunity.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+query
+contact.list search query. Used when the operation is contact.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+page
+contact.list page. Used when the operation is contact.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+pageLimit
+contact.list page size. Used when the operation is contact.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+filters
+Official search filters only. Used when the operation is contact.list.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+taskId
+Task id for get/update/delete. Required for task.get, task.update, and task.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+title
+Task or appointment title. Required for task.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+dueDate
+Task due date. Used when the operation is task.create and task.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+completed
+Task completed flag. Used when the operation is task.create and task.update.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+calendarId
+Calendar id for free-slots and book. Required for calendar.freeSlots and calendar.book.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+startDate
+calendar.freeSlots start (epoch or YYYY-MM-DD as documented). Required for
+calendar.freeSlots.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+endDate
+calendar.freeSlots end. Required for calendar.freeSlots.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+timezone
+IANA timezone for free-slots. Used when the operation is calendar.freeSlots.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+userId
+Optional user filter for free-slots. Used when the operation is calendar.freeSlots.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+startTime
+calendar.book ISO-8601 start. Required for calendar.book.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+endTime
+calendar.book ISO-8601 end. Used when the operation is calendar.book.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+appointmentStatus
+e.g. confirmed. Used when the operation is calendar.book.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+assignedUserId
+calendar.book assignee. Used when the operation is calendar.book.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+q
+Query-string parameter q for operation: opportunity.list. Used when the operation is
+opportunity.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+address1
+contact.upsert and contact.update address1. Example: 10 Main St. Used when the operation
+is contact.upsert and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+city
+contact.upsert and contact.update city. Used when the operation is contact.upsert and
+contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+state
+contact.upsert and contact.update state. Used when the operation is contact.upsert and
+contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+postalCode
+contact.upsert and contact.update postalCode. Used when the operation is contact.upsert
+and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+website
+contact.upsert and contact.update website. Used when the operation is contact.upsert and
+contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+companyName
+contact.upsert and contact.update companyName. Used when the operation is contact.upsert
+and contact.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Secrets never included.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: contact.upsert (Contact Upsert), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete),
+opportunity.create (Opportunity Create), opportunity.get (Opportunity Get),
+opportunity.list (Opportunity List), opportunity.update (Opportunity Update),
+opportunity.delete (Opportunity Delete), task.create (Task Create), task.get (Task Get),
+task.list (Task List), task.update (Task Update), task.delete (Task Delete),
+calendar.freeSlots (Calendar FreeSlots), calendar.book (Calendar Book), trigger.listen
+(Listen (Incoming)). Default is contact.upsert.
+
+Access token
+Stored as access_token. Location-scoped Private Integration Token (pit-.) or OAuth
+location access token. Sent as Authorization: Bearer. Agency tokens must not write
+contacts. Dashboard: HighLevel Marketplace and Private Integrations. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Location ID
+Stored as locationId. Default sub-account id. sends it as JSON/query locationId when
+INPUT locationId is blank (contact.upsert/list, opportunity.create/list, calendar.book).
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+API Version header
+Stored as api_version. HighLevel Version header sent via extraHeaders. Current named
+version is v3 (https://marketplace.gohighlevel.com/docs/ghl/contacts/get-contact/). Date
+version 2021-07-28 remains documented as legacy.
+Optional. The value is text.
+Allowed values: text. Default is v3.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

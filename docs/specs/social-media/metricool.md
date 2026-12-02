@@ -1,114 +1,164 @@
-# Metricool
+Metricool
 
-- **Status:** done
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/metricool/`
-- **Researched:** 2026-08-20
-- **Official API:** Metricool REST **API 2.0.0** (OpenAPI 3.0.1) — base `https://app.metricool.com/api`
-- **Docs:** https://app.metricool.com/resources/apidocs/index.html — Swagger https://app.metricool.com/api/swagger.json (also `/api/swagger.yaml`) — Help https://help.metricool.com/api-access-export-your-metricool-data-to-other-tools-and-automate-tasks-x8ln5 — PDF https://static.metricool.com/API+DOC/API+English.pdf
-- **Auth:** api_key — secret binding: `api_token` (header **`X-Mc-Auth`** = Account Settings → API `userToken`). Every call also sends query **`userId`** and **`blogId`**.
+What this node is for
 
-## Scope
+Metricool REST API 2.0. Official Metricool API 2.0 via the engine. Base https://app.metricool.com/api.
 
-Official REST for **Advanced and Custom** plans (token UI under Account Settings → API). Catalog ops map to swagger: schedule `POST /v2/scheduler/posts`, analytics `GET /v2/analytics/aggregation` (and network post lists), inbox `GET /v2/inbox/conversations`. Media: PDF + swagger `GET /actions/normalize/image/url` (public URL copy into Metricool storage) and/or `PUT /v2/media/s3/upload-transactions` (presigned S3). Do not scrape the Metricool SPA; do not copy third-party connector path lists. Help-center articles that name other automation products are not reproduced here.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting api_token is sent in the X-Mc-Auth header. The service address starts at https://app.metricool.com/api. Header X-Mc-Auth = api_token. Query userId and blogId. Advanced/Custom plan required.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `post_schedule` | POST | `/v2/scheduler/posts` | Create a scheduled (or draft) planner post |
-| `analytics_get` | GET | `/v2/analytics/aggregation` | Metric series: required `network`, `metric`, `from`, `to` |
-| `inbox_list` | GET | `/v2/inbox/conversations` | Inbox conversations; required query `provider` |
+The calls you can run
 
-Supporting (same node, not extra catalog rows): `GET /admin/simpleProfiles` to list brands; `GET /v2/scheduler/posts` to list by date (optional later).
+post_schedule
+Post schedule. Method POST. Path /v2/scheduler/posts. The call requires text and providers. Query fields: userId and blogId. Body fields: text, publicationDate, publication_date_time, timezone, providers, draft, auto_publish, and media_url.
 
-## Configuration parameters
+analytics_get
+Analytics get. Method GET. Path /v2/analytics/aggregation. The call requires network, metric, from, and to. Query fields: network, metric, from, to, userId, blogId, timezone, subject, and scope.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `analytics_get` | no | Chooses the row above |
-| `api_token` | password | yes | empty | yes | `X-Mc-Auth`. Never on INPUT, never logged. |
-| `user_id` | string | yes | empty | no | Query `userId` |
-| `blog_id` | string | yes | empty | no | Query `blogId` (brand) |
-| `timeout_seconds` | number | no | `30` | no | Floor 1 s. |
+inbox_list
+Inbox list. Method GET. Path /v2/inbox/conversations. The call requires provider. Query fields: provider, userId, and blogId.
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | `media` type `file` when uploading via S3 transaction |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | No token |
+This port is required. Send one object. Per-operation fields. post_schedule needs text and providers. analytics_get needs network, metric, from, to. inbox_list needs provider. userId/blogId may come from config. Do not put api_token here. Example: {"operation":"inbox_list","provider":"instagram"}.
 
-FUNCTION ports: none.
+operation
+When this is not empty, it overrides the setting. Accepted values: post_schedule, analytics_get, inbox_list.
+Optional.
+Allowed values: post_schedule, analytics_get, or inbox_list. Default is post_schedule.
 
-## Input fields (by operation)
+text
+Post text for post_schedule. Official text.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = post_schedule`
+providers
+Networks to publish. Official providers. Example: ["twitter","instagram"].
+Optional.
+Allowed values: a list. Default is an empty list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `text` | string | yes | Body (`ScheduledPost.text`) |
-| `publication_date_time` | string | yes | Local datetime for `publicationDate.dateTime` |
-| `timezone` | string | no | `publicationDate.timezone` (e.g. `Europe/Madrid`) |
-| `providers` | array | yes | Min 1. Swagger `ProviderStatus`: `network` (required in practice), optional `id`, `status` (`PUBLISHED` \| `PUBLISHING` \| `PENDING` \| `AWAITING_CONFIRMATION` \| `ERROR` \| `DRAFT`), `publicUrl` |
-| `draft` | boolean | no | Planner draft |
-| `auto_publish` | boolean | no | Auto-publish flag |
-| `media_url` | string | no | Public HTTPS URL; handler may `GET /actions/normalize/image/url?url=` then set `media[].url` |
-| `media` | file | no | If set, `PUT /v2/media/s3/upload-transactions` with `resourceType=planner`, then use returned URLs. Cap **20_000_000** bytes |
-| `facebook_data` / `instagram_data` / … | object | no | Optional per-network blocks from `ScheduledPost` (only fields the operator supplies) |
+publicationDate
+ISO datetime for post_schedule. Official publicationDate.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Required swagger fields: `providers`, `publicationDate`, `text`.
+publication_date_time
+Alternate datetime field accepted by the scheduler.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = analytics_get`
+timezone
+Timezone for post_schedule / analytics_get. Example: Europe/Madrid.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `network` | string | yes | Query `network` |
-| `metric` | string | yes | Query `metric` |
-| `from` | string | yes | Range start |
-| `to` | string | yes | Range end |
-| `timezone` | string | no | Query `timezone` |
-| `subject` | string | no | Query `subject` |
-| `scope` | string | no | Query `scope` |
+draft
+Post_schedule draft flag.
+Optional.
+Allowed values: yes or no. Default is no.
 
-### `operation = inbox_list`
+auto_publish
+Post_schedule auto_publish.
+Optional.
+Allowed values: yes or no. Default is no.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `provider` | string | yes | Query `provider` (required in swagger) |
+media_url
+Single media URL for post_schedule.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Output fields (by operation)
+network
+Analytics_get network. Example: instagram.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `post` | object | `post_schedule` | Created `ScheduledPost` (id/uuid) |
-| `analytics` | object | `analytics_get` | Aggregation JSON (cap body) |
-| `conversations` | array | `inbox_list` | Inbox payload |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx |
+metric
+Analytics_get metric. Example: followers.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Legal
+from
+Analytics_get start date YYYY-MM-DD.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- Help (Advanced/Custom; token + usage monitor): https://help.metricool.com/api-access-export-your-metricool-data-to-other-tools-and-automate-tasks-x8ln5
-- How to find an endpoint from the product UI (inspector): https://help.metricool.com/how-to-get-an-endpoint-in-metricool-to-make-api-calls-eclkf — implementers should still **prefer swagger paths**, not ad-hoc Network-tab guesses.
-- Basic integration: https://help.metricool.com/basic-guide-for-api-integration-r97af
-- OpenAPI: https://app.metricool.com/api/swagger.json
-- Operator must hold an eligible plan and accept Metricool’s product terms. Inbox and analytics include social-network PII and message content.
-- **Numeric HTTP rate limits were not published** in the help/PDF/swagger text fetched 2026-08-20; the product UI “API usage” monitor is authoritative. Still map 429 to `{ error }` and do not tight-loop.
-- Destination-network ToS still apply to scheduled posts. No unofficial hosts.
+to
+Analytics_get end date YYYY-MM-DD.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Implementation notes
+subject
+Analytics_get subject.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- JDK `HttpClient` only. Base `https://app.metricool.com/api`. Header `X-Mc-Auth: {api_token}`. Append `userId` and `blogId` on **every** URL.
-- Empty token / user / blog → `{ error }` no HTTP. Optional brand discovery: `GET /admin/simpleProfiles`.
-- `publicationDate` is swagger `DateTimeInfo`: required `dateTime`, optional `timezone`.
-- `post_schedule` with `media_url`: `GET /actions/normalize/image/url?url=` **before** POST scheduler (PDF). Put the returned URL on `media[].url` (`ScheduledMediaDto`).
-- S3 upload: `PUT /v2/media/s3/upload-transactions` with `S3PresignedUploadRequest` (`resourceType=planner`, `contentType`, `parts` with size/hash/byte range). PUT file bytes only to returned presigned URLs.
-- `analytics_get` 200 schema is `JsonOkResponseDouble` (aggregation). Inbox 200 is `JsonOkListResponseConversation`.
-- Response cap **1_000_000** bytes. Timeout 30 s (60 s if uploading).
-- 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch. Truncate 240 chars; redact `X-Mc-Auth`.
-- Do not auto-retry inside the handler.
-- Optional list of scheduled posts: `GET /v2/scheduler/posts` with `start` / `end` / `timezone` (not a catalog verb; useful when implementing).
-- Logs: operation, userId, blogId, status, sizes — never token, inbox message text, or file bytes.
+scope
+Analytics_get scope.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+provider
+Inbox_list provider. Example: instagram.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+userId
+Metricool user id query. Also config.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+blogId
+Metricool blog/brand id query. Also config.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Output port: output
+
+This port is required. You receive one object. Success: status=ok, http_status, data. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+Provider JSON. Secrets never included.
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation when input.operation is blank.
+Required.
+Allowed values: post_schedule, analytics_get, or inbox_list. Default is analytics_get.
+
+API token
+Metricool userToken. Sent as X-Mc-Auth. Never log or place on INPUT.
+Required.
+Allowed values: the secret value.
+
+User ID
+Query userId on every call.
+Required.
+Allowed values: any text.
+
+Blog ID
+Query blogId (brand) on every call.
+Required.
+Allowed values: any text.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 30.
+Optional.
+Allowed values: a number. Default is 30.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

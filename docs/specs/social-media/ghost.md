@@ -1,204 +1,166 @@
-# Ghost
+Ghost
 
-- **Status:** done
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/ghost/`
-- **Researched:** 2026-08-20
-- **Official API:** Ghost Admin API + Content API. Version negotiation via `Accept-Version` (not a URL prefix). Current docs examples and webhook `api_version` use **v6** / **`Accept-Version: v6.0`**.
-- **Docs:** https://docs.ghost.org/admin-api — https://docs.ghost.org/content-api — versioning: https://docs.ghost.org/faq/api-versioning — webhooks: https://docs.ghost.org/webhooks — images: https://docs.ghost.org/admin-api/images/uploading-an-image
-- **Auth:** Admin = JWT from `admin_api_key` (`id:hex_secret`). Content = query `key`. Secret bindings: `admin_api_key`, optional `content_api_key`.
+What this node is for
 
-## Scope
+Official Ghost Admin API. Auth Authorization: Ghost {jwt} (https://ghost.org/docs/admin-api/), paste a short-lived Admin JWT, not the raw id:secret key. post_create / post_update take title/html/status/tags nested into posts[0] via mapped fields. extra headers send Accept-Version: v6.0.
 
-One node for a Ghost site (self-host or Ghost(Pro)). Admin base: `https://{admin_domain}/ghost/api/admin/`. Content base: `https://{admin_domain}/ghost/api/content/`. `{admin_domain}` is the operator URL (may differ from the public site; Ghost(Pro) admin is `*.ghost.io` over HTTPS). Customer egress allow-list that origin only.
+How it works
 
-Admin operations: post CRUD. Content operations: public published reads. Image upload: Admin `POST /images/upload/` with type `file`. `trigger`: official Admin webhooks (`POST /webhooks/`).
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting admin_api_key is sent in the Authorization header with the prefix Ghost. The service address starts at https://{site_host}/ghost/api/admin. Every call also sends Accept-Version set to v6.0. Ghost's Admin API expects Authorization Ghost and a short-lived admin JWT. This node does not turn the raw id and secret Admin key into that JWT. Paste the JWT.
 
-Do not use session cookies or the staff UI. Do not use a Ghost JavaScript client library. Do not put API version in the URL (`/ghost/api/v4/admin/` is obsolete).
+The calls you can run
 
-Always send `Accept-Version: v6.0` (config-overridable). Ghost returns `Content-Version` with the install’s version.
+post_create
+Post create. Method POST. Path /posts/. The call requires title. Query fields: source. Body fields: posts, title, html, status, and tags.
 
-## Operations (`operation` config values)
+post_get
+Post get. Method GET. Path /posts/{post_id}/. The call requires post_id. Query fields: include and formats.
 
-Paths below are relative to Admin or Content base as noted.
+post_list
+Post list. Method GET. Path /posts/. Query fields: limit, page, include, filter, and order.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `post_create` | POST | Admin `/posts/` (`?source=html` when sending HTML) | Create draft or published post |
-| `post_get` | GET | Admin `/posts/{id}/` | One post including drafts |
-| `post_list` | GET | Admin `/posts/` | Browse posts (paginated) |
-| `post_update` | PUT | Admin `/posts/{id}/` | Edit; send latest `updated_at` |
-| `post_delete` | DELETE | Admin `/posts/{id}/` | Delete post |
-| `content_get` | GET | Content `/posts/{id}/?key=` or `/posts/slug/{slug}/?key=` | Public published post |
-| `content_list` | GET | Content `/posts/?key=` | Public published list |
-| `image_upload` | POST | Admin `/images/upload/` | Multipart image; type `file` |
-| `trigger` | POST register + inbound | Admin `/webhooks/` | Official webhooks |
+post_update
+Post update. Method PUT. Path /posts/{post_id}/. The call requires post_id and title. Query fields: source. Body fields: posts, title, html, status, and tags.
 
-`image_upload` and `trigger` are not catalog verbs but are required for featured images and listen; ship them on this node.
+post_delete
+Post delete. Method DELETE. Path /posts/{post_id}/. The call requires post_id.
 
-## Configuration parameters
+content_get
+Content get. Method GET. Path /posts/{post_id}/. The call requires post_id. Query fields: include, formats, and content_api_key.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `post_create` | no | Chooses the row above |
-| `url` | string | yes | | no | Admin origin, e.g. `https://example.com` or `https://site.ghost.io`. No trailing `/ghost`. HTTPS required. |
-| `admin_api_key` | password | yes for Admin ops, upload, trigger register | | yes | `id:secret` from Custom Integration |
-| `content_api_key` | password | yes for `content_*` | | yes | Content API key query param |
-| `accept_version` | string | no | `v6.0` | no | `Accept-Version` header |
-| `webhook_event` | select | no | `post.published` | no | Event for `trigger` register |
-| `timeout_seconds` | number | no | `30` | no | HTTP timeout |
+content_list
+Content list. Method GET. Path /posts/. Query fields: limit, page, include, filter, order, and content_api_key.
 
-Staff session email/password auth is **out of scope** (2FA, cookies, CSRF). Integration token auth only.
+Input port: input
 
-## Ports
+This port is required. Send one object. Per-operation fields. Writes send the request body posts (Ghost envelope {posts:[{…}]}). Path {post_id}. Do not put admin_api_key here. Example: {"operation":"post_list","limit":15}.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Images: type `file` |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never return the Admin secret or JWT |
+operation
+Overrides config operation. Accepted values: post_create, post_get, post_list, post_update, post_delete, content_get, content_list.
+Optional.
+Allowed values: post_create, post_get, post_list, post_update, post_delete, content_get, or content_list. Default is post_create.
 
-FUNCTION ports: none.
+site_host
+Ghost site hostname only (no scheme). Interpolated as https://{site_host}/ghost/api/…. Example: example.com.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Input fields (by operation)
+content_api_key
+Ghost Content API key sent as query key= on content_get/content_list. Example: abc123contentkey.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = post_create`
+post_id
+Path {post_id} for get/update/delete and content_get.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | Post title |
-| `html` | string | no | HTML body; send `?source=html` (lossy → Lexical) |
-| `lexical` | string | no | Lexical JSON string if not using `html` |
-| `status` | string | no | `draft` (default) \| `published` \| `scheduled` |
-| `slug` | string | no | Slug |
-| `custom_excerpt` | string | no | Excerpt |
-| `feature_image` | string | no | Already-hosted image URL |
-| `feature_image_file` | file | no | Upload via Admin images then set `feature_image` |
-| `tags` | array | no | Tag names (strings) or `{ name }` objects |
-| `authors` | array | no | Author emails or `{ id }` |
-| `published_at` | string | no | ISO-8601; required conceptually for `scheduled` |
-| `featured` | boolean | no | Featured flag |
+posts
+One post object escape hatch merged into posts[0]. Named title/html/status/tags win. Example: {"title":"Hi","html":" Hi ","status":"draft"}.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-Empty `title` → `{ error }`, no HTTP. Prefer `html` for operators; omit both html and lexical for title-only drafts.
+source
+Admin write query source. Send html when using the html field (Ghost default is lexical). Example: html.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = post_get`
+limit
+Browse page size. Ghost default 15; cap 100.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Post id |
-| `formats` | string | no | e.g. `html,lexical` query |
+page
+Browse page (default 1).
+Optional.
+Allowed values: a number. Default is 0.
 
-### `operation = post_list`
+include
+E.g. tags,authors.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page (default 1) |
-| `limit` | number | no | Page size (Ghost default 15; cap 100) |
-| `filter` | string | no | Ghost filter string, e.g. `status:published` |
-| `order` | string | no | e.g. `published_at desc` |
-| `include` | string | no | e.g. `tags,authors` |
+filter
+Ghost filter string, e.g. status:published.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = post_update`
+order
+E.g. published_at desc.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Post id |
-| `updated_at` | string | yes | Optimistic lock — last `updated_at` from GET |
-| `title` | string | no | New title |
-| `html` | string | no | HTML (`?source=html`) |
-| `lexical` | string | no | Lexical JSON |
-| `status` | string | no | Status |
-| `slug` | string | no | Slug |
-| `custom_excerpt` | string | no | Excerpt |
-| `feature_image` | string | no | Image URL |
-| `feature_image_file` | file | no | Upload then set URL |
-| `tags` | array | no | Tags |
-| `published_at` | string | no | Publish/schedule time |
+formats
+E.g. html,lexical on get.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-PUT body wraps `{ "posts": [ { ... } ] }`. Missing `updated_at` → `{ error }` (Ghost will 409 otherwise).
+title
+Post_create / post_update title. Wired to posts[0].title. Required. Example: Hello world.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = post_delete`
+html
+Post_create / post_update HTML. Wired to posts[0].html. Set query source=html (Ghost lexical is default).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Post id |
+status
+Post_create / post_update status. Wired to posts[0].status.  Example: draft.
+Optional.
+Allowed values: draft, published, or scheduled. Leave it empty when you do not need it.
 
-### `operation = content_get`
+tags
+Post_create / post_update tags. Wired to posts[0].tags. Official [{name}] or [{slug}]. Example: [{"name":"News"}].
+Optional.
+Allowed values: a list. Default is an empty list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | no | Content `/posts/{id}/` |
-| `slug` | string | no | Content `/posts/slug/{slug}/` |
-| `include` | string | no | e.g. `tags,authors` |
+Output port: output
 
-One of `id` or `slug` required.
+This port is required. You receive one object. Success: status=ok, http_status, data (Ghost JSON). A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-### `operation = content_list`
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page |
-| `limit` | number | no | Limit |
-| `filter` | string | no | Filter |
-| `include` | string | no | Includes |
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-### `operation = image_upload`
+data
+Ghost JSON { posts, meta }.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file` | file | yes | Daemon file ref. Form field `file` |
-| `purpose` | string | no | `image` (default) \| `profile_image` \| `icon` |
-| `ref` | string | no | Echoed filename/path |
+Settings
 
-Formats: WEBP, JPEG, GIF, PNG, SVG (`icon` also ICO). `profile_image` / `icon` must be square.
+operation
+Default operation. Accepted values: post_create, post_get, post_list, post_update, post_delete, content_get, content_list. content_ are Admin GET /posts/ (not Content API).
+Required.
+Allowed values: post_create, post_get, post_list, post_update, post_delete, content_get, or content_list. Default is post_create.
 
-### `operation = trigger`
+Admin JWT
+Short-lived Ghost Admin JWT (not the raw id:secret key). Sent as Authorization: Ghost {jwt} (official Admin API). the engine cannot mint HS256 Admin tokens. StudioQuack secret only. Never log or place on INPUT.
+Required.
+Allowed values: the secret value.
 
-Register: Admin `POST /webhooks/` with `event` (config `webhook_event`) and `target_url` (env inbound webhook URL). Optional `secret` generated and stored as a daemon secret for payload verification if Ghost sends one.
+Site Host
+Ghost site hostname only (no scheme). Admin API at https://{site_host}/ghost/api/admin. Example: example.com.
+Required.
+Allowed values: any text.
 
-Inbound: map JSON body (`event` + resource) to output. Ghost treats 2xx as success.
+Content API Key
+Content API key for content_get/content_list (?key=). StudioQuack secret. Never log.
+Optional.
+Allowed values: the secret value. Leave it empty when you do not need it.
 
-Supported events include `post.published`, `post.added`, `post.edited`, `post.deleted`, `post.unpublished`, `page.published`, `member.added` (full list: https://docs.ghost.org/webhooks). Default `post.published`.
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 30. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 30.
 
-## Output fields (by operation)
+When the call fails
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | item ops | Ghost id |
-| `uuid` | string | item ops | UUID |
-| `title` | string | post | Title |
-| `slug` | string | post | Slug |
-| `url` | string | post | Public URL |
-| `html` | string | get | HTML if requested |
-| `ghost_status` | string | post | `draft` / `published` / `scheduled` |
-| `updated_at` | string | post | Echo for the next PUT |
-| `feature_image` | string | post / upload | Image URL |
-| `items` | array | lists | `{ id, title, slug, url, ghost_status, updated_at }` |
-| `page` | number | lists | `meta.pagination.page` |
-| `pages` | number | lists | `meta.pagination.pages` |
-| `total` | number | lists | `meta.pagination.total` |
-| `event` | string | trigger inbound | Ghost event name |
-| `webhook_id` | string | trigger register | Webhook id |
-| `error` | string | failure | `errors[].message` / HTTP status; no secrets |
-
-## Legal
-
-- Ghost is MIT-licensed software; the operator’s site ToS apply. Ghost.org Website + Hosted Service terms (fetched 2026-08-20): https://ghost.org/terms/
-- Admin keys are **server-side only** (docs). Never send them to browsers or logs.
-- Content API keys only expose public data; still treat member PII on Admin/member webhooks as personal data (GDPR).
-- Content API is described as cacheable without a published numeric cap; Admin: honor 429. Default browse page size 15.
-- Official-API-first: documented Admin/Content REST only.
-
-## Implementation notes
-
-- JDK `HttpClient` only. **No** `@tryghost/admin-api` SDK. Sign JWT with JDK crypto (`HS256`):
-  1. Split `admin_api_key` on `: ` into `id` and hex `secret`.
-  2. Decode secret as hex bytes.
-  3. Header `{ "alg": "HS256", "kid": id, "typ": "JWT" }`; payload `{ "iat": now, "exp": now+300, "aud": "/admin/" }` (`iat`/`exp` in **seconds**). Max lifetime 5 minutes.
-  4. `Authorization: Ghost {token}` on every Admin request. Mint a fresh JWT per request (single-use, short-lived).
-- Content: `GET ...?key={content_api_key}` plus any `filter`/`page`. Never put the Admin key in a query string.
-- Headers: `Accept-Version: {accept_version}`, `Accept: application/json`, JSON bodies `Content-Type: application/json`. Image upload: multipart; let the client set the boundary.
-- JSON envelope: `{ "posts": [ { ... } ] }` on write. Responses wrap arrays the same way.
-- Timeout 30 s; upload 60 s. JSON body cap 2 MiB. Image cap 10 MiB. No inner retry.
-- HTTP 400/401/403/404/409/422/429/5xx → `{ error }` from `errors[0].message` + `errorType`. 409 on update usually means stale `updated_at`. Never throw past dispatch.
-- SSRF: only the configured `url` host. Ghost(Pro) requires HTTPS.
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

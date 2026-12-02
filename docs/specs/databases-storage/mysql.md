@@ -1,172 +1,159 @@
-# MySQL
+MYSQL
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/mysql/`
-- **Researched:** 2026-08-20
-- **Official API:** MySQL Client/Server Protocol (binary + text). Production LTS: MySQL 8.4 (docs example 8.4.9). Innovation: MySQL 9.x (protocol docs currently published as 9.7 / “latest” 26.x source tree). Default TCP port 3306.
-- **Docs:** https://dev.mysql.com/doc/dev/mysql-server/8.4.9/PAGE_PROTOCOL.html — COM_QUERY: https://dev.mysql.com/doc/dev/mysql-server/8.4.9/page_protocol_com_query.html — prepared: https://dev.mysql.com/doc/refman/8.4/en/sql-prepared-statements.html
-- **Auth:** `userPass` — secret binding: `password`
+What this node is for
 
-## Scope
+This node is for MySQL. MySQL, query and write.
+Run SQL against a customer-owned MySQL database.
+It uses the MariaDB Connector/J (works with MySQL 5.7+, 8.x and MariaDB).
+Operations: query (rows), execute (affected_rows), insert (batch insert in one transaction).
+Values bind as ?
+parameters; the connection URL is built from validated host/port/database so driver options cannot be injected.
 
-Talks to a customer-owned MySQL-compatible server over the official client/server protocol (not JDK HTTP: binary framing, capability handshake, TLS). The customer owns the database.
+How it works
 
-This is the **canonical** node for MySQL wire. Do **not** build MariaDB or PlanetScale Vitess as separate nodes. Select `engine`:
+Set the server, the database, and the login in the settings. Choose the operation. Send the statement and its placeholder values on the input, or the rows to insert. You can also store the statement and the rows in the settings. Put values in the parameters list instead of pasting them into the statement text. The node opens a connection, runs that work, and returns the rows or the affected row count.
+The operations this node accepts are the Operation setting values.
 
-- `engine=mysql` (default): Oracle MySQL 8.4 / 9.x.
-- `engine=mariadb`: MariaDB client/server protocol (MySQL-compatible with documented extensions) ([MariaDB protocol](https://mariadb.com/kb/en/clientserver-protocol/)).
-- `engine=planetscale`: PlanetScale **Vitess/MySQL** over MySQL protocol ([PlanetScale MySQL compatibility](https://planetscale.com/docs/vitess/troubleshooting/mysql-compatibility)). PlanetScale **Postgres** uses [`postgresql.md`](postgresql.md), not this node.
 
-**Do not implement:** Unix-domain sockets (`unix_socket` — host FS). PlanetScale HTTP/serverless driver — the daemon has TCP. `procedure.call` when `engine=planetscale` (PlanetScale documents no stored routines).
+Input port: input
 
-Query parameters are **required** for any value that is not a validated identifier: COM_STMT_PREPARE / COM_STMT_EXECUTE (or equivalent Connector bind). Never string-build SQL.
+This port is required. Send one object. Do not put secrets on this port.
+One SQL call.
+Non-blank fields override the node configuration.
 
-## Operations (`operation` config values)
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: query, execute, or insert.
+Leave this blank to use the Operation setting.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `execute.query` | TCP MySQL protocol | `COM_STMT_PREPARE` + `COM_STMT_EXECUTE` | Parameterized SQL (one statement) |
-| `row.select` | TCP | prepared `SELECT` | Read rows |
-| `row.insert` | TCP | prepared `INSERT` | Insert rows |
-| `row.update` | TCP | prepared `UPDATE` | Update rows |
-| `row.upsert` | TCP | prepared `INSERT … ON DUPLICATE KEY UPDATE` | Insert-or-update |
-| `row.delete` | TCP | prepared `DELETE` | Delete rows |
-| `procedure.call` | TCP | prepared `CALL proc(?,…)` | Stored procedure. **Disabled** when `engine=planetscale` |
-| `trigger.listen` | TCP | long-poll prepared `SELECT` (see notes) | Wait for operator-owned change rows. MySQL has no `LISTEN`/`NOTIFY` |
+query
+Optional. Text. SQL for query/execute with ? placeholders. Alias: sql.
+Allowed values: text. Leave it empty to omit it.
 
-## Configuration parameters
+parameters
+Optional. A list. Positional values for the ? placeholders. Alias: params.
+Allowed values: a list. Leave it empty when you are not setting it.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `execute.query` | no | Chooses the row above |
-| `engine` | select | no | `mysql` | no | `mysql` \| `mariadb` \| `planetscale` |
-| `host` | string | yes | | no | TCP hostname (PlanetScale: `….connect.psdb.cloud` or documented MySQL host) |
-| `port` | number | no | `3306` | no | TCP port. Reject socket paths |
-| `database` | string | yes | | no | Schema/database name |
-| `user` | string | yes | | no | Username |
-| `password` | password | yes | | yes | Password. Never log |
-| `ssl` | boolean | no | `true` | no | Require TLS. PlanetScale requires SSL |
-| `charset` | string | no | `utf8mb4` | no | Connection character set |
-| `connectTimeoutMs` | number | no | `10000` | no | TCP connect timeout |
-| `queryTimeoutMs` | number | no | `30000` | no | Statement timeout |
-| `listenTimeoutMs` | number | no | `60000` | no | Max wait for `trigger.listen` |
-| `listenPollMs` | number | no | `2000` | no | Poll interval for `trigger.listen` |
-| `maxRows` | number | no | `10000` | no | Result row cap |
-| `maxBytes` | number | no | `1048576` | no | Result size cap |
+table
+Optional. Text. Target table for insert.
+Allowed values: text. Leave it empty to omit it.
 
-## Ports
+rows
+Optional. A list. Array of column → value objects for insert.
+Allowed values: a list. Leave it empty when you are not setting it.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never include secrets |
+Output port: output
 
-FUNCTION ports: none.
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', operation, rows?, columns?, row_count?, truncated?, affected_rows?, data:{value}}.
 
-## Input fields (by operation)
+status
+Returned when the call succeeds. Text. Present on success.
+Allowed values: ok.
 
-### `operation = execute.query`
+operation
+Returned when the call succeeds. Text. The operation that ran.
+Allowed values: query, execute, or insert.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | One statement with `?` placeholders |
-| `params` | array | yes | Bind values (use `[]` only when SQL has zero placeholders) |
+rows
+Returned when the call succeeds. A list. Result rows as column → value objects (query, or execute with a result set). Binary values are base64; LOBs are capped at 1 MiB.
+Allowed values: a list.
 
-Reject `sql` that concatenates quotes/values. If placeholder count ≠ `params.length`, `{ error }`.
+columns
+Returned when the call succeeds. A list. Column labels in result order (insert: the inserted columns).
+Allowed values: a list.
 
-### `operation = row.select`
+row_count
+Returned when the call succeeds. A number. Number of rows returned.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Validated identifier |
-| `columns` | array of string | no | Validated identifiers |
-| `where` | object | no | Column → value (AND, bound) |
-| `orderBy` | string | no | Validated column |
-| `orderDir` | select | no | `asc` \| `desc` |
-| `limit` | number | no | Capped by `maxRows` |
-| `offset` | number | no | Skip |
+truncated
+Returned when the call succeeds. Yes or no. true when max_rows cut the result set.
+Allowed values: yes or no.
 
-### `operation = row.insert`
+affected_rows
+Returned when the call succeeds. A number. Rows changed by execute or insert.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table |
-| `rows` | array of object | yes | Rows (max 1000) |
+data
+Returned when the call succeeds. An object. data.value = rows for queries, affected_rows otherwise. Never includes secrets.
+Allowed values: an object.
 
-### `operation = row.update`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table |
-| `set` | object | yes | Assignments (bound) |
-| `where` | object | yes | Filter. Reject empty |
+Operation
+Required. A choice. What to run. EXACT: query (SELECT, returns rows) or execute (INSERT/UPDATE/DELETE/DDL or a call; returns affected_rows, plus rows when the statement returns a result set) or insert (batch-insert input rows into one table in one transaction). Input operation overrides this when non-blank.
+Allowed values: query, execute, or insert.
+Default: query.
 
-### `operation = row.upsert`
+Host
+Required. Text. Database server hostname or IP. Purpose: TCP target. Accepted: hostname, IPv4 or [IPv6]; no scheme, port, path or ?options. Example: 'db.internal.example.com'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table |
-| `rows` | array of object | yes | Rows |
-| `updateColumns` | array of string | no | Columns in `ON DUPLICATE KEY UPDATE`; default all non-PK columns present in the row |
+Port
+Optional. A number. TCP port. Default 3306. Accepted: 1-65535.
+Allowed values: a number.
+Default: 3306.
 
-### `operation = row.delete`
+Database
+Optional. Text. Default schema (database) for the session. Purpose: unqualified table names resolve here. Accepted: letters, digits, underscore, dollar sign, number sign, dot, or hyphen (max 128); blank = none. Example: 'shop'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table |
-| `where` | object | yes | Filter. Reject empty |
+User
+Required. Text. Database login name. Purpose: authenticates the session. Use a least-privilege account.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-### `operation = procedure.call`
+Password
+Required. Secret text. Database password. Stored as a secret; never logged or returned. Redacted from error messages.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `procedure` | string | yes | Validated routine name |
-| `params` | array | no | `IN` bind values |
+SSL Mode
+Optional. A choice. Transport encryption. EXACT: disable (plain TCP, loopback or private network only) or require (TLS, server certificate not verified) or verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default require.
+Allowed values: disable, require, or verify-full.
+Default: require.
 
-When `engine=planetscale`: do not send `CALL`. Return `{ error: "procedure.call is not available for engine=planetscale (Vitess has no stored routines)" }`.
+Allow Public Key Retrieval
+Optional. Yes or no. MySQL 8 caching_sha2_password without TLS needs the server RSA key. true lets the driver fetch it (open to a man-in-the-middle on untrusted networks). Prefer ssl_mode require or verify-full. Default false.
+Allowed values: yes or no.
+Default: no.
 
-MariaDB/MySQL: use binary protocol prepared `CALL`. Map `OUT`/`INOUT` only if the driver exposes them; otherwise document IN-only in v1.
+SQL
+Optional. Long text. Stored name: query. SQL statement for query and execute. Purpose: one statement; use ? placeholders for values and put them in parameters, never concatenate input into SQL. Example: SELECT id, total FROM orders WHERE customer_id = ?
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-### `operation = trigger.listen`
+Parameters
+Optional. A list. Positional values for the ? placeholders, in order. Accepted: JSON array of strings, numbers, booleans or null; objects/arrays are sent as JSON text. Example: [42, 100.5].
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-MySQL/MariaDB/Vitess have **no** `LISTEN`/`NOTIFY`. Do not use replication `COM_BINLOG_DUMP` (not an application API).
+Max Rows
+Optional. A number. Row cap for returned result sets. Purpose: bound memory and output size. Default 1000, max 10000. truncated=true when more rows existed.
+Allowed values: a number.
+Default: 1000.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Operator-owned table to poll |
-| `where` | object | yes | Parameterized filter for “new” rows |
-| `orderBy` | string | no | Typically a monotonic `id` or timestamp column |
+Table
+Optional. Text. Target table for insert: table, schema.table or database.schema.table. Accepted: identifiers an identifier that starts with a letter or underscore, then letters, digits, underscore, dollar sign, or a number sign; each part is quoted. Example: 'sales.orders'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-Poll with prepared `SELECT` until `rows.length > 0` or `listenTimeoutMs`. Then return those rows. This is not a server push.
+Rows
+Optional. A list. Rows for insert. Accepted: JSON array of objects (column → value), up to 10000. Columns are the union of all keys; a missing key inserts NULL. All rows commit together or roll back together.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-## Output fields (by operation)
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect, login and statement timeout. Default 30, max 300.
+Allowed values: a number.
+Default: 30.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `columns` | array of string | SELECT / listen | Names |
-| `rows` | array | SELECT / listen / CALL resultsets | JSON-safe rows |
-| `truncated` | boolean | SELECT | Cap hit |
-| `rowCount` | number | DML | Affected rows |
-| `insertId` | number/string | INSERT | `LAST_INSERT_ID` when present (string if BIGINT) |
-| `error` | string | failure | No secrets |
+When the call fails
 
-## Legal
-
-- MySQL documentation and licenses: https://www.mysql.com/about/legal/ — commercial MySQL is Oracle-licensed; Community Edition is GPL. The operator’s server license is theirs.
-- MariaDB Server (when `engine=mariadb`): GPL; https://mariadb.com/legal/
-- PlanetScale Terms (when `engine=planetscale`): https://planetscale.com/legal/terms
-- Rate limits: protocol has none; cloud (PlanetScale) enforces connection and query limits. Map vendor errors to `{ error }`.
-- PII: customer-owned rows. Do not log SQL bind values that may contain PII. Do not log passwords.
-- Official-API-first: MySQL/MariaDB/Vitess wire only. No HTML scrape. No PlanetScale HTTP serverless driver.
-
-## Implementation notes
-
-- Not JDK HTTP. Reason: MySQL client/server protocol is binary (handshake, auth plugins, COM_STMT_*).
-- TLS: enable when `ssl=true`. Do not pass `sslrootcert` as a host path; optional PEM string only if needed (`sslCaPem` secret) — otherwise JVM trust store. PlanetScale: `ssl=true` required.
-- Timeouts: connect + query as configured. Prepared statements: close (`COM_STMT_CLOSE`) after each invocation unless a pool caches by connection.
-- Size caps: `maxRows` / `maxBytes`.
-- Retry: connect failures only (max 2, jitter). Never retry INSERT/UPDATE that may have committed. Never retry access-denied.
-- Auth plugins: `caching_sha2_password` (MySQL 8 default), `mysql_native_password`, MariaDB `ed25519` when `engine=mariadb` if the chosen driver supports it. Do not implement Unix socket peer auth.
-- Errors: server ERR packet → `{ error }` on OUTPUT, never throw past dispatch.
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

@@ -1,44 +1,167 @@
-# Mercury
+MERCURY
 
-In-process StudioQuack builtin (`nodes/mercury/`). Handler: `OfficialApiNode` via `api_spec.json`.
-Override template id with `SQ_TEMPLATE_ID_MERCURY`.
+What this node is for
 
-## Overview
+Use Mercury for Mercury API v1. One node; operations via operation.
 
-Mercury API v1.
+How it works
 
-Official docs: https://docs.mercury.com
+US business banking. Prefer recipientId over raw routing numbers. The node sends api_token on
+the Authorization header, using the prefix Bearer. Calls go to https://api.mercury.com/api/v1.
+Choose the operation in settings, or send operation on the input to override it for one run.
+Fill the fields that operation needs. Secrets stay in settings. Do not put them on the input.
+The listen operation is different. The node waits for the vendor to call in, and that callback
+starts the workflow. Set the webhook key for that mode.
 
-US business banking. Webhooks exist in live only (not sandbox). Prefer recipientId over raw routing numbers. `payment_create` requires `recipientId`, `amount`, `paymentMethod` (`ach` | `check` | `domesticWire`), and `idempotencyKey` (https://docs.mercury.com/reference/createtransaction).
+Operations
 
-Do not place secrets on INPUT. Never log tokens or account numbers.
+account_list
+The call is GET /accounts. This operation does not mark an extra required field beyond the
+credential and the operation name.
 
-operation=trigger is kind:ingress — it does not open a socket. Use a BPMN message start / catch / boundary event; StudioQuack webhook ingress correlates onto those events. There is no Webhook node.
+transaction_list
+The call is GET /account/{id}/transactions. Required on this operation: id. Query fields: limit,
+offset.
 
-## Ports
+recipient_create
+The call is POST /recipients. This operation does not mark an extra required field beyond the
+credential and the operation name. Body fields: name, emails, electronicRoutingInfo.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation fields. No secrets. |
-| `output` | OUTPUT | object | `{status,http_status,data}` . |
+payment_create
+The call is POST /account/{id}/transactions. Required on this operation: id. Body fields:
+amount, recipientId, paymentMethod, idempotencyKey.
 
-FUNCTION ports: none.
+trigger
+This operation waits for an inbound webhook. It does not send an outbound request. Put the
+webhook key in settings so the callback is routed to this node. The input port is not what
+starts the run.
 
-## Configuration parameters
+Input port: input
 
-`operation` (required): `account_list` | `transaction_list` | `recipient_create` | `payment_create` | `trigger`
+This port is required. Send one object. Per-operation fields for Mercury. Secrets never on this
+port.
 
-Auth (password secrets): `{"type": "bearer", "configKey": "api_token"}`
+operation
+Overrides settings operation. Accepted values: account_list or transaction_list or
+recipient_create or payment_create or trigger. trigger (:listen role) is configured on the node
+via webhook_key (the webhook key) for inbound webhooks (blocks the canvas input port).
+Optional. Text. The stored default is account_list.
+Allowed values: account_list or transaction_list or recipient_create or payment_create or
+trigger.
 
-`timeout_seconds` (number, default 25).
+id
+Account id for transaction_list / payment_create.
+Optional. Text.
+Allowed values: text, as described above.
 
-## Operations
+limit
+transaction_list page size.
+Optional. A number.
+Allowed values: a number, as described above.
 
-See `api_spec.json` for method/path/required/queryFrom/bodyFrom.
+offset
+transaction_list offset.
+Optional. A number.
+Allowed values: a number, as described above.
 
-## Legal
+name
+Recipient legal name for recipient_create.
+Optional. Text.
+Allowed values: text, as described above.
 
-- Terms: https://mercury.com/legal/terms
-- Official-API-first: no scrape, no unofficial web wrapper.
-- Customer holds the merchant/broker account; StudioQuack does not custody funds.
-- Researched: 2026-08-22.
+emails
+Recipient emails for recipient_create.
+Optional. A list.
+Allowed values: a list, as described above.
+
+electronicRoutingInfo
+Official electronicRoutingInfo {accountNumber, routingNumber, electronicAccountType} for
+recipient_create.
+Optional. An object.
+Allowed values: an object, as described above.
+
+amount
+Payment amount for payment_create. Example: 25.5.
+Optional. A number.
+Allowed values: a number, as described above.
+
+recipientId
+Recipient id for payment_create.
+Optional. Text.
+Allowed values: text, as described above.
+
+paymentMethod
+payment_create paymentMethod. Typical: ach or check or domesticWire.
+Optional. Text.
+Allowed values: text, as described above.
+
+idempotencyKey
+Official idempotencyKey for payment_create.
+Optional. Text.
+Allowed values: text, as described above.
+
+Output port: output
+
+You receive one object on this port. this node result: {status,http_status,data}. Inbound
+webhook events (:listen) emit normalized event data on output. A failed call raises an error the
+workflow can catch on an error boundary.
+
+status
+ok on HTTP 2xx.
+Optional. Text.
+Allowed values: text, as described above.
+
+http_status
+Upstream HTTP status.
+Optional. A number.
+Allowed values: a number, as described above.
+
+data
+Parsed JSON body. Never secrets or PAN.
+Optional. An object.
+Allowed values: an object, as described above.
+
+Settings
+
+Operation
+The stored name is operation. HTTP verb to run. Accepted values: account_list or
+transaction_list or recipient_create or payment_create or trigger. Default account_list.
+Selecting trigger (:listen role) reveals webhook_key (the webhook key), blocks the canvas input
+port, and starts the workflow when a webhook arrives or Activity MESSAGE Boundary Event.
+Required. A choice. The stored default is account_list.
+Allowed values: account_list, transaction_list, recipient_create, payment_create, trigger
+(Trigger (Incoming)).
+
+Api Token
+The stored name is api_token. Mercury credential (bearer Authorization). a secret stored on the
+node. Never input, never logged.
+Required. A secret.
+Allowed values: a secret, as described above.
+This is a secret. Keep it in settings. Do not send it on the input, and do not expect it in the
+output.
+
+Timeout Seconds
+The stored name is timeout_seconds. Connect+read timeout seconds. Default 25.
+Optional. A number. The stored default is 25.
+Allowed values: a number, as described above.
+
+Webhook Key
+The stored name is webhook_key. Engine Webhook API Key binding (the webhook key) routing inbound
+HTTP webhooks to this node.
+Optional. A webhook key.
+Allowed values: a webhook key, as described above.
+The form shows this when the operation is trigger. Use this when the operation is a listen
+operation. It routes the inbound call to this node.
+
+When the call fails
+
+On success, status is ok. data is the payload when the operation returns one. http_status is
+present when the call used HTTP, and it is absent for work that stays inside the workflow. A
+failed call raises an error the workflow can catch on an error boundary. Look for INVALID_INPUT
+when a required field is missing or a value is not allowed, AUTH_FAILED when the credential was
+rejected, RATE_LIMITED when the service is throttling, HTTP_ followed by the status when the
+service returned an error status, REQUEST_FAILED when the call could not be completed. The error
+does not include secrets. Check the operation, the required fields for that operation, the
+credential, and the identifiers the call needs, such as an id or a host. If the service returns
+a message inside data, read that message before you retry. If the status is unauthorized or
+forbidden, replace the credential in settings. Do not paste it into the input.

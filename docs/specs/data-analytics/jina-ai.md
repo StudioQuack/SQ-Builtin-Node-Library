@@ -1,100 +1,197 @@
-# Jina AI
+JINA AI
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md`
-- **Folder when built:** `nodes/jina-ai/`
-- **Researched:** 2026-08-20
-- **Official API:** Jina Reader `r.jina.ai` + Search `s.jina.ai` (Reader API 0.5.x OpenAPI)
-- **Docs:** https://jina.ai/reader/ · https://r.jina.ai/docs · https://docs.jina.ai/fundamentals/document/
-- **Auth:** Bearer API key — secret binding: `api_key` (required for Search; strongly recommended for Reader)
+What this node is for
 
-## Scope
+This node is for Jina AI. Jina Reader / Search / DeepSearch / Embeddings.
+Official Jina Search Foundation HTTP: Reader POST https://r.jina.ai/ {url}, Search POST https://s.jina.ai/ {q}, DeepSearch POST https://deepsearch.jina.ai/v1/chat/completions (OpenAI-compat, model jina-deepsearch-v1), Embeddings POST https://api.jina.ai/v1/embeddings.
+OfficialApiSpec has one baseUrl; embed overrides per-op.
+Bearer api_key.
+Reader fetches caller-supplied URLs only, honor robots.txt; not a paywall or robots bypass.
+Docs: https://jina.ai/reader/.
 
-Official Jina Search Foundation APIs:
+How it works
 
-- **`read`** — convert a **caller-supplied URL** to LLM-friendly markdown/JSON via `https://r.jina.ai/{url}` or POST `https://r.jina.ai/`.
-- **`search`** — web search + fetched contents via `https://s.jina.ai/` (`q` or path query).
-- **`deep_research`** — only if Jina still documents a research endpoint on 2026-08-20 live docs; otherwise **omit**. Catalog listed `research.deep`; do not invent a scrape crawler.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the Authorization header as Bearer, then the token.
+The host comes from the settings. The spec does not fix a full host.
 
-EU residency: optional origin `https://eu.r.jina.ai` / `https://eu.s.jina.ai` via `base_url` / `region=eu`.
+Operations
 
-This is **not** a paywall/robots bypass. Reader fetches URLs the operator provides; blocked/paywalled sites fail honestly. Honor daemon SSRF/egress. Do not fetch `file:`, `localhost`, or link-local unless the daemon policy already allows it (default deny).
+read
+POST https:r.jina.ai/
+Required fields: url.
+Body fields: url.
 
-## Operations (`operation` config values)
+search
+POST https:s.jina.ai/
+Required fields: q.
+Body fields: q, gl, hl, num, site, location, page.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `read` | GET or POST | `https://r.jina.ai/{encodedUrl}` or POST `/` JSON `{ url }` | URL → markdown/JSON |
-| `search` | GET or POST | `https://s.jina.ai/` | Query → results + contents |
+deep_research
+POST https:deepsearch.jina.ai/v1/chat/completions
+Required fields: messages.
+Body fields: model, messages, stream, reasoning_effort, budget_tokens.
+If you omit model, the body uses jina-deepsearch-v1.
 
-Prefer POST JSON `{ "url": "https://…" }` / `{ "q": "…" }` with `Accept: application/json` so the handler does not stuff secrets into URLs.
+embed
+POST https://api.jina.ai/v1/embeddings
+Required fields: input.
+Body fields: model, input, task, dimensions, embedding_type, normalized, late_chunking, truncate.
+This operation uses its own base address, shown above.
 
-Drop `deep_research` unless https://docs.jina.ai still lists it at implement time.
 
-## Configuration parameters
+Input port: input
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `read` | no | |
-| `api_key` | password | yes for `search`; recommended for `read` | empty | yes | `Authorization: Bearer`. Search without key is blocked on current plans. |
-| `region` | select | no | `global` | no | `global` → `r.jina.ai`/`s.jina.ai`; `eu` → `eu.r.jina.ai`/`eu.s.jina.ai` |
-| `timeout_seconds` | number | no | `60` | no | Reader can be slow (multi-second fetches) |
-| `default_accept` | select | no | `application/json` | no | `application/json` or `text/plain` |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+read requires url (http/https).
 
-## Ports
+operation
+Optional. Text. Overrides config operation.
+Allowed values: read, search, deep_research, or embed.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No Bearer |
+url
+Optional. Text. URL to read for read (r.jina.ai). Example: https://example.com.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is read.
 
-FUNCTION ports: none.
+q
+Optional. Text. Search query for search (s.jina.ai). Example: studioquack workflow.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is search.
 
-## Input fields (by operation)
+site
+Optional. Text. Restrict search to a site. Official site.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-### `operation = read`
+gl
+Optional. Text. Search country code. Official gl. Example: us.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `url` | string | yes | Absolute `http`/`https` URL to read. Not a search query. |
-| `respond_with` | string | no | If Jina still documents `X-Respond-With` / markdown vs html — pass only documented headers from an allow-list. |
+hl
+Optional. Text. Search language. Official hl. Example: en.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-Reject non-http(s) URLs before HTTP.
+num
+Optional. A number. Search result count. Official num.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on search as body.
 
-### `operation = search`
+messages
+Optional. A list. Chat messages [{role, content}] for deep_research. Official messages.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Required when the operation is deep_research.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Search query (`q`) |
-| `site` | string | no | If documented as a filter |
+model
+Optional. Text. Model id for deep_research / embed. Example: jina-embeddings-v3.
+Allowed values: text. Leave it empty to omit it.
+Also sent on deep_research as body, embed as body.
 
-## Output fields (by operation)
+embed_input
+Optional. Text. Text or list of texts for embed (maps to API input). Tools: embed_input or text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `title` | string | `read` JSON | Page title |
-| `url` | string | `read` | Final URL |
-| `content` | string | `read` / `search` | Markdown or concatenated results. Size-capped. |
-| `results` | array | `search` JSON | `{ title, url, content }` when JSON mode |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | |
+text
+Optional. Text. Alias for embed_input on operation embed.
+Allowed values: text. Leave it empty to omit it.
 
-If `Accept: text/plain`, wrap the body in `content` (still cap).
+task
+Optional. Text. embed task. Typical: retrieval.query or retrieval.passage or text-matching or classification.
+Allowed values: text. Leave it empty to omit it.
+Also sent on embed as body.
 
-## Legal
+dimensions
+Optional. A number. embed dimensions.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on embed as body.
 
-- https://jina.ai/reader/
-- OpenAPI: https://r.jina.ai/docs
-- Operator accepts Jina terms. Token billing is based on output size — cap `content`.
-- Target-site terms and robots still apply to the URL being read. This node does not disable robots or authenticate to paywalls.
-- Queries and page text may be PII; they leave the host to Jina.
+embedding_type
+Optional. Text. embed embedding_type. Typical: float or base64 or binary.
+Allowed values: text. Leave it empty to omit it.
+Also sent on embed as body.
 
-## Implementation notes
+normalized
+Optional. Yes or no. embed normalized.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on embed as body.
 
-- JDK HTTP. Headers: `Authorization: Bearer {api_key}`, `Accept: application/json`, `Content-Type: application/json` on POST, `User-Agent: StudioQuack/1.0`.
-- Body cap **2_000_000** bytes (Reader pages are large). Truncate `content` in output if needed and set `truncated: true`.
-- Timeout 60 s default. No inner retry.
-- Empty `api_key` on `search` → error, no HTTP. On `read`, still prefer requiring a key so production is not on the 20 RPM anonymous pool.
-- SSRF: parse URL; allow only `http`/`https`; the daemon's per-engine sandbox posture still applies.
+late_chunking
+Optional. Yes or no. embed late_chunking.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on embed as body.
+
+truncate
+Optional. Yes or no. embed truncate.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on embed as body.
+
+reasoning_effort
+Optional. Text. deep_research reasoning_effort. Typical: low or medium or high.
+Allowed values: text. Leave it empty to omit it.
+Also sent on deep_research as body.
+
+location
+Optional. Text. Search location bias. Official location.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
+
+page
+Optional. A number. Search page. Official page.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on search as body.
+
+budget_tokens
+Optional. A number. deep_research budget_tokens.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on deep_research as body.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Provider JSON (title/url/content, search results, chat completion, or embeddings data[]).
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default verb.
+Allowed values: read, search, deep_research, or embed.
+Default: read.
+
+API key
+Required. Secret text. Jina API key (https://jina.ai/?sui=apikey). Authorization: Bearer. Required for search, DeepSearch, and embeddings; strongly recommended for Reader (anonymous Reader is a tight RPM pool). Never on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. HTTP timeout. Default 60 (Reader/DeepSearch are slow). Floor 1. DeepSearch can exceed 60s on hard questions, raise if needed.
+Allowed values: a number.
+Default: 60.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

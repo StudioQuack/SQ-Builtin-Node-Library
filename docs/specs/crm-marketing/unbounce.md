@@ -1,167 +1,158 @@
-# Unbounce
+UNBOUNCE
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/unbounce/`
-- **Researched:** 2026-08-20
-- **Official API:** Unbounce REST API **v0.4** (`Accept: application/vnd.unbounce.api.v0.4+json`)
-- **Docs:** https://developer.unbounce.com/getting_started/ — reference https://developer.unbounce.com/api_reference/
-- **Auth:** api_key (HTTP Basic, key as username, empty password) — secret binding: `apiKey`. OAuth 2.0 exists but is **not self-serve** (register via Unbounce form); default this node to API key.
+What this node is for
 
-## Scope
+This node is for Unbounce. Unbounce, REST API v0.4 pages and leads.
+Official Unbounce REST API v0.4 at https://api.unbounce.com.
+HTTP Basic (api_key as username).
+Page leads are PII.
+Customer owns the Unbounce account.
+Minimize; never log api_key or form_data.
 
-One node for Unbounce landing-page **pages, form fields, and leads**. Origin **`https://api.unbounce.com`**. v0.4 is the current version (v0.3 removed May 2018). API access is **request-gated** (support enables “API Access”; then keys are created in Manage Account). API keys act as **account administrators**. Page leads are **PII**. **Customer owns the Unbounce account.** Do not scrape the Smart Builder. Do not ship page HTML/CSS/JS sub-resources.
+How it works
 
-`GET /pages/{page_id}/leads` is the lead collection (sub-account-wide lead list was **removed** in v0.4). There is **no documented REST “create webhook”** endpoint in v0.4; Unbounce page webhooks are configured in the product UI. `trigger.listen` therefore **polls** new leads (`from`/`to`) for the page. Operators may *also* paste the StudioQuack message-event URL into Unbounce’s UI webhook settings (not registered by this node).
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+HTTP Basic uses the setting api_key.
+The base address is https://api.unbounce.com.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `page.list` | GET | `/pages` | All pages the credential can see |
-| `page.get` | GET | `/pages/{page_id}` | One page |
-| `form.list` | GET | `/pages/{page_id}/form_fields` | Form fields on a page |
-| `lead.list` | GET | `/pages/{page_id}/leads` | Leads for a page (PII) |
-| `lead.get` | GET | `/pages/{page_id}/leads/{lead_id}` | One page-scoped lead. Fallback `GET /leads/{lead_id}` if page id unknown |
-| `trigger.listen` | GET | `/pages/{page_id}/leads` | Poll leads since `from` (same list endpoint) |
+page.list
+GET https://api.unbounce.com/pages
+Required fields: none.
+Query fields: limit, offset, sort_order, with_stats, from, to.
 
-Lead **deletion** (`/lead_deletion_request`) is GDPR-erasure, not a catalog verb — omit unless a later catalog row asks for it.
+page.get
+GET https://api.unbounce.com/pages/{page_id}
+Required fields: page_id.
 
-## Configuration parameters
+form.list
+GET https://api.unbounce.com/pages/{page_id}/form_fields
+Required fields: page_id.
+Query fields: include_sub_pages.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `page.list` | no | Chooses the row above |
-| `apiKey` | password | yes | | yes | HTTP Basic username; password empty |
-| `subdomain` | string | no | | no | Informational (Unbounce site subdomain); **not** the API host |
-| `pageId` | string | no | | no | Default page UUID |
-| `timeout_seconds` | number | no | `25` | no | Connect + read. Floor 1 s. |
+lead.list
+GET https://api.unbounce.com/pages/{page_id}/leads
+Required fields: page_id.
+Query fields: limit, offset, sort_order, from, to.
 
-`subdomain` is **not** interpolated into `api.unbounce.com`. Catalog listed it for operator context only.
+lead.get
+GET https://api.unbounce.com/pages/{page_id}/leads/{lead_id}
+Required fields: page_id, lead_id.
 
-## Ports
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo `apiKey` or lead `form_data` in logs |
 
-FUNCTION ports: none.
+Input port: input
 
-## Input fields (by operation)
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+page_id may come from config.
 
-### `operation = page.list`
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: page.list (Page List), page.get (Page Get), form.list (Form List), lead.list (Lead List), lead.get (Lead Get), or trigger.listen (Listen (Incoming)).
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Page size (provider default 50; max 1000) |
-| `offset` | number | no | Skip |
-| `sort_order` | string | no | `asc` \| `desc` |
-| `with_stats` | boolean | no | Include A/B stats |
-| `from` / `to` | string | no | Date window if listing by activity |
+page_id
+Optional. Text. Page UUID. Else config page_id.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is page.get, form.list, lead.list, or lead.get.
 
-### `operation = page.get`
+lead_id
+Optional. Text. Lead id for lead.get.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is lead.get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page_id` | string | yes* | Else config `pageId` |
+limit
+Optional. A number. Page size. Provider default 50; max 1000.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on page.list as query, lead.list as query.
 
-### `operation = form.list`
+offset
+Optional. A number. The node passes this value through.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on page.list as query, lead.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page_id` | string | yes* | Else config |
-| `include_sub_pages` | boolean | no | Include variant/sub-page fields |
+sort_order
+Optional. Text. asc or desc.
+Allowed values: text. Leave it empty to omit it.
+Also sent on page.list as query, lead.list as query.
 
-### `operation = lead.list`
+from
+Optional. Text. Created window lower bound (ISO-8601).
+Allowed values: text. Leave it empty to omit it.
+Also sent on page.list as query, lead.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page_id` | string | yes* | Else config |
-| `limit` / `offset` | number | no | Pagination |
-| `sort_order` | string | no | `asc` \| `desc` |
-| `from` / `to` | string | no | Created window |
+to
+Optional. Text. Created window upper bound (ISO-8601).
+Allowed values: text. Leave it empty to omit it.
+Also sent on page.list as query, lead.list as query.
 
-### `operation = lead.get`
+with_stats
+Optional. Yes or no. page.list include A/B stats.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on page.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `lead_id` | string | yes | Lead id |
-| `page_id` | string | no | Prefer page-scoped path when known |
+include_sub_pages
+Optional. Yes or no. form.list include variant fields.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on form.list as query.
 
-### `operation = trigger.listen`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page_id` | string | yes* | Else config |
-| `from` | string | yes | Inclusive lower bound (ISO-8601). Operator/workflow stores watermark |
-| `to` | string | no | Upper bound |
-| `limit` | number | no | Cap this poll (default 50, max 1000) |
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
 
-Not a long-running listener. One HTTP list per dispatch. BPMN timer + watermark for “new leads”.
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-## Output fields (by operation)
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-### `page.list`
+data
+Returned when the call succeeds. An object. Provider JSON. May contain PII, never log values.
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `pages` | object[] | success | `id`, `name`, `state`, `url`, related `leads`/`form_fields` hrefs |
-| `metadata` | object | success | Pagination / location |
-| `error` | string | failure | |
+Settings
 
-### `page.get`
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: page.list (Page List), page.get (Page Get), form.list (Form List), lead.list (Lead List), lead.get (Lead Get), or trigger.listen (Listen (Incoming)).
+Default: page.list.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `page` | object | success | Page record |
-| `error` | string | failure | |
+API key
+Required. Secret text. Unbounce API key (StudioQuack secret). HTTP Basic username. Never log or place on INPUT. API Access is request-gated in Manage Account.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-### `form.list`
+Page id
+Optional. Text. Default page UUID. Overridable on INPUT.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `form_fields` | object[] | success | Field id, name, type |
-| `error` | string | failure | |
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
 
-### `lead.list` | `trigger.listen`
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `leads` | object[] | success | `id`, `page_id`, `created_at`, `form_data` (**PII**) |
-| `count` | number | success | Page count / metadata count |
-| `error` | string | failure | |
+When the call fails
 
-### `lead.get`
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `lead` | object | success | Full lead including `form_data` (**PII**) |
-| `error` | string | failure | |
-
-406 if `Accept` header omitted/wrong.
-
-## Legal
-
-- Getting started / auth: https://developer.unbounce.com/getting_started/
-- API reference: https://developer.unbounce.com/api_reference/
-- Rate limit: **500 requests per minute per user account and IP**. HTTP **429** when exceeded.
-- Access is not anonymous: request API Access, then create keys. Keys are admin-equivalent — treat as high-value secrets.
-- Page leads are PII. Customer owns the Unbounce account and consent (landing-page forms). Never log `apiKey` or `form_data`.
-- UI webhooks (if used) are **unsigned** per operator reports — prefer polling this API; if UI webhooks are used, treat ingress as unauthenticated-from-Unbounce and rely on SQ env API key + allowlist.
-- Official-API-first: `api.unbounce.com` + v0.4 Accept only.
-
-## Implementation notes
-
-- JDK `HttpClient` only. Host `api.unbounce.com`. TLS verified. `Redirect.NEVER`.
-- Headers: `Accept: application/vnd.unbounce.api.v0.4+json`, `Authorization: Basic base64(apiKey + ":")`.
-- Empty key → `{ error }` no HTTP.
-- Body cap **1_000_000** bytes. Timeout default 25 s.
-- 429 → `{ error, http_status: 429, retry_after_seconds: 60 }`. 5xx/timeout → 30 s. Do not tight-loop.
-- Logs: operation, page_id, status, counts — never form field values or the API key.
-- **DO NOT BUILD** in this task.
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

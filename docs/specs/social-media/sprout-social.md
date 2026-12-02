@@ -1,118 +1,157 @@
-# Sprout Social
+Sprout Social
 
-- **Status:** done
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/sprout-social/`
-- **Researched:** 2026-08-20
-- **Official API:** Sprout **Public API** major version **v1** (`https://api.sproutsocial.com`) — responses include `X-Sprout-API-Version` (e.g. `1.1`)
-- **Docs:** https://api.sproutsocial.com/docs/ — Support https://support.sproutsocial.com/hc/en-us/articles/360045006152-Sprout-Public-API
-- **Auth:** api_key **or** oauth2 — secret binding: `access_token` (Bearer). Account-scoped token from Settings → Global Features → API, **or** OAuth 2.0 JWT (machine-to-machine client credentials to `https://identity.sproutsocial.com/oauth2/84e39c75-d770-45d9-90a9-7b79e3037d2c/v1/token`, scope `organization_id`; discovery URL documented on the API docs).
+What this node is for
 
-## Scope
+Official Sprout Social Public API v1 at https://api.sproutsocial.com. Draft publishing (message_create), retrieve (message_get), profile analytics (analytics_get), media upload (media_upload).
 
-Documented **Public API** for customers on a plan that includes API access (support: **Advanced** + **API Permissions** granted by an Account Owner; in-app Analytics API ToS). This is **not** a hidden partner-only scrape. Publishing: `POST /v1/{customer_id}/publishing/posts` currently creates **draft** posts only (`is_draft: true` required). Retrieve: `GET /v1/{customer_id}/publishing/posts/{publishing_post_id}`. Analytics: `POST .../analytics/profiles` and `POST .../analytics/posts`. Catalog `message_create` / `message_get` map to **publishing** (not inbox). Inbox is a different endpoint (`POST .../messages`) — omit unless catalog adds it. Catalog `trigger` omitted: no webhook API on the public docs fetched 2026-08-20. Media uploads are official (`POST .../media/` under 50 MB).
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://api.sproutsocial.com. Bearer access_token. customer_id is a path variable. Eligible plan + API Permissions required.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `message_create` | POST | `/v1/{customer_id}/publishing/posts` | Create a **draft** publishing post (`is_draft: true`) |
-| `message_get` | GET | `/v1/{customer_id}/publishing/posts/{publishing_post_id}` | Retrieve by id (delivery_status may stay `PENDING` even after send — docs) |
-| `analytics_get` | POST | `/v1/{customer_id}/analytics/profiles` or `/analytics/posts` | Owned profile or post analytics |
-| `media_upload` | POST | `/v1/{customer_id}/media/` | Single-request upload under 50 MB for `media_id` on create |
+The calls you can run
 
-Path form: `/{version}/{customer ID}/{endpoint}` with version `v1`.
+message_create
+Message create. Method POST. Path /v1/{customer_id}/publishing/posts. The call requires group_id, customer_profile_ids, and is_draft. Body fields: group_id, customer_profile_ids, text, is_draft, scheduled_times, delivery_type, media_ids, tag_ids, media, and delivery.
 
-## Configuration parameters
+message_get
+Message get. Method GET. Path /v1/{customer_id}/publishing/posts/{publishing_post_id}. The call requires publishing_post_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `message_get` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | Account token or OAuth JWT. Header `Authorization: Bearer`. Never on INPUT. |
-| `customer_id` | string | yes | empty | no | Sprout customer id (`GET /v1/metadata/client`) |
-| `client_id` | string | no | empty | no | OAuth M2M |
-| `client_secret` | password | no | empty | yes | OAuth M2M |
-| `timeout_seconds` | number | no | `30` | no | Floor 1 s. Upload may use 60 s. |
+analytics_get
+Analytics get. Method POST. Path /v1/{customer_id}/analytics/profiles. The call requires filters. Body fields: filters and metrics.
 
-## Ports
+media_upload
+Media upload. Method POST. Path /v1/{customer_id}/media/. The call requires media. Body fields: media and media_type. The body is sent as multipart/form-data.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | `media` type `file` |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | No secrets |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Per-operation fields. Path vars customer_id and publishing_post_id may come from config. media is type file. Do not put access_token here. Example: {"operation":"message_get","publishing_post_id":"…"}.
 
-## Input fields (by operation)
+operation
+When this is not empty, it overrides the setting. Accepted values: 'message_create', 'message_get', 'analytics_get', 'media_upload'.
+Optional.
+Allowed values: message_create, message_get, analytics_get, or media_upload. Default is message_create.
 
-### `operation = message_create`
+customer_id
+Path {customer_id}. Falls back to config. Discover via GET /v1/metadata/client.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `group_id` | number | yes | Sprout group |
-| `customer_profile_ids` | array | yes | Profile ids in that group |
-| `text` | string | no | Body (per-network rules) |
-| `is_draft` | boolean | yes | Must be `true` (only draft create is supported) |
-| `scheduled_times` | array | no | ISO-8601 UTC future times; seconds rounded down to the minute |
-| `delivery_type` | string | no | Only `SCHEDULED` when scheduling a draft |
-| `media_ids` | array | no | `{ media_id, media_type }` PHOTO \| VIDEO \| DOCUMENT |
-| `tag_ids` | array | no | Optional tags |
+publishing_post_id
+Calendar post id for message_get. Required for that operation.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Instagram Mobile Publisher / story posts cannot be created directly (docs). Unsupported media for a profile is **dropped without error** (fan-out).
+group_id
+Sprout group id. Required for message_create.
+Optional.
+Allowed values: a number. Default is 0.
 
-### `operation = message_get`
+customer_profile_ids
+Profile ids in the group. Required for message_create.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `publishing_post_id` | string | yes | Calendar post id |
+text
+Post body. Per-network rules apply.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = analytics_get`
+is_draft
+Must be true for message_create (draft-only create on Public API v1).
+Optional.
+Allowed values: yes or no. Default is yes.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `kind` | string | yes | `profiles` \| `posts` |
-| `filters` | object | yes | JSON body as documented (profiles, date range, metrics). Cap date range; 504 if too large |
+scheduled_times
+ISO-8601 UTC future times. Seconds rounded down to the minute.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-### `operation = media_upload`
+delivery_type
+Only SCHEDULED when scheduling a draft.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `media` | file | yes | Platform ref-id. Cap **50_000_000** bytes |
-| `media_type` | string | no | Hint PHOTO/VIDEO/DOCUMENT |
+media_ids
+Array of { media_id, media_type } PHOTO, VIDEO, DOCUMENT.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-Multipart submission endpoints exist for larger files; v1 of this node uses the simple `POST .../media/` path only.
+tag_ids
+Optional Sprout tag ids.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-## Output fields (by operation)
+filters
+Analytics_get JSON body (profiles, date range, metrics). Cap date range.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 200 | `ok` |
-| `posts` | array | create / get | Fan-out publishing objects (`publishing_post_id`, permalink, deliveries) |
-| `analytics` | object | `analytics_get` | Provider JSON (cap body) |
-| `media_id` | string | `media_upload` | Id for `message_create` |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Including **202** (not ready — media processing) |
-| `retry_after_seconds` | number | 429 / 202 / 5xx / timeout | Honor `wait_until` on 202 media; 60 on 429; 30 on 5xx |
+metrics
+Analytics_get Owned Profile Analytics body metrics (with filters). Example: {"metrics":["lifetime.impressions"]}.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-202 on media complete → `{ error }` with retry hint, not success.
+media
+Platform file ref-id for media_upload. Cap 50_000_000 bytes. Never inline bytes.
+Optional.
+Allowed values: a platform file, not the raw file bytes. Leave it empty when you do not need it.
 
-## Legal
+media_type
+Hint PHOTO, VIDEO, DOCUMENT for media_upload.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- Product overview (Advanced plan + API Permissions; representative provisioning also described on sproutsocial.com/insights): https://sproutsocial.com/insights/sprout-social-api/
-- API docs / developer terms acknowledgement: https://api.sproutsocial.com/docs/
-- Support (Advanced + API Permissions; X data extra EULA in-app): https://support.sproutsocial.com/hc/en-us/articles/360045006152-Sprout-Public-API
-- **Rate limits:** **60 requests/minute**, **250,000 requests/month**. HTTP 429.
-- Headers: `X-Sprout-Request-ID`, `X-Sprout-API-Version`.
-- No paid ad-account data, no X listening, no Reddit listening message-level data (docs “does not currently include”).
-- Publishing and analytics contain social PII and third-party content. X data requires accepting Sprout’s X content terms in the product. No scrape of app.sproutsocial.com.
+delivery
+Request-body parameter delivery for operation: message_create.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Implementation notes
+Output port: output
 
-- JDK `HttpClient` only. Base `https://api.sproutsocial.com`. `Accept` + `Content-Type: application/json`.
-- Empty token or `customer_id` → `{ error }` no HTTP. Discover ids via `GET /v1/metadata/client` then `GET /v1/{customer_id}/metadata/customer` (profiles/groups) before publishing.
-- `message_create` JSON: `group_id`, `customer_profile_ids`, `is_draft: true`, optional `text`, `media[]`, `delivery.scheduled_times` + `delivery.type=SCHEDULED`. Response is **fan-out** (one object per profile × send time).
-- Response cap **1_000_000** bytes. Timeout 30 s (60 s upload).
-- 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch. Truncate 240 chars; redact Bearer.
-- Do not auto-retry (except operator-driven wait on documented 202 `wait_until` for media processing).
-- JWT M2M: `grant_type=client_credentials` + `scope=organization_id` against the documented identity token URL. Authorization header accepts **both** account-scoped tokens and OAuth JWTs.
-- Logs: operation, customer_id, HTTP status, `X-Sprout-Request-ID`, sizes — never tokens, email fields, or file bytes.
+This port is required. You receive one object. Success: status=ok, http_status, data (provider JSON). A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+Provider JSON (posts, analytics, media_id).
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation when input.operation is blank. Accepted values: message_create, message_get, analytics_get, media_upload.
+Required.
+Allowed values: message_create, message_get, analytics_get, or media_upload. Default is message_get.
+
+Access token
+Sprout account token or OAuth JWT. Sent as Authorization: Bearer. StudioQuack secret only. Never log or place on INPUT. Settings to Global Features to API.
+Required.
+Allowed values: the secret value.
+
+Customer ID
+Sprout customer id used as path {customer_id}. Discover via GET /v1/metadata/client.
+Required.
+Allowed values: any text.
+
+metrics
+Analytics_get body metrics alongside filters. Example: ["lifetime.impressions"].
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 30. Use 60 for media_upload. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 30.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

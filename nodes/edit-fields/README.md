@@ -1,56 +1,97 @@
-# Edit Fields
+EDIT FIELDS
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/edit-fields/`
-- **Researched:** 2026-08-20
-- **Official API:** RFC 8259 JSON (in-process — no third-party network API)
-- **Docs:** https://www.rfc-editor.org/rfc/rfc8259
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `OfficialApiNode` via `api_spec.json` (`SQ_TEMPLATE_ID_EDIT_FIELDS`)
+What this node is for
+In-process JSON field editor. Sets, keeps, or emits a rebuilt object. Set / keep JSON fields.
 
-## Scope
+How it works
+This edits one JSON object on the engine. Set writes fields. keep_set keeps only the named
+fields. json_output rebuilds the object. A bare path under set removes that field. Invalid field
+entries fail the run. File references pass through only when Include Binary is true. There is no
+network call.
 
-Mutates the input JSON object: set listed fields, keep only listed fields, or emit JSON (`json_output`). Each `fields` entry may be a `{path,value}` map, a JSON-encoded string of that shape, or `path=value`. A bare path under `set` removes that leaf. Malformed entries fail with `INVALID_INPUT`. Dot-notation optional. No network.
+Operations
 
-File refs use type `file` (platform ref-id), never inline bytes.
+set
+Writes the listed fields onto the object. A bare path removes that field.
 
-## Operations (`operation` config values)
+keep_set
+Keeps only the listed fields.
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `set` | in-process | RFC 8259 | Write listed paths |
-| `keep_set` | in-process | RFC 8259 | Keep listed paths only |
-| `json_output` | in-process | RFC 8259 | Emit JSON text |
+json_output
+Rebuilds the object from the listed fields.
 
-## Configuration parameters
+Input port: input
+This port is required. Send one object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | set | no | Verb |
-| `fields` | string | no | | no | Default mappings |
-| `include_binary` | select | no | false | no | Pass file refs |
-| `dot_notation` | select | no | true | no | Dotted paths |
-| `timeout_seconds` | number | no | 25 | no | Run budget |
+operation
+set, keep_set, json_output.
+Optional. Text.
+Allowed values: set, keep_set, json_output.
 
-## Ports
+item
+JSON object to edit. Required.
+Optional. An object.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+fields
+Array of maps, JSON strings ({"path","value"}), or path=value strings. Bare path under set
+removes that leaf. Invalid entries return INVALID_INPUT. If you set this, it overrides the
+setting with the same name.
+Optional. A list.
 
-FUNCTION ports: none.
+file
+Optional file ref when include_binary is true. Type file (platform ref-id).
+Optional. A file.
 
-## Legal
+Output port: output
+This port is required. You receive one object.
 
-- No third-party API. Operator is the data controller for values written into the graph.
-- Do not copy secrets onto OUTPUT.
+file
+Result file ref when the operation produces a file. Type file (platform ref-id). Never inline
+bytes.
+Optional. A file.
 
-## Implementation notes
+status
+Present on success. Accepted value: 'ok'.
+Optional. Text.
 
-- Item-count cap. Dot-notation does not evaluate expressions.
-- `include_binary` passes `file` refs through; never inline bytes.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional. An object.
+
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional. A number.
+
+Settings
+
+Operation
+Which capability to run. Accepted values: set, keep_set, json_output. Required. Example: 'set'.
+Required. A choice.
+Allowed values: set, keep_set, json_output.
+Default: set.
+
+Fields
+JSON array of {path, value} or keep-list. Optional default when input omits fields. The input
+value overrides this when both are set.
+Optional. Text.
+
+Include Binary
+Pass file-typed refs through. Accepted false, true. Default false.
+Optional. A choice.
+Allowed values: false, true.
+
+Dot Notation
+Treat paths as dotted keys. Accepted false, true. Default true.
+Optional. A choice.
+Allowed values: false, true.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or
+below the sandbox request budget. Example: 25.
+Optional. A number.
+Default: 25.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required value is missing or not
+allowed. Timeout Seconds is the time budget. A blank, zero, or negative timeout falls back to
+the default. Secrets are left out of the error text.

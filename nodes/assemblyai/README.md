@@ -1,61 +1,172 @@
-# AssemblyAI
+AssemblyAI
 
-Official AssemblyAI Speech-to-Text node (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_ASSEMBLYAI`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
 
-## Official API
+Official AssemblyAI v2 transcripts (POST/GET) plus upload on INPUT input to OUTPUT output. realtime is ingress (Streaming WebSocket is not opened). Audio uses type file on upload.
 
-- **Name / version:** AssemblyAI REST v2 transcripts + upload; Streaming v3 WebSocket. Researched 2026-08-22.
-- **Origin:** `https://api.assemblyai.com` (EU transcription: `https://api.eu.assemblyai.com`)
-- **Docs:** [Submit transcript](https://www.assemblyai.com/docs/api-reference/transcripts/submit) · [Get transcript](https://www.assemblyai.com/docs/api-reference/transcripts/get) · [Select the speech model](https://www.assemblyai.com/docs/pre-recorded-audio/select-the-speech-model) · [Transcribe a file](https://www.assemblyai.com/docs/pre-recorded-audio/getting-started/transcribe-an-audio-file) · [Streaming WebSocket](https://www.assemblyai.com/docs/streaming/api-spec/streaming-websocket)
-- **Auth:** StudioQuack secret `api_key` → header `authorization` with the raw key (**no** `Bearer` prefix). Never on INPUT. Never logged.
+How it works
 
-## Scope
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting api_key is sent in the authorization header. The service address starts at https://api.assemblyai.com. Docs: https://www.assemblyai.com/docs/api-reference/transcripts/submit. Terms: https://www.assemblyai.com/legal/terms-of-service. LeMUR dropped (LLM Gateway is a different host). A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-One node for AssemblyAI pre-recorded transcription. `transcribe` submits `POST /v2/transcript`; `get_transcript` polls `GET /v2/transcript/{transcript_id}`; `upload` is `POST /v2/upload` for local `file` bytes (returns `upload_url` to pass as `audio_url`). Streaming is WebSocket (`wss://streaming.assemblyai.com/v3/ws`) — operation `realtime` is `kind: ingress` and does **not** open a socket. Use a BPMN message start / catch event.
+The calls you can run
 
-**Dropped `lemur`:** `POST /lemur/v3/generate/task` is no longer the current official LLM surface. AssemblyAI now documents [LLM Gateway](https://www.assemblyai.com/docs/api-reference/lemur/task) at `https://llm-gateway.assemblyai.com/v1/chat/completions` (different host). Do not call LLM Gateway from this STT node.
+transcribe
+Transcribe. Method POST. Path /v2/transcript. The call requires audio_url.
 
-## Operations
+get_transcript
+Get transcript. Method GET. Path /v2/transcript/{transcript_id}. The call requires transcript_id.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `transcribe` | POST | `/v2/transcript` | Submit a publicly reachable `audio_url` (or an `upload_url`) |
-| `get_transcript` | GET | `/v2/transcript/{transcript_id}` | Poll until `status` is `completed` or `error` |
-| `upload` | POST | `/v2/upload` | Raw-byte upload of type `file`; then transcribe the returned URL |
-| `realtime` | — | ingress | Streaming WebSocket — not opened by this node |
+upload
+Upload. Method POST. Path /v2/upload. The call requires file. The body is sent as application/octet-stream.
 
-## Ports
+realtime
+Realtime. This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | `audio_url` / `speech_models` / `transcript_id` / type `file` for upload. No secrets. Async model select is `speech_models` (array: `universal-3-5-pro`, `universal-2`). The deprecated singular `speech_model` is not accepted. `redact_pii: true` also requires `redact_pii_policies` (policy-name list). The node does not invent a default policy. |
-| `output` | OUTPUT | object | `{status, http_status, data}`. Secrets redacted. |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Per-operation fields. transcribe requires audio_url. Prefer speech_models (array). When redact_pii is true, also set redact_pii_policies. get_transcript requires transcript_id. upload uses file (type file). realtime is ingress, use a workflow message event. Do not put api_key here. Example: {"audio_url":"https://assembly.ai/wildfires.mp3","speech_models":["universal-3-5-pro"]}.
 
-## Configuration parameters
+operation
+Which official call to run. Accepted values: transcribe, get_transcript, upload, realtime. Overrides instance Operation when set. transcribe = POST /v2/transcript; get_transcript = GET by transcript_id; upload = POST /v2/upload; realtime is ingress only (workflow message event). Example: get_transcript.
+Optional.
+Allowed values: transcribe, get_transcript, upload, or realtime. Leave it empty when you do not need it.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Verb above. Default `transcribe`. |
-| `api_key` | password | **yes** | Raw `authorization` header. |
-| `timeout_seconds` | number | no | Default `60`. Floor 1. |
+audio_url
+HTTPS URL of media for transcribe, or upload_url from operation=upload.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Legal
+file
+Platform file ref-id for upload (POST /v2/upload raw bytes). Never inline bytes.
+Optional.
+Allowed values: a platform file, not the raw file bytes. Leave it empty when you do not need it.
 
-- [Terms of Service](https://www.assemblyai.com/legal/terms-of-service)
-- [Acceptable Use Policy](https://www.assemblyai.com/legal/acceptable-use-policy)
-- [Privacy Policy](https://www.assemblyai.com/legal/privacy-policy)
-- Audio and transcripts leave the daemon toward AssemblyAI. Operator is controller. HIPAA only with an AssemblyAI BAA. Do not log `api_key`, audio bytes, or transcript text.
+transcript_id
+Path id for get_transcript.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Implementation notes
+speech_models
+Official async model selector (POST /v2/transcript). Priority-ordered list. Current docs: universal-3-5-pro (recommended, 18 languages) and universal-2 (99 languages). Default if omitted: ["universal-3-5-pro", "universal-2"]. https://www.assemblyai.com/docs/pre-recorded-audio/select-the-speech-model
+Optional.
+Allowed values: a list. Default is an empty list.
 
-- JDK HTTP via `OfficialApiNode`. Auth type `header` / `authorization` / empty prefix.
-- `upload` is `POST /v2/upload` with `bodyFormat: raw` and `fileBytes: true`. The body is the platform file's bytes (`Content-Type: application/octet-stream`). A plain string that is not a path under `/sandbox/files` is rejected before HTTP. A ContentBlock is sent as its decoded bytes.
-- Do not poll `get_transcript` in a tight loop inside one invoke; use a later BPMN timer step.
-- HTTP 4xx/5xx → `{error}` on OUTPUT. Never log `api_key`.
+language_code
+Optional language_code. Omit with language_detection for auto.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Unverified
+speaker_labels
+Optional diarization flag on transcribe.
+Optional.
+Allowed values: yes or no. Default is no.
 
-- Whether any remaining production accounts still have LeMUR `/lemur/v3/generate/task` enabled (docs now redirect that URL to LLM Gateway).
-- Exact streaming (WebSocket) model enum churn (`universal-3-5-pro` vs `universal-streaming-*`). Async HTTP uses `speech_models` only.
+webhook_url
+Optional completion webhook. Prefer this over tight polling.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+language_detection
+Request-body parameter language_detection for operation: transcribe.
+Optional.
+Allowed values: yes or no. Default is no.
+
+speakers_expected
+Request-body parameter speakers_expected for operation: transcribe.
+Optional.
+Allowed values: a number. Default is 0.
+
+punctuate
+Request-body parameter punctuate for operation: transcribe.
+Optional.
+Allowed values: yes or no. Default is no.
+
+format_text
+Request-body parameter format_text for operation: transcribe.
+Optional.
+Allowed values: yes or no. Default is no.
+
+webhook_auth_header_name
+Request-body parameter webhook_auth_header_name for operation: transcribe.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+webhook_auth_header_value
+Request-body parameter webhook_auth_header_value for operation: transcribe.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+filter_profanity
+Request-body parameter filter_profanity for operation: transcribe.
+Optional.
+Allowed values: yes or no. Default is no.
+
+redact_pii
+Request-body parameter redact_pii for operation transcribe. When true, AssemblyAI requires redact_pii_policies on the same request.
+Optional.
+Allowed values: yes or no. Default is no.
+
+redact_pii_policies
+Policy names for POST /v2/transcript. Required when redact_pii is true; omit when it is false. Example: ["person_name", "phone_number", "email_address"]. https://www.assemblyai.com/docs/pre-recorded-audio/pii-redaction
+Optional.
+Allowed values: a list. Default is an empty list.
+
+auto_highlights
+Request-body parameter auto_highlights for operation: transcribe.
+Optional.
+Allowed values: yes or no. Default is no.
+
+summarization
+Request-body parameter summarization for operation: transcribe.
+Optional.
+Allowed values: yes or no. Default is no.
+
+sentiment_analysis
+Request-body parameter sentiment_analysis for operation: transcribe.
+Optional.
+Allowed values: yes or no. Default is no.
+
+entity_detection
+Request-body parameter entity_detection for operation: transcribe.
+Optional.
+Allowed values: yes or no. Default is no.
+
+Output port: output
+
+This port is required. You receive one object. Success: status=ok, http_status, data (Transcript JSON or upload_url). A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Ok on HTTP 2xx. Absent on failure.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+Parsed AssemblyAI JSON (id, status, text, words, upload_url).
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Official AssemblyAI verb. Accepted values: transcribe, get_transcript, upload, realtime. Default transcribe = POST /v2/transcript. realtime = ingress (no socket).
+Required.
+Allowed values: transcribe, get_transcript, upload, or realtime. Default is transcribe.
+
+API Key
+AssemblyAI API key. Sent as header authorization (raw key, no Bearer). StudioQuack secret only. Never logged.
+Required.
+Allowed values: the secret value.
+
+Timeout (seconds)
+HTTP timeout. Default 60. Floor 1.
+Optional.
+Allowed values: a number. Default is 60.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

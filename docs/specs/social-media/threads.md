@@ -1,123 +1,138 @@
-# Threads
+Threads
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/threads/`
-- **Researched:** 2026-08-20
-- **Official API:** Threads API **v1.0** (Meta; **not** Facebook Graph)
-- **Docs:** https://developers.facebook.com/docs/threads/overview/ — Posts: https://developers.facebook.com/docs/threads/posts/
-- **Auth:** oauth2 (Threads user token) — secret binding: `threads_user_token` (`app_secret` for webhook HMAC)
+What this node is for
 
-## Scope
+Threads, API v1.0 posts, replies, insights. Official Threads API v1.0 on https://graph.threads.net/v1.0 (graph.threads.com is an equivalent host; not Facebook Graph). Two-step publish: container create then threads_publish (https://developers.facebook.com/docs/threads/posts/).
 
-One node for the Threads API on `https://graph.threads.net/v1.0/` (also `https://graph.threads.com/v1.0/`). Publishing is **container then publish**: `POST /{threads-user-id}/threads` then `POST /{threads-user-id}/threads_publish`. Official media ingest is a **publicly reachable URL** (Meta fetches it) via `image_url` / `video_url`. Scopes: `threads_basic`, `threads_content_publish`, `threads_manage_replies`, `threads_read_replies`, `threads_manage_insights`. Profile cap **250 published posts / 24 h** (carousels count as one). Do not call `graph.facebook.com` for Threads objects. Instagram remains its own shipped node.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting threads_user_token is sent as Authorization Bearer. The service address starts at https://graph.threads.net/v1.0. Profile cap 250 published posts / 24 h. Do not scrape threads.net. Customer owns the Meta Threads app. Meta documents text of at most 500 characters and 250 API-published posts in a rolling 24 hours. This node calls graph.threads.net. Meta also accepts graph.threads.com.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `thread_create` | POST + POST | `/v1.0/{user-id}/threads` then `/v1.0/{user-id}/threads_publish` | Text / image / video / carousel post |
-| `thread_get` | GET | `/v1.0/{threads-media-id}` or `/v1.0/{user-id}/threads` | One media object or user media list |
-| `reply_create` | POST + POST | `/v1.0/{user-id}/threads` (`reply_to_id`) then `threads_publish` | Reply to a thread |
-| `insights_get` | GET | `/v1.0/{threads-media-id}/insights` or `/v1.0/{user-id}/threads_insights` | Media or user insights |
-| `trigger` | GET verify + POST events | Threads webhooks | `replies`, `mentions`, `publish`, `delete` |
+The calls you can run
 
-Check quota via `GET /{threads-user-id}/threads_publishing_limit` before publish when `quota_usage` would exceed `quota_total` (250 / 86400 s). Wait until container `status=FINISHED` (often ~30 s; poll `GET /{container-id}` at most ~1/min for 5 min).
+thread_create
+Thread Create. Method POST. Path /{threads_user_id}/threads. The call requires threads_user_id. Body fields: media_type, text, image_url, and video_url.
 
-## Configuration parameters
+thread_publish
+Thread Publish. Method POST. Path /{threads_user_id}/threads_publish. The call requires threads_user_id and creation_id. Body fields: creation_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `thread_create` | no | Chooses the row above |
-| `threads_user_token` | password | yes | empty | yes | Threads access token. Never on INPUT. |
-| `app_secret` | password | no | empty | yes | HMAC for webhook `X-Hub-Signature-256` |
-| `threads_user_id` | string | no | empty | no | Default user id; else `me` |
-| `api_host` | select | no | `https://graph.threads.net` | no | Alternate `https://graph.threads.com` |
-| `timeout_seconds` | number | no | `30` | no | Per HTTP call. Floor 1 s. |
+thread_get
+Thread Get. Method GET. Path /{media_id}. The call requires media_id.
 
-## Ports
+reply_create
+Reply Create. Method POST. Path /{threads_user_id}/threads. The call requires threads_user_id and reply_to_id. Body fields: media_type, text, and reply_to_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+insights_get
+Insights Get. Method GET. Path /{media_id}/insights. The call requires media_id and metric. Query fields: metric.
 
-FUNCTION ports: none.
+trigger
+Trigger (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-## Input fields (by operation)
+Input port: input
 
-### `operation = thread_create`
+This port is required. Send one object. Per-operation fields. Do not put threads_user_token here. Example: {"operation":"thread_create","threads_user_id":"123","media_type":"TEXT","text":"Hello"}.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `text` | string | yes unless image/video URL | Post text (official max **500** characters) |
-| `media_type` | string | no | `TEXT` \| `IMAGE` \| `VIDEO` \| `CAROUSEL` |
-| `image_url` / `video_url` | string | no | Already-public URL if the operator supplies one |
-| `children` | array | CAROUSEL | Child container ids (2–20). Create children first |
-| `reply_control` | string | no | Documented reply audience including `parent_post_author_only`, `followers_only` |
+operation
+When this is not empty, it overrides the setting. Accepted values: thread_create, thread_publish, thread_get, reply_create, insights_get, trigger. trigger (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port).
+Optional.
+Allowed values: thread_create (Thread Create), thread_publish (Thread Publish), thread_get (Thread Get), reply_create (Reply Create), insights_get (Insights Get), or trigger (Trigger (Incoming)). Default is thread_create.
 
-### `operation = thread_get`
+threads_user_id
+Path {threads_user_id} for thread_create, thread_publish, and reply_create. Use me if the token allows.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `media_id` | string | yes unless listing | Threads media id |
-| `fields` | string | no | e.g. `id,text,media_type,permalink,timestamp` |
-| `limit` | number | no | List page size when `media_id` omitted |
+media_type
+Thread_create / reply_create: TEXT, IMAGE, VIDEO, CAROUSEL.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = reply_create`
+text
+Post/reply text. Official max 500 characters. Do not log.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `reply_to_id` | string | yes | Parent media id |
-| `text` | string | yes unless image/video URL | Reply text |
+image_url
+Public image URL Meta can fetch (thread_create).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = insights_get`
+video_url
+Public video URL Meta can fetch (thread_create).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `media_id` | string | no | If set, media insights; else user `threads_insights` |
-| `metric` | string | yes | Media or user metrics (`views`, `likes`, `replies`, `reposts`, `quotes`, `clicks`, `shares`, `followers_count`, …) |
-| `since` / `until` | number | no | Unix; earliest **1712991600** (2024-04-13). Default range ~2 days if omitted |
+media_id
+Thread_get path {media_id}; insights_get path {media_id}.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = trigger`
+reply_to_id
+Reply_create parent Threads media id (required).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | yes | `verify` \| `event` |
-| `hub_mode` / `hub_verify_token` / `hub_challenge` | string | `verify` | Subscription handshake |
-| `payload` | object | `event` | Webhook JSON; verify signature with `app_secret` over raw bytes |
+metric
+Insights_get query metric (views, likes, replies, reposts, quotes, clicks, shares, …).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Output fields (by operation)
+creation_id
+Thread_publish body creation_id, container id returned by thread_create. Official second step (POST /{threads-user-id}/threads_publish). Wait ~30s after container create for media. Docs: https://developers.facebook.com/docs/threads/posts/
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `container_id` | string | create/reply (step 1) | Media container |
-| `id` | string | published | Threads media id |
-| `thread` | object | `thread_get` | Media fields |
-| `insights` | array | `insights_get` | Metric data |
-| `quota` | object | optional on create | `quota_usage` / `quota_total` if fetched |
-| `event` | object | `trigger` | Topic payload (`replies`, `publish`, …) |
-| `error` | string | failure | Actionable; no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx | Honor `Retry-After` |
+Output port: output
 
-## Legal
+This port is required. You receive one object. Success: status=ok, http_status, data (container/media/insights JSON). Inbound webhook events () emit normalized event data on output. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-- Overview / rate limits: https://developers.facebook.com/docs/threads/overview/
-- Posts (container + publish): https://developers.facebook.com/docs/threads/posts/
-- Insights: https://developers.facebook.com/docs/threads/insights/
-- Webhooks: https://developers.facebook.com/docs/threads/webhooks/
-- Troubleshooting / quotas: https://developers.facebook.com/docs/threads/troubleshooting/
-- Meta Platform Terms: https://developers.facebook.com/terms
-- **250** API-published posts / 24 h per profile; replies/deletes have separate quota objects on `threads_publishing_limit`. App call-count also uses impressions formula (min impressions 10). `follower_demographics` needs ≥100 followers. Content and handles are personal data — do not log post text. App Review + Threads permissions required for live. No web scrape of threads.net.
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Implementation notes
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. Hosts: `graph.threads.net`, `graph.threads.com` only.
-- Query or header token as Threads docs specify; never log it. Empty token → `{ error }` no HTTP.
-- `thread_create` / `reply_create` are **two** HTTP calls in one operation (not FUNCTION ports). Poll container until `FINISHED` or `ERROR`; cap polls (≤5 minutes, ≥30 s first wait). Do not tight-loop.
-- If only `file` is set and no public URL can be minted, return `{ error }` — do not upload to Facebook Graph photo edges.
-- JSON cap **1_000_000** bytes. Timeout 30 s per call. 429/5xx → `{ error, http_status, retry_after_seconds }`; **no unbounded retry**.
-- HTTP 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch. Logs: operation, media ids, container status, sizes — never tokens or text bodies.
-- Webhook HMAC same pattern as Meta Graph (`X-Hub-Signature-256`).
+data
+Provider JSON (container id, media object, or insights). Do not log post text.
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation when input.operation is blank. Accepted includes thread_publish (official second publish step). Selecting trigger (incoming webhook) reveals webhook_key (the webhook key) and provider verification fields (app_secret, verify_token), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: thread_create (Thread Create), thread_publish (Thread Publish), thread_get (Thread Get), reply_create (Reply Create), insights_get (Insights Get), or trigger (Trigger (Incoming)). Default is thread_create.
+
+Threads user token
+Threads access token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT. Empty to no HTTP.
+Required.
+Allowed values: the secret value.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 30. Example: 30.
+Optional.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional. The form shows this when the operation is trigger.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+Meta App Secret
+Meta App Secret for constant-time X-Hub-Signature-256 HMAC-SHA256 verification. Never logged.
+Optional. The form shows this when the operation is trigger.
+Allowed values: the secret value. Leave it empty when you do not need it.
+
+Webhook Verify Token
+Shared verify token checked during Meta GET hub.mode=subscribe handshake. Never logged.
+Optional. The form shows this when the operation is trigger.
+Allowed values: the secret value. Leave it empty when you do not need it.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

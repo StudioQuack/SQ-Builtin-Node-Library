@@ -1,52 +1,112 @@
-# Extract From File
+EXTRACT FROM FILE
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/extract-from-file/`
-- **Researched:** 2026-08-20
-- **Official API:** RFC 4180 CSV, RFC 5545 iCalendar, PDF text (ISO 32000 extract), OOXML via Apache POI
-- **Docs:** https://www.rfc-editor.org/rfc/rfc4180
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `OfficialApiNode` via `api_spec.json` (`SQ_TEMPLATE_ID_EXTRACT_FROM_FILE`)
+What this node is for
+Extracts structured data from a platform file ref. PDF is text-only. Parse CSV / spreadsheet /
+PDF text / ICS.
 
-## Scope
+How it works
+This reads a file reference and returns rows or text. Choose the format in the operation. PDF
+extraction is text only. Spreadsheet operations can name a sheet by name or by a zero-based
+index. Header Row says whether the first row of a table is the column names. There is no network
+call.
 
-Parses an existing `file` ref. PDF extraction is plain text only (not a renderer, not a website scrape).
+Operations
 
-The `file` param and INPUT field are type `file`.
+from_csv
+Reads a CSV file.
 
-## Operations (`operation` config values)
+from_xlsx
+Reads an xlsx spreadsheet.
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `from_csv`…`from_ics` | local | RFC 4180 / POI / PDF text | file → JSON |
+from_xls
+Reads an xls spreadsheet.
 
-## Configuration parameters
+from_ods
+Reads an ODS spreadsheet.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | from_csv | no | Parser |
-| `header_row` | select | no | true | no | Header |
-| `timeout_seconds` | number | no | 25 | no | Budget |
+from_json
+Reads a JSON file.
 
-## Ports
+from_html
+Reads an HTML file.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+from_pdf
+Reads text from a PDF. It does not return a page image.
 
-FUNCTION ports: none.
+from_rtf
+Reads an RTF file.
 
-## Legal
+from_text
+Reads a text file.
 
-- No Office/PDF website scrape. Customer owns the file.
-- PDF text may include personal data.
+from_ics
+Reads an iCalendar file.
 
-## Implementation notes
+Input port: input
+This port is required. Send one object.
 
-- Type file on the input `file` param.
-- Size cap. XXE off if XML-in-file.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+file
+Source file ref. Required. Type file.
+Required. A file.
+
+header_row
+Override config header_row (JSON boolean only when sent on the wire). If you set this, it
+overrides the setting with the same name.
+Optional. Yes or no.
+
+sheet
+Sheet name or 0-based index for from_xlsx / from_xls / from_ods. Example: 'Sheet1'. If you set
+this, it overrides the setting with the same name.
+Optional. Text.
+
+Output port: output
+This port is required. You receive one object.
+
+file
+Result file ref when the operation produces a file. Type file (platform ref-id). Never inline
+bytes.
+Optional. A file.
+
+status
+Present on success. Accepted value: 'ok'.
+Optional. Text.
+
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional. An object.
+
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional. A number.
+
+Settings
+
+Operation
+Which capability to run. Accepted values: from_csv, from_xlsx, from_xls, from_ods, from_json,
+from_html, from_pdf, from_rtf, from_text, from_ics. Required. Example: 'from_csv'.
+Required. A choice.
+Allowed values: from_csv, from_xlsx, from_xls, from_ods, from_json, from_html, from_pdf,
+from_rtf, from_text, from_ics.
+Default: from_csv.
+
+Header Row
+First row is header for tabular formats. Default true. The input value overrides this when both
+are set.
+Optional. A choice.
+Allowed values: false, true.
+
+Sheet
+Sheet name or 0-based index for from_xlsx / from_xls / from_ods. Example: 'Sheet1'. The input
+value overrides this when both are set.
+Optional. Text.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or
+below the sandbox request budget. Example: 25.
+Optional. A number.
+Default: 25.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required value is missing or not
+allowed. Timeout Seconds is the time budget. A blank, zero, or negative timeout falls back to
+the default. Secrets are left out of the error text.

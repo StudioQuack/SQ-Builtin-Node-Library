@@ -1,143 +1,98 @@
-# PrestaShop
+PRESTASHOP
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/prestashop/`
-- **Researched:** 2026-08-20
-- **Official API:** PrestaShop **Webservice API** (CRUD over HTTP), current docs **PrestaShop 9**. JSON **output** via `output_format=JSON`. Writes remain **XML** (as of PrestaShop 8.1+ the webservice cannot read JSON bodies).
-- **Docs:** https://devdocs.prestashop.com/9/webservice/ — getting started: https://devdocs.prestashop.com/9/webservice/getting-started/ — resource index: https://devdocs.prestashop.com/9/webservice/resources/
-- **Auth:** Webservice key — secret binding: `api_key` (HTTP Basic username, empty password; or `Authorization: Basic` of `api_key:`)
+What this node is for
+This node reads and writes one resource on a PrestaShop shop through the shop webservice. Use it for records the webservice key is allowed to see, such as products, orders, or customers. The key applies to the whole shop, so limit that key inside PrestaShop before you use it here.
 
-## Scope
+How it works
+Set the shop hostname, the webservice key, and an operation. The hostname has no scheme and no path. The node calls that host under /api/, then the resource name. The key is sent as HTTP Basic: the key is the username and the password is empty. PrestaShop documents the same sign-in, and says not to put the key in the address.
 
-One node for a merchant-owned PrestaShop shop. The customer enables the webservice in the back office, creates a key, and **scopes that key** to the resources this node will call (catalog note: “Key is shop-wide; scope it in PrestaShop”). Base URL is `{url}/api/` on the merchant’s egress.
+A list is GET /api/ and the resource. One record is GET /api/, the resource, and the id. A create is POST of XML to /api/ and the resource. An update is PUT of XML to /api/, the resource, and the id. A delete is DELETE on that same path. Reads can ask for JSON. Creates and updates stay XML, which matches the webservice. If the input leaves operation blank, the operation setting is used.
 
-This node exposes generic `resource_*` verbs (not one operation per resource) against an **allowlist** of storefront resources. Employees, configurations, and shop-group admin resources are excluded.
+Input port: input
+This port is required. Send one object.
 
-There is **no** first-class webhook API on the webservice. Catalog has no `trigger` — do not invent one.
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: resource_list, resource_get, resource_create, resource_update, resource_delete.
 
-Card capture is **not** this node. Cross-ref `docs/catalog/finance-accounting.md`.
+id
+The record id used in the path. Optional on the port. Required for resource_get, resource_update, and resource_delete.
+Allowed values: the id the shop assigned.
 
-JSON input is **not** available on the official webservice as of PS 9 docs (“cannot read JSON inputs”). The handler must serialize writes to XML.
+resource
+The resource name after /api/. Optional on the port. Required for every operation.
+Allowed values: a resource this key may call. Opening /api/ on the shop lists those resources, for example products or orders. This node does not keep its own list.
 
-## Operations (`operation` config values)
+output_format
+How a read should come back. Optional. Sent on resource_list and resource_get.
+Allowed values: text. Send JSON when you want JSON. Leave it empty to take the shop default, which is XML.
 
-Base: `{url}/api/{resource}`. Always add `output_format=JSON` on reads.
+display
+Which fields to return. Optional. Sent on resource_list and resource_get.
+Allowed values: text the shop accepts as the display query.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `resource_list` | GET | `/api/{resource}` | List ids (add `display=full` or `display=[fields]` for records) |
-| `resource_get` | GET | `/api/{resource}/{id}` | One record |
-| `resource_create` | POST | `/api/{resource}` | Create (XML body) |
-| `resource_update` | PUT or PATCH | `/api/{resource}/{id}` | Full replace (`PUT`) or partial (`PATCH`) |
-| `resource_delete` | DELETE | `/api/{resource}/{id}` | Delete |
+filter
+A list filter. Optional. Sent on resource_list.
+Allowed values: text the shop accepts as the filter query.
 
-### Allowlisted `resource` values
+limit
+How the list is limited. Optional. Sent on resource_list. The port type is a number.
+Allowed values: a number. PrestaShop documents this query as a start and count pair. This node sends a number, because that is the type it accepts.
 
-From https://devdocs.prestashop.com/9/webservice/resources/ — **only** these (core storefront):
+sort
+List order. Optional. Sent on resource_list.
+Allowed values: text. A typical value looks like [id_DESC].
 
-`addresses`, `carriers`, `carts`, `categories`, `combinations`, `countries`, `currencies`, `customers`, `deliveries`, `languages`, `manufacturers`, `order_carriers`, `order_details`, `order_histories`, `order_invoices`, `order_payments`, `order_states`, `orders`, `product_option_values`, `product_options`, `products`, `specific_prices`, `states`, `stock_availables`, `stocks`, `tags`, `taxes`, `zones`
+date
+Whether the list should apply date filters. Optional. Sent on resource_list. Default false.
+Allowed values: true or false.
 
-`search` is GET-only (not create/update/delete). `images` uses a special upload path — if `resource=images`, `resource_create` accepts platform type `file` (see inputs). Reject any other resource name before HTTP.
+xml
+The raw body for a write. Optional on the port. Required for resource_create and resource_update.
+Allowed values: XML text. Wrap the record in a prestashop element, then the resource element, such as customer and firstname. The webservice does not take a JSON body for writes.
 
-## Configuration parameters
+Output port: output
+You receive this object when the call succeeds. The key is never included.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `resource_get` | no | Chooses the row above |
-| `url` | string | yes | | no | Shop origin `https://shop.example.com` (install root). HTTPS required. Daemon SSRF/egress |
-| `api_key` | password | yes | | yes | Webservice key (32-char). HTTP Basic user; password empty |
-| `io_format` | select | no | `JSON` | no | Read format. Always send `output_format=JSON` when JSON. Writes still XML |
-| `timeout_seconds` | number | no | `25` | no | Per-request timeout |
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when the shop returns a status from 200 to 299.
 
-Never put `api_key` in the URL (`https://KEY@host/api/` is documented but leaks into logs/proxies). Use the Authorization header only.
+http_status
+The status code from the shop.
+Allowed values: a number. The stored default before a call is 0.
 
-## Ports
+data
+The parsed body. It can contain customer or order details. Do not write those values to a log.
+Allowed values: an object.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | `file` only for image create |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include the key |
+Settings
 
-FUNCTION ports: none.
+Operation
+Required. The call used when input operation is blank. Default resource_list.
+Allowed values: resource_list, resource_get, resource_create, resource_update, resource_delete.
 
-## Input fields (by operation)
+Api Key
+Required. The webservice key from the shop back office. Sent as the HTTP Basic username with an empty password. Never log it.
+Allowed values: the key you created for this shop.
 
-### Shared
+Store Host
+Required. The shop hostname only.
+Allowed values: a hostname such as shop.example.com.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `resource` | select | yes | Allowlisted resource name |
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
 
-### `operation = resource_list`
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `display` | string | no | `full` or `[id,name,…]` |
-| `filter` | object | no | Map of field → filter expression (`1`, `[saint]%`, `[1\|7]`, `![hubert]`, `>[2000-01-01]`) |
-| `sort` | string | no | `[field1_ASC,field2_DESC]` |
-| `limit` | string | no | `0,100` (offset,count) |
-| `language` | string | no | `1` or `[1\|2]` |
-| `date` | boolean | no | `true` to allow date filters (`date=1`) |
+INVALID_INPUT means a field that operation needs is missing or not in the accepted form. Check resource, and id or xml when that call needs them.
 
-### `operation = resource_get`
+AUTH_FAILED means the key was rejected. Confirm the key, the hostname, and that the key is allowed to use that resource. The shop also needs to receive the Authorization header.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Resource id |
-| `display` | string | no | With `filter` only for listings; for a single id use default full record |
+RATE_LIMITED means the shop asked you to slow down.
 
-### `operation = resource_create`
+A name that starts with HTTP_ and a status number means the shop returned an error status. Read http_status.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `fields` | object | yes (except images) | Record fields. Handler wraps as `<prestashop><{singular}>…` XML. Fetch `/api/{resource}?schema=blank` when unsure |
-| `schema` | select | no | If `blank`, GET blank schema first then merge `fields` |
-| `sendemail` | boolean | no | For `order_histories` / `order_carriers`: `sendemail=1` |
-| `file` | file | when `resource=images` | Platform file ref-id for image upload (not inline bytes) |
-
-### `operation = resource_update`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Resource id |
-| `method` | select | no | `PUT` (full) or `PATCH` (partial; `id` + changed fields) |
-| `fields` | object | yes | Fields to write (XML). No pretty-print/newlines inside tags |
-
-### `operation = resource_delete`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Resource id |
-
-## Output fields (by operation)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok` |
-| `resource` | string | success | Resource name used |
-| `id` | number | get/create/update/delete | Record id |
-| `record` | object | get/create/update | JSON object for the singular resource (from `output_format=JSON`) |
-| `records` | array | `resource_list` | Array of records or id stubs |
-| `schema` | object | when schema fetched | Blank/synopsis schema |
-| `error` | string | failure | Mapped error. Never the API key |
-
-PII: `customers`, `addresses`, `orders` include names, emails, phones. Do not log `record` for those resources — log ids only.
-
-## Legal
-
-- PrestaShop software license on the merchant install; developer docs: https://devdocs.prestashop.com/9/webservice/
-- Rate limits: **not published** for the webservice. Honor HTTP 429/`Retry-After` if a reverse proxy returns them. Optional `Content-Sha1` / `Local-Content-Sha1` cache (304) from PS 8.0+.
-- PII: customer and address resources. Scope the webservice key in the back office (GET/PUT/POST/DELETE per resource). Never place the key in URLs.
-- PCI: no card fields on these resources. Cross-ref `docs/catalog/finance-accounting.md`.
-- Official-API-first: `/api/` webservice only. No back-office scrape. BO API (Vue admin JSON) is a different surface and is omitted.
-
-## Implementation notes
-
-- JDK HTTP only. Header `Authorization: Basic {base64(api_key + ":")}`. Reads: query `output_format=JSON`. Writes: `Content-Type: text/xml` (or `application/xml`) with `<prestashop>` root. Do not send JSON bodies.
-- HTTPS only. Timeout 25s. Body cap 8 MiB.
-- Reject unknown `resource` values with `{ error }` and no HTTP call.
-- HTTP 401 (bad key), 404, 405 (method not allowed for that key/resource), 400 (XML validation), 304 (unchanged with SHA1 header), 429, 5xx → `{ error }` on OUTPUT except 304 may be `{ status: ok, not_modified: true }`. Never throw past dispatch.
-- `PUT` validation requires a full record; `PATCH` allows partial. Do not pretty-print XML.
-- Image create: read the platform `file` ref, multipart upload per official images resource — never inline bytes on the port.
-- Never log `api_key`, Basic auth, or customer/order payloads. Log method, resource, id, and HTTP status.
+REQUEST_FAILED means the call did not finish, such as a timeout. Raise Timeout Seconds if the shop is slow, or check the hostname.

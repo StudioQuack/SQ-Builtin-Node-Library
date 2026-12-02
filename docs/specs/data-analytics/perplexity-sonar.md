@@ -1,111 +1,222 @@
-# Perplexity Sonar
+PERPLEXITY SONAR
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md`
-- **Folder when built:** `nodes/perplexity-sonar/`
-- **Researched:** 2026-08-20
-- **Official API:** Perplexity Search API (`POST /search`) + Agent API (`POST /v1/agent`). Sonar chat completions still exist but **retire 2026-09-27**.
-- **Docs:** https://docs.perplexity.ai/docs/search/quickstart · https://docs.perplexity.ai/api-reference/search-post · https://docs.perplexity.ai/docs/agent-api/quickstart.md · https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/how-to
-- **Auth:** Bearer API key — secret binding: `api_key`
+What this node is for
 
-## Scope
+This node is for Perplexity Sonar. Perplexity Sonar.
+Operations: search (POST /search), agent (POST /v1/agent).
+Docs: https://docs.perplexity.ai/docs/agent-api/quickstart.
+Perplexity API terms.
+Search is current.
+Agent API is the successor to Sonar Chat Completions (POST /v1/sonar retires 2026-09-27).
 
-One node for Perplexity’s first-party HTTP APIs.
+How it works
 
-- **`search`** — raw web hits (`title`, `url`, `snippet`, dates). Stable as of 2026-08-20. Prefer this for SERP-like lists.
-- **`agent`** — grounded multi-step answer via the **Agent API** (successor to Sonar). Use this for prose answers with citations.
-- **`sonar_chat`** — OpenAI-compatible `POST /v1/chat/completions` with Sonar models (`sonar`, `sonar-pro`, `sonar-reasoning-pro`, `sonar-deep-research`). **Marked sunset:** Perplexity announced Sonar endpoints retire **2026-09-27**. Keep the operation only as a compatibility path until that date; after retirement, map it to `{ error }` telling the operator to use `agent`.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.perplexity.ai.
 
-Do not route through third-party OpenRouter. Do not scrape perplexity.ai HTML.
+Operations
 
-## Operations (`operation` config values)
+search
+POST https://api.perplexity.ai/search
+Required fields: query.
+Body fields: query, max_results, search_recency_filter, search_domain_filter, search_language_filter, search_after_date_filter, search_before_date_filter, country, max_tokens, max_tokens_per_page.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `search` | POST | `https://api.perplexity.ai/search` | Structured web results |
-| `agent` | POST | `https://api.perplexity.ai/v1/agent` | Grounded research / answer (Agent API) |
-| `sonar_chat` | POST | `https://api.perplexity.ai/v1/chat/completions` | Legacy Sonar chat — **do not add after 2026-09-27** |
+agent
+POST https://api.perplexity.ai/v1/agent
+Required fields: input.
+Body fields: input, instructions, preset, model, models, tools, skills, max_output_tokens, max_steps, temperature, top_p, stream, response_format, reasoning, language_preference, previous_response_id, background.
 
-`/v1/agent` and `/v1/responses` are equivalent; use **`/v1/agent`** for raw JDK HTTP. OpenAI SDK compatibility alias `/v1/responses` is not required.
 
-## Configuration parameters
+Input port: input
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | `Authorization: Bearer`. Never on INPUT. |
-| `timeout_seconds` | number | no | `60` | no | Search can be slow; agent/research slower. Cap at sandbox request budget. |
-| `default_model` | string | no | empty | no | Default Agent/Sonar model id when input omits `model` |
-| `default_max_results` | number | no | `10` | no | Search `max_results` default (API range 1–20) |
+This port is required. Send one object. Do not put secrets on this port.
+One Perplexity Sonar request.
+Set operation plus the fields that operation requires.
 
-## Ports
+operation
+Optional. Text. Which official HTTP operation to run. Default: first listed or instance operation. Example: 'search'.
+Allowed values: search or agent.
+Leave this blank to use the Operation setting.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo Bearer |
+input
+Optional. Text. Agent API input (https://docs.perplexity.ai/api-reference/agent-post). String prompt or list of {role, content} items. Required for operation=agent.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is agent.
 
-FUNCTION ports: none (the node does not invoke other StudioQuack nodes).
+instructions
+Optional. Text. Agent API instructions (system guidance). Omit when unused. Do not put secrets here.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
 
-## Input fields (by operation)
+max_results
+Optional. Text. Sent as path, query, or JSON body field max_results for the selected operation. Omit when unused. Do not put secrets here.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-### `operation = search`
+model
+Optional. Text. Agent API model id in provider/model format (https://docs.perplexity.ai/docs/agent-api/models). Example: perplexity/sonar. Prefer preset for new work.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Search query (string or API-documented array if live spec allows) |
-| `max_results` | number | no | 1–20, default 10 |
-| `search_context_size` | string | no | `low` \| `medium` \| `high` if documented |
-| `search_recency_filter` | string | no | `hour` \| `day` \| `week` \| `month` \| `year` |
-| `search_after_date_filter` | string | no | Published after (API date format) |
-| `search_before_date_filter` | string | no | Published before |
-| `country` | string | no | If documented on live `/search` |
+preset
+Optional. Text. Agent API preset (https://docs.perplexity.ai/docs/agent-api/presets). Preferred over a Sonar model id for operation=agent. Omit when unused.
+Allowed values: fast, low, medium, high, or xhigh.
+Also sent on agent as body.
 
-### `operation = agent`
+query
+Optional. Text. Sent as path, query, or JSON body field query for the selected operation. Omit when unused. Do not put secrets here.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is search.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `input` | string or array | yes | Agent `input`: a string query **or** role/content items (same shape as Sonar `messages`). Alias `query` → string `input`. |
-| `preset` | string | no | e.g. `fast`, `low` (bundles web search). Prefer preset for new workflows. |
-| `model` | string | no | Agent slug (e.g. `perplexity/sonar`). Do not send both a conflicting preset and model unless docs allow. |
-| `tools` | array | no | Default `[{ "type": "web_search" }]` when neither `preset` nor `tools` is set (Sonar-equivalent grounding). |
-| `stream` | boolean | no | **Force `false`**. This node is request/response, not SSE. |
+search_recency_filter
+Optional. Text. Search API recency filter (https://docs.perplexity.ai/api-reference/search-post). Omit when unused. Do not put secrets here.
+Allowed values: hour, day, week, month, or year.
+Also sent on search as body.
 
-### `operation = sonar_chat` (until 2026-09-27)
+tools
+Optional. Text. Sent as path, query, or JSON body field tools for the selected operation. Omit when unused. Do not put secrets here.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | array | yes | OpenAI chat messages |
-| `model` | string | no | `sonar` \| `sonar-pro` \| `sonar-reasoning-pro` \| `sonar-deep-research` |
-| `stream` | boolean | no | Force `false` |
+search_domain_filter
+Optional. Text. Request-body parameter search_domain_filter for operation: search.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-## Output fields (by operation)
+search_language_filter
+Optional. Text. Request-body parameter search_language_filter for operation: search.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `results` | array | `search` | `{ title, url, snippet, date, last_updated }` |
-| `answer` | string | `agent` / `sonar_chat` | Model text |
-| `citations` | array | `agent` / `sonar_chat` | URLs / citation objects as returned |
-| `error` | string | failure | Include sunset text for `sonar_chat` after retirement |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After` |
+search_after_date_filter
+Optional. Text. Request-body parameter search_after_date_filter for operation: search.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-## Legal
+search_before_date_filter
+Optional. Text. Request-body parameter search_before_date_filter for operation: search.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-- Search API: https://docs.perplexity.ai/api-reference/search-post
-- Search quickstart: https://docs.perplexity.ai/docs/search/quickstart
-- Sonar (sunset): https://docs.perplexity.ai/docs/sonar/quickstart
-- Community retirement note (2026-08-13): Sonar → Agent API, retire 2026-09-27
-- Operator accepts Perplexity API terms. Citations remain third-party content. Do not republish full crawled pages beyond the API licence.
-- Prompts leave the host (GDPR disclosure). Minimize PII in `query` / `messages`.
+country
+Optional. Text. Request-body parameter country for operation: search.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-## Implementation notes
+max_tokens
+Optional. Text. Request-body parameter max_tokens for operation: search.
+Allowed values: text. Leave it empty to omit it.
+Also sent on search as body.
 
-- JDK HTTP POST JSON. Header `Authorization: Bearer {api_key}`, `Content-Type: application/json`.
-- Search body cap 1 MiB; agent responses can be large — cap **2_000_000** bytes and fail closed if exceeded.
-- `sonar_deep_research` / Agent research: default timeout **120 s** unless input/config sets lower. Never exceed daemon `sqs.sandbox.oci.requestTimeoutMs`.
-- Empty key → error, no HTTP. `stream=true` → error, no HTTP.
-- After 2026-09-27, `sonar_chat` returns `{ error: "Perplexity Sonar chat retired on 2026-09-27. Use operation=agent." }` without calling `/v1/chat/completions`.
-- Agent success: map `output_text` (or concatenated `output[]` message text) to `answer`; pass through citations / search_results when present.
-- Logs: operation, model id, result counts, status — never prompts, never key.
+max_tokens_per_page
+Optional. A number. Request-body parameter max_tokens_per_page for operation: search.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on search as body.
+
+models
+Optional. Text. Request-body parameter models for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+skills
+Optional. Text. Request-body parameter skills for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+max_output_tokens
+Optional. Text. Request-body parameter max_output_tokens for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+max_steps
+Optional. Text. Request-body parameter max_steps for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+temperature
+Optional. Text. Request-body parameter temperature for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+top_p
+Optional. Text. Request-body parameter top_p for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+response_format
+Optional. Text. Request-body parameter response_format for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+reasoning
+Optional. Text. Request-body parameter reasoning for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+language_preference
+Optional. Text. Request-body parameter language_preference for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+previous_response_id
+Optional. Text. Request-body parameter previous_response_id for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+background
+Optional. Text. Request-body parameter background for operation: agent.
+Allowed values: text. Leave it empty to omit it.
+Also sent on agent as body.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', http_status, data}.
+Secrets never echoed.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default operation when input.operation is omitted.
+Allowed values: search or agent.
+Default: search.
+
+Model
+Optional. A choice. Agent API model id for body field model (https://docs.perplexity.ai/docs/agent-api/models). Example: perplexity/sonar. Prefer preset. Sonar Chat Completions POST /v1/sonar retires 2026-09-27 and is not called by this node.
+Allowed values: perplexity/sonar.
+Default: perplexity/sonar.
+
+Preset
+Optional. A choice. Agent API preset (https://docs.perplexity.ai/docs/agent-api/presets). Empty → omitted. Sonar mapping: sonar→fast, sonar-pro→low, sonar-reasoning-pro→medium, sonar-deep-research→high.
+Allowed values: fast, low, medium, high, or xhigh.
+Default: low.
+
+Api Key
+Required. Secret text. Provider secret. Bind a StudioQuack secret. Never log, never put on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Connect+read timeout seconds. Default 60. Keep under the daemon sandbox request budget.
+Allowed values: a number.
+Default: 60.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

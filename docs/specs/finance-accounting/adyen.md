@@ -1,129 +1,128 @@
-# Adyen
+ADYEN
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/finance-accounting.md`
-- **Folder when built:** `nodes/adyen/`
-- **Researched:** 2026-08-20
-- **Official API:** Checkout **v72** + Transfers **v4** (payout only)
-- **Docs:** https://docs.adyen.com/api-explorer/Checkout/72/overview
-- **Auth:** api_key — secret binding: `api_key` (header `X-API-Key`). Engine does not collect or verify a webhook HMAC key.
+What this node is for
+This node takes a payment, captures a payment, and refunds a payment on Adyen Checkout version 72. It does not pay out funds. Transfers are a different Adyen API and are not this node. Card numbers, card verification codes, track data, and raw bank account numbers must never be sent. Send an encrypted card, a stored payment method id, or another processor token inside paymentMethod.
 
-## Scope
+How it works
+The API key is sent in the header X-API-Key. The default host is the test Checkout host https://checkout-test.adyen.com/v72. Leave Live Url Prefix empty for test. The node description says a live call uses https:// and your company prefix, then -checkout-live.adyenpayments.com/checkout/v72.
 
-One node for Adyen Checkout payments (authorise, capture, refund) and optional platform payouts via the **Transfers API**. Test Checkout: `https://checkout-test.adyen.com/v72`. Live Checkout: `https://{PREFIX}-checkout-live.adyenpayments.com/checkout/v72`. Transfers test: `https://balanceplatform-api-test.adyen.com/btl/v4`; live: `https://balanceplatform-api-live.adyen.com/btl/v4`.
+Create is POST /payments. Capture is POST /payments/ and the PSP reference /captures. Refund is POST /payments/ and the PSP reference /refunds. The Checkout payments page describes amount.value as minor units. 1000 with currency USD is 10.00 USD. value and currency are nested under amount. You can also send an amount object yourself.
 
-**PCI:** `paymentMethod` must be encrypted card blob from Adyen Web (`encryptedCardNumber` / token) **or** `storedPaymentMethodId` / `networkTxReference`. NEVER raw PAN/CVC. Reject `number` / `cvc` / `expiryMonth` as PAN fields on INPUT.
+The merchant account on the input is used when you set it. When it is blank, the merchant account setting is used.
 
-**DO NOT BUILD** the deprecated **Payout API** (`pal…/Payout`). Catalog `payout` maps to Transfers `POST /transfers` only. If the merchant has no Balance Platform entitlement, return `{ error }` (do not call pal Payout).
+If you choose trigger, the node does not call Adyen. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `payment_create` | POST | `/payments` | Authorise (Checkout v72) |
-| `payment_capture` | POST | `/payments/{pspReference}/captures` | Capture an authorised payment |
-| `payment_refund` | POST | `/payments/{pspReference}/refunds` | Refund a captured payment |
-| `payout` | POST | `/transfers` | Transfers v4 — payout to `transferInstrumentId` / stored method. Never PAN |
-| `trigger` | — | HMAC-SHA256 on notification | Standard webhook `NotificationRequestItem` |
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the API key or card data on this port.
 
-## Configuration parameters
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: payment_create, payment_capture, payment_refund, trigger.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `payment_create` | no | Chooses the row above |
-| `api_key` | password | yes (except `trigger`) | empty | yes | Checkout (and Transfers) API key |
-| `merchantAccount` | string | yes for Checkout ops | empty | no | Merchant account code (Checkout body fallback) |
-| `env` | select | no | `test` | no | `test` \| `live` |
-| `live_prefix` | string | live Checkout | empty | no | Live URL prefix from Customer Area |
-| `timeout_seconds` | number | no | `60` | no | Adyen processor calls can be slow |
+amount
+The amount object. Optional. Sent on payment_create, payment_capture, and payment_refund.
+Allowed values: an object with value and currency. value is minor units. An example is value 1000 and currency USD.
 
-## Ports
+value
+The amount in minor units. Optional. Nested as amount.value on create, capture, and refund. The stored default is 0. The payments page says a card verification can use 0.
+Allowed values: a number, such as 1000 for 10.00 in a two-decimal currency.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Encrypted / token payment methods only |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never API key, HMAC key, PAN |
+currency
+The currency. Optional. Nested as amount.currency on create, capture, and refund.
+Allowed values: an ISO 4217 code, such as USD.
 
-FUNCTION ports: none.
+reference
+Your reference for the payment. Optional. Sent on payment_create.
+Allowed values: text, such as order-42.
 
-## Input fields (by operation)
+merchantAccount
+The Adyen merchant account. Optional on the input. A blank value uses the setting. Sent on create, capture, and refund.
+Allowed values: the merchant account code.
 
-### `operation = payment_create`
+paymentMethod
+How the shopper pays. Optional. Sent on payment_create.
+Allowed values: an object. Use a type such as scheme with encrypted card fields, or a stored payment method id. Never put a PAN or a CVC in this object or in a log.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `amount` | number | yes | Minor units (`amount.value`) |
-| `currency` | string | yes | ISO 4217 |
-| `reference` | string | yes | Merchant reference (max 80) |
-| `return_url` | string | yes | Shopper return URL |
-| `payment_method` | object | yes | Token / `encryptedCard*` / `storedPaymentMethodId` / `type`+issuer — **no PAN** |
-| `shopper_reference` | string | no | Recurring shopper id |
-| `shopper_email` | string | no | Email |
-| `country_code` | string | no | ISO country |
-| `idempotency_key` | string | no | `Idempotency-Key` header |
+pspReference
+The payment to capture or refund. Optional on the port. Required for payment_capture and payment_refund.
+Allowed values: the PSP reference Adyen returned, such as a long numeric id.
 
-### `operation = payment_capture` | `payment_refund`
+returnUrl
+Where the shopper returns after create. Optional. Sent on payment_create. The payments page requires a return address for browser 3D Secure when the channel is Web.
+Allowed values: an address, such as https://example.com/return.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `psp_reference` | string | yes | Payment `pspReference` |
-| `amount` | number | yes | Minor units |
-| `currency` | string | yes | Must match original |
-| `reference` | string | no | Merchant reference |
-| `idempotency_key` | string | no | Idempotency |
+shopperReference
+Your id for the shopper, used when you store payment details. Optional. Sent on payment_create.
+Allowed values: text, such as shopper-42.
 
-### `operation = payout`
+shopperEmail
+The shopper email. Optional. Sent on payment_create. This is personal data. Do not log it.
+Allowed values: an email address.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `amount` | number | yes | Minor units |
-| `currency` | string | yes | ISO currency |
-| `balance_account_id` | string | yes | Source balance account |
-| `category` | string | yes | e.g. `bank` \| `card` \| `internal` |
-| `transfer_instrument_id` | string | one of | Counterparty instrument — **preferred** |
-| `stored_payment_method_id` | string | one of | Tokenized payout instrument |
-| `priority` | string | bank | e.g. `regular` \| `instant` |
-| `reference` | string | no | Description |
+countryCode
+The shopper country. Optional. Sent on payment_create.
+Allowed values: an ISO 3166-1 alpha-2 code, such as NL.
 
-Reject `card.number` / PAN in counterparty.
+channel
+Where the shopper is paying. Optional. Sent on payment_create. The payments page lists the same three values.
+Allowed values: iOS, Android, or Web.
 
-### `operation = trigger`
+live_url_prefix
+The company prefix for the live Checkout host. Optional. Leave it blank to stay on the test host.
+Allowed values: the prefix from the Adyen Customer Area, or empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `raw_body` | string | yes | Forwarded JSON (standard webhook) |
-| `hmac_signature` | string | no | Payload `additionalData.hmacSignature` if already extracted; else parse from body |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. The API key and card data are never included.
 
-## Output fields (by operation)
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Adyen returns a status from 200 to 299. A payment can still be refused inside data. Read the result code in data.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `psp_reference` | string | Checkout | Adyen pspReference |
-| `result_code` | string | `payment_create` | `Authorised`, `RedirectShopper`, `Refused`, … |
-| `refusal_reason` | string | refused | Safe reason code (no PAN) |
-| `action` | object | redirect / 3DS | Next action for the client SDK — **strip any card blobs** |
-| `transfer_id` | string | `payout` | Transfers id |
-| `event_code` | string | `trigger` | e.g. `AUTHORISATION`, `CAPTURE` |
-| `success` | boolean | `trigger` | Notification `success` |
-| `merchant_reference` | string | `trigger` | Merchant ref |
-| `event_data` | object | `trigger` | Ids/status/amount; strip `additionalData` card fields |
-| `error` | string | failure | Redacted |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx | Default 30 |
+http_status
+The status code from Adyen.
+Allowed values: a number. The stored default before a call is 0.
 
-## Legal
+data
+The parsed body, or the webhook event. It must not contain a card number.
+Allowed values: an object.
 
-- Terms: https://www.adyen.com/legal/terms-and-conditions and https://docs.adyen.com/development-resources/webhooks/verify-hmac-signatures
-- Enterprise acquiring; live keys are production-sensitive. Customer holds the Adyen contract.
-- PCI: encrypted client payload or stored method only.
-- Rate limits: Adyen may 429; backoff. Processor timeouts up to 60 s are expected.
-- PII / residency: shopper data stored in Adyen’s region per company account. GDPR DPA via Adyen.
-- **DO NOT BUILD** pal Payout API (deprecated; Adyen directs new integrations to Transfers).
+Settings
 
-## Implementation notes
+Operation
+Required. The call used when input operation is blank. Default payment_create.
+Allowed values: payment_create, payment_capture, payment_refund, trigger.
 
-- JDK `HttpClient` only. Header `X-API-Key`, `Content-Type: application/json`. Live Checkout host requires `live_prefix`.
-- `trigger`: Standard payments HMAC is over a **pipe-joined subset of fields**, not the raw JSON (see Adyen “Verify HMAC signatures”). Implement that construction; constant-time Base64 compare. Do not use a vendor SDK unless HMAC field-order tests fail — if so, document the exception.
-- Retry once on 429/5xx with jitter. 4xx → `{ error }`. Body cap 1_000_000.
-- Logs: operation, resultCode, pspReference — never api_key, hmac_key, encrypted card blobs, PAN.
+Api Key
+Required. Sent as X-API-Key. Never log it.
+Allowed values: the Checkout API key from Adyen.
+
+Merchant Account
+Required. Used when the input merchant account is empty.
+Allowed values: the merchant account code.
+
+Live Url Prefix
+Optional. Empty stays on checkout-test.adyen.com. A value selects the live host described above.
+Allowed values: the company prefix, or empty.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the API key is removed from the message.
+
+INVALID_INPUT means the PSP reference is missing on capture or refund, the amount is not minor units, or paymentMethod contains raw card data. This node rejects that data. Use encrypted fields or a stored id.
+
+AUTH_FAILED means the API key was rejected, or the key is a test key against the live host.
+
+RATE_LIMITED means Adyen asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Adyen returned an error status. Read http_status. A refusal with a success HTTP status is in data, not in this error.
+
+REQUEST_FAILED means the call did not finish, such as a timeout. A shopper redirect is not a failure of this call. Follow returnUrl and the result in data.

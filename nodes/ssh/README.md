@@ -1,64 +1,124 @@
-# SSH
+SSH
 
-- **Status:** done
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/ssh/`
-- **Handler:** `com.studioquack.nodelibrary.nodes.protocol.SshNode` (in-process JSch SSH-2)
-- **Official API:** SSH-2 (RFC 4251–4254); RSA SHA-2 signatures RFC 8332
-- **Docs:** https://www.rfc-editor.org/rfc/rfc4253 · https://www.rfc-editor.org/rfc/rfc8332
-- **Auth:** password | private_key — password-typed config only (`password` / `private_key` / `passphrase`)
+What this node is for
 
-## Scope
+SSH-2 session to a customer host: exec, download, upload. Keys are password-typed config only. Download/upload use type file (ref-id). Known_hosts (content or fingerprint) is required. Unknown or mismatched host keys are refused. Ssh-rsa (SHA-1 signatures) is not offered; RFC 8332 rsa-sha2-256/512 or Ed25519.
 
-Opens an SSH-2 session to `host`. `exec` runs one command string on the **remote** host (never a local process). `download` / `upload` move a platform `file` ref over SFTP.
+How it works
 
-`file` on ports is type `file` (platform ref-id or ContentBlock). Download returns that block on `file` and `outputFiles`. Upload reads `file` from input via the same platform file-ref path as other file nodes (`FilesSupport.readFileValue`).
+Set the settings, then send one object on the input port. If the input includes operation, that value overrides the setting. The node returns one object on the output port. Operation names: exec, download, or upload.
 
-Host-key verification is mandatory: `known_hosts` (OpenSSH known_hosts content or a SHA256/MD5 fingerprint) is required. Unknown or mismatched keys are refused. There is no trust-on-first-use and `StrictHostKeyChecking=no` is never set. `ssh-rsa` (SHA-1) host keys are not offered; the session accepts Ed25519, ECDSA, and RFC 8332 `rsa-sha2-256` / `rsa-sha2-512`.
+The SSH connection protocol uses an exec request for a remote command. This node also uploads and downloads files. A host key that is missing or that does not match is refused.
 
-## Operations (`operation` config / input values)
+Input port: input
 
-| operation | Kind | When to use |
-|---|---|---|
-| `exec` | SSH-2 exec | Remote command (`command` input). Result `data.stdout` / `data.stderr` / `data.exit_code`. |
-| `download` | SSH-2 SFTP | Remote path → platform file |
-| `upload` | SSH-2 SFTP | Platform file → remote path |
+This port is required. Send one object. One SSH operation. Purpose fields (host, command, remote_path, file) override config when set. Secrets stay in settings. Example operation: 'exec'.
 
-Input wins over config when both are set (`operation`, `host`).
+operation
+exec or download or upload. Overrides config operation when set.
+Optional.
+Allowed values: text.
 
-## Configuration parameters
+host
+Remote hostname or IP for this invoke. Overrides config host when set.
+Optional.
+Allowed values: text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | exec | no | Verb |
-| `host` | string | yes | | no | Remote host (input `host` overrides) |
-| `port` | number | no | 22 | no | SSH port |
-| `user` | string | yes | | no | Username |
-| `auth_type` | select | no | key | no | `password` or `key` |
-| `password` | password | no | | yes | Password auth |
-| `private_key` | password | no | | yes | Key auth PEM |
-| `passphrase` | password | no | | yes | Encrypted key |
-| `known_hosts` | string | yes | | no | Host-key pin |
-| `timeout_seconds` | number | no | 25 | no | Connect+read budget (cap 60) |
+command
+Single remote command string for exec. Runs on the remote host only. Newlines rejected.
+Optional.
+Allowed values: text.
 
-## Ports
+remote_path
+Remote file path for download/upload. Path segment '.' is rejected.
+Optional.
+Allowed values: text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | `operation`, `host`, `command`, `remote_path`, `file` | Secrets never on input |
-| `output` | OUTPUT | `{ status, data, file?, outputFiles? }` | Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_\<status\>, REQUEST_FAILED); secrets are redacted. |
+file
+Platform file ref for upload (input). Type file. Never inline bytes on the wire.
+Optional.
+Allowed values: a file.
 
-FUNCTION ports: none.
+Output port: output
 
-## Legal
+You receive one object on this port when the node finishes. Result as JSON (status/data). Secrets redacted. File-producing ops also set file (type file). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status error, REQUEST_FAILED); secrets are redacted.
 
-- Official SSH-2. Customer owns the remote host and its access policy.
-- Private keys, passwords, and passphrases are never logged or echoed.
-- `known_hosts` is required on every invoke (reject unknown hosts).
-- `ssh-rsa` SHA-1 signatures are not offered. Prefer RFC 8332 `rsa-sha2-256` / `rsa-sha2-512` or Ed25519.
+file
+Result file ref when the operation produces a file. Type file (platform ref-id). Never inline bytes.
+Optional.
+Allowed values: a file.
 
-## Implementation notes
+status
+Present on success.
+Optional.
+Allowed values: ok.
 
-- In-process `SshNode`. Connect/read timeout from `timeout_seconds` (default 25, cap 60). Transfer / exec output caps: 8 MiB files, 2 MiB exec streams.
-- Remote path segment `..` is rejected. Local upload bytes resolve through `FilesSupport` (sandbox `/sandbox/files` or ContentBlock).
-- Register the handler yourself — this package does not edit `NodeHandlers`.
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional.
+Allowed values: an object.
+
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional.
+Allowed values: a number.
+
+Settings
+
+Operation
+Which capability to run. Required. Example: 'exec'.
+Required.
+Default: exec.
+Allowed values: exec, download, or upload.
+
+Host
+Remote hostname or IP. Required.
+Required.
+Allowed values: text.
+
+Port
+SSH port. Default 22.
+Optional.
+Default: 22.
+Allowed values: a number.
+
+User
+SSH username. Required.
+Required.
+Allowed values: text.
+
+Auth Type
+password or key. Default key.
+Optional.
+Default: key.
+Allowed values: password or key.
+
+Password
+SSH password when auth_type=password. Password-typed config only. Never logged.
+Optional.
+Allowed values: a secret. Do not put this value on the input port.
+
+Private Key
+OpenSSH private key PEM when auth_type=key. Password-typed config only. Never logged.
+Optional.
+Allowed values: a secret. Do not put this value on the input port.
+
+Passphrase
+Passphrase for an encrypted private_key. Password-typed config only. Never logged.
+Optional.
+Allowed values: a secret. Do not put this value on the input port.
+
+Known Hosts
+OpenSSH known_hosts content or a host-key fingerprint (SHA256:… / MD5:…). Required. Unknown or mismatched host keys are refused. No trust-on-first-use. ssh-rsa (SHA-1) is not offered.
+Required.
+Allowed values: text.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25, cap 60. Example: 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+If the host key is missing or does not match, the login is refused, or the command fails, the run fails. Check the host, the user, the key, and known hosts. INVALID_INPUT means a required field was empty. REQUEST_FAILED means the session did not finish. The error does not include secrets.

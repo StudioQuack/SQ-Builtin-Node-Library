@@ -1,166 +1,478 @@
-# Azure OpenAI
+AZURE OPENAI
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/azure-openai/`
-- **Researched:** 2026-08-20
-- **Official API:** Azure OpenAI / Microsoft Foundry Models **data-plane inference**. Default GA query version **`2024-10-21`** on deployment-scoped paths; Foundry also publishes a **v1** data-plane (`api-version=v1` / `preview`) at `/openai/v1/…`.
-- **Docs:** [Image & audio REST 2024-10-21](https://learn.microsoft.com/en-us/azure/foundry/openai/reference) · [Azure OpenAI REST (chat & others)](https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/chat?view=rest-microsoft-foundry-2024-10-21) · [v1 preview image/audio/video](https://learn.microsoft.com/en-us/azure/foundry/openai/reference-preview-latest) · [API lifecycle](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle)
-- **Auth:** `api_key` — secret binding: `api_key` (header `api-key`). Optional Entra: `entra_token` is **not** a node input; v1 uses API key only unless `use_entra` is added later.
+What this node is for
+Official Azure OpenAI / Foundry data-plane inference on the v2 agent model contract
+(INPUT llm_input → OUTPUT llm_output). operation selects chat, embeddings, image_gen,
+stt, or tts against the customer resource endpoint + deployment.
 
-## Scope
+How it works
+Auth is StudioQuack secret api_key sent as header api-key. Audio/image use type file
+(platform ref-id). Docs:
+https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/chat. Terms:
+https://www.microsoft.com/licensing/terms/. Never log api_key. Errors raise a BPMN error
+for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status,
+REQUEST_FAILED); secrets are redacted. The host comes from the settings, because the
+definition does not fix a single address. The api_key setting is sent in the api-key
+header. If timeout_seconds is empty, the call waits 300 seconds. Each operation does one
+call. The public Azure OpenAI chat reference accepts an api-key header or a Microsoft
+Entra token. This node sends the api-key header.
 
-Customer’s Azure OpenAI / Foundry **resource endpoint** + **deployment** names (not `api.openai.com`). Chat, embeddings, image generation, speech-to-text, and text-to-speech are `operation` values. Ports: **IN `llm_input` / OUT `llm_output`** only. JDK HTTP, no Azure SDK.
+chat
+Sends POST
+{endpoint}/openai/deployments/{deployment}/chat/completions?api-version={api_version}.
+This call needs messages.
 
-Do not implement Assistants, vector stores, fine-tune, or control-plane ARM from this node.
+embeddings
+Sends POST
+{endpoint}/openai/deployments/{deployment}/embeddings?api-version={api_version}. This
+call has no required input fields of its own.
 
-## Operations (`operation` config values)
+image_gen
+Sends POST
+{endpoint}/openai/deployments/{deployment}/images/generations?api-version={api_version}.
+This call has no required input fields of its own.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `chat` | POST | `{endpoint}/openai/deployments/{deployment}/chat/completions?api-version={api_version}` | Agent model. OpenAI-shaped `messages`. |
-| `embeddings` | POST | `{endpoint}/openai/deployments/{deployment}/embeddings?api-version={api_version}` | Embedding deployments |
-| `image_gen` | POST | `{endpoint}/openai/deployments/{deployment}/images/generations?api-version=2024-10-21` | DALL·E / image deployments (GA body: `prompt`, `n`, `size`, `quality`, `style`, `response_format`) |
-| `stt` | POST | `{endpoint}/openai/deployments/{deployment}/audio/transcriptions?api-version=2024-10-21` | Whisper-class STT (`multipart/form-data`) |
-| `tts` | POST | `{endpoint}/openai/v1/audio/speech?api-version=preview` | TTS on the **v1 preview** inference spec (not listed on the 2024-10-21 GA image/audio page, which covers transcriptions/translations/images). If the operator’s resource only has deployment-scoped speech, send `POST .../deployments/{deployment}/audio/speech?api-version={preview}` as documented for that version. |
+stt
+Sends POST
+{endpoint}/openai/deployments/{deployment}/audio/transcriptions?api-version={api_version}.
+This call needs file.
 
-Retired / unofficial verbs are omitted, not listed as "later".
+tts
+Sends POST
+{endpoint}/openai/deployments/{deployment}/audio/speech?api-version={api_version}. This
+call has no required input fields of its own.
 
-**v1 GA alternative (optional later switch):** `{endpoint}/openai/v1/chat/completions?api-version=v1` — do not mix v1 and 2024-10-21 in one invoke. Config `api_style`: `deployments` (default) | `v1`.
+Input port: llm_input
+This port is required. v2 LLM request so this node can sit on the AI Agent model
+FUNCTION port. Shape: {messages, tools?, input?, prompt?, file?, voice?}. Image/audio
+use type file (platform ref-id), never inline bytes. Do not put api_key here.
 
-## Configuration parameters
+messages
+Chat Completions messages for operation=chat. Vision image_url from type file. Example:
+[{"role":"user","content":"Hello"}]. Do not send model on deployment-scoped paths.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `chat` | no | Row above |
-| `api_key` | password | yes at runtime | | **yes** | Resource key. Header `api-key`. Never on INPUT. |
-| `endpoint` | string | yes | | no | `https://{resource}.openai.azure.com` (no trailing path) |
-| `deployment` | string | yes except when `api_style=v1` and body has `model` | | no | Deployment id (path). For v1 style, also sent as `model` if required. |
-| `api_version` | string | yes | `2024-10-21` | no | Query `api-version`. Use `preview` for v1 TTS path. |
-| `api_style` | select | no | `deployments` | no | `deployments` \| `v1` |
-| `temperature` | number | no | omit | no | Chat sampling |
-| `top_p` | number | no | omit | no | |
-| `max_completion_tokens` | number | no | omit | no | Chat; prefer over `max_tokens` |
-| `max_tokens` | number | no | omit | no | Legacy alias |
-| `response_format` | string | no | omit | no | Chat `response_format` JSON or `json`/`text` |
-| `stream` | select | no | `true` | no | Chat only |
-| `timeout_seconds` | number | no | `300` | no | |
+tools
+Optional tools {name, description, request} mapped to Chat Completions functions. Omit
+or [] sends no tools.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-File payloads use type `file` (platform ref-id), never inline bytes, on both this table and the ports below.
+file
+Platform file ref-id for stt (multipart field file). Never inline bytes.
+This field is optional.
+Allowed values: a file.
 
-## Ports
+prompt
+image_gen prompt (or last user text). GA max 4000 characters.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | v2 LLM object + per-operation fields | |
-| `llm_output` | OUTPUT | `{ result }` | Content-filter errors still `result.error` / `finish_reason=content_filter` |
+input
+embeddings input or tts input text when messages is omitted.
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none.
+inputFiles
+user-uploaded files and voice clips for the model
+This field is optional.
+Allowed values: a file.
 
-## Input fields (by operation)
+kind
+Part of inputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-### `operation = chat`
+mime_type
+Part of inputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-Documented Chat Completions body (Azure OpenAI REST + OpenAI-compatible fields). **Do not send `model` on deployment-scoped GA paths** (deployment is in the URL). On `api_style=v1`, send `model` = deployment or Foundry model name as required.
+source
+Part of inputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | list | yes | `system` / `user` / `assistant` / `tool`. Vision: `image_url` from platform `file` (data URL **on the wire only**). |
-| `tools` | list | no | `{type:function, function:{name, description, parameters}}` from v2 `{name, description, request}` |
-| `tool_choice` | string or object | no | `none` / `auto` / `required` / named |
-| `temperature` | number | no | 0–2 |
-| `top_p` | number | no | |
-| `n` | number | no | Return first choice only |
-| `stream` | boolean | no | SSE |
-| `stop` | string or list | no | |
-| `max_completion_tokens` | number | no | |
-| `max_tokens` | number | no | Older models |
-| `presence_penalty` | number | no | |
-| `frequency_penalty` | number | no | |
-| `logit_bias` | object | no | |
-| `user` | string | no | Abuse tracking — **not PHI** |
-| `seed` | number | no | |
-| `logprobs` | boolean | no | |
-| `top_logprobs` | number | no | |
-| `response_format` | object | no | `{type:text\|json_object\|json_schema}` |
-| `data_sources` | list | no | Azure **On Your Data** (Azure Search, etc.). Optional; omit unless operator configures it. Secrets for those sources stay in Azure, not this node. |
-| `parallel_tool_calls` | boolean | no | |
+data
+Part of inputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
 
-### `operation = embeddings`
+name
+Part of inputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `input` | string or list | yes if no `messages` | Embedding input. Else last user text from `messages`. |
-| `encoding_format` | string | no | `float` / `base64` |
-| `dimensions` | number | no | When the deployment supports reducing dimensions |
-| `user` | string | no | |
+tool_choice
+Request-body parameter tool_choice for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-### `operation = image_gen`
+top_p
+Request-body parameter top_p for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-GA 2024-10-21 JSON body:
+n
+Request-body parameter n for operations: chat, image_gen.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `prompt` | string | yes if no `messages` | Else last user text. Max length 4,000 characters (GA docs). |
-| `n` | integer | no | Default 1 |
-| `size` | string | no | `1024x1024` / `1792x1024` / `1024x1792` |
-| `quality` | string | no | `standard` / `hd` |
-| `style` | string | no | `vivid` / `natural` |
-| `response_format` | string | no | `url` (default) or `b64_json`. Handler always materializes a platform `file` ref (download URL or decode b64 in sandbox). |
-| `user` | string | no | |
+stop
+Request-body parameter stop for operation: chat.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-### `operation = stt`
+max_completion_tokens
+Request-body parameter max_completion_tokens for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-**multipart/form-data** (2024-10-21):
+max_tokens
+Request-body parameter max_tokens for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `file` | file | yes | Platform ref-id (audio). Part name `file`. |
-| `prompt` | string | no | Style / continuation; must match audio language |
-| `response_format` | string | no | `json` / `text` / `srt` / `verbose_json` / `vtt` |
-| `temperature` | number | no | 0–1, default 0 |
-| `language` | string | no | ISO-639-1 |
+presence_penalty
+Request-body parameter presence_penalty for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-### `operation = tts`
+frequency_penalty
+Request-body parameter frequency_penalty for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-v1 preview JSON body (Create speech):
+logit_bias
+Request-body parameter logit_bias for operation: chat.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `input` | string | yes if no `messages` | Else last user text |
-| `voice` | string | yes | Deployment-supported voice |
-| `response_format` | string | no | e.g. `mp3` / `wav` / `opus` as documented for that API version |
-| `speed` | number | no | When documented |
+user
+Request-body parameter user for operations: chat, embeddings, image_gen.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+seed
+Request-body parameter seed for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `result.role` | string | chat | `assistant` |
-| `result.content` | list | chat / stt | Text / transcript |
-| `result.tool_calls` | list | chat | From `choices[0].message.tool_calls` |
-| `result.finish_reason` | string | chat | `stop` / `length` / `content_filter` / `tool_calls` |
-| `result.usage` | object | chat / embeddings | `prompt_tokens`, `completion_tokens`, `total_tokens` |
-| `result.embedding` | list | embeddings | `data[0].embedding` |
-| `result.output_files` | list | image_gen / tts | Platform `file` refs (`type` image or audio) |
-| `result.content_filter_results` | object | when Azure returns them | Filter categories — do not log prompt |
-| `result.error` | string | failure | Redacted. Content filter → `finish_reason=content_filter` |
+response_format
+Request-body parameter response_format for operations: chat, image_gen, stt, tts.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Legal
+data_sources
+Request-body parameter data_sources for operation: chat.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-- ToS: [Microsoft Product Terms](https://www.microsoft.com/licensing/terms/) (Azure / Models sold by Azure / Generative AI universal license terms) and [Code of Conduct for Microsoft AI Services](https://learn.microsoft.com/en-us/legal/ai-code-of-conduct). Limited-access / guardrail modification: [Limited access](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/openai/limited-access). Privacy: [Azure OpenAI data, privacy, and security](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/openai/data-privacy).
-- Abuse monitoring and content filters are on by default; disabling is a Limited Access process.
-- Rate limits: per-deployment TPM/RPM in Azure Monitor / Foundry. 429 → `result.error`. No retry storm.
-- PII / residency: data stays in the customer’s Azure region **as configured on the resource**. Customer is the Azure subscriber and controller. HIPAA only with a BAA covering that subscription.
-- Official-API-first: no scrape of Azure Portal.
+parallel_tool_calls
+Request-body parameter parallel_tool_calls for operation: chat.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-## Implementation notes
+encoding_format
+Request-body parameter encoding_format for operation: embeddings.
+This field is optional.
+Allowed values: any text.
 
-- JDK HTTP. Header `api-key`. Do not log `endpoint` query strings that accidentally include keys.
-- Connect 15s; read `timeout_seconds`. Redirects off.
-- Chat stream: OpenAI-style SSE `data:` chunks; `emitPartial`. `stream_options.include_usage` if that version supports it; drop on 400 mentioning the field (same as OpenAI Models).
-- Retry: none on 429; one retry on 408/503.
-- Image: if `response_format=url`, HTTPS GET the blob into a `file` ref (timeout 60s); do not return the SAS URL downstream if it embeds secrets — prefer copying bytes into the platform file store.
-- STT: multipart from resolved `file` bytes; cap e.g. 25 MB unless the live audio docs allow more.
-- Error mapping: Azure error JSON `error.message` / `error.code` / inner `ResponsibleAIPolicyViolation` → redacted `result.error`. Never echo `api-key`.
-- Egress: customer `endpoint` host `:443` (and image blob host if `url` format).
+dimensions
+Request-body parameter dimensions for operation: embeddings.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+size
+Request-body parameter size for operation: image_gen.
+This field is optional.
+Allowed values: any text.
+
+quality
+Request-body parameter quality for operation: image_gen.
+This field is optional.
+Allowed values: any text.
+
+style
+Request-body parameter style for operation: image_gen.
+This field is optional.
+Allowed values: any text.
+
+language
+Request-body parameter language for operation: stt.
+This field is optional.
+Allowed values: any text.
+
+voice
+Request-body parameter voice for operation: tts.
+This field is optional.
+Allowed values: any text.
+
+speed
+Request-body parameter speed for operation: tts.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+Output port: llm_output
+This port is required. v2 LLM response envelope. Success includes status/data from this
+node. Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx. Absent on failure.
+This field is optional.
+Allowed values: any text.
+
+data
+Parsed Azure JSON (chat, embeddings, images) or STT/TTS payload.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+outputFiles
+files produced by the model, e.g. generated images/audio
+This field is optional.
+Allowed values: a file.
+
+kind
+Part of outputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
+
+mime_type
+Part of outputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
+
+source
+Part of outputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
+
+data
+Part of outputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
+
+name
+Part of outputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
+
+Settings
+
+Operation
+Official Azure OpenAI verb. EXACT values: chat, embeddings, image_gen, stt, tts. Default
+chat = POST …/chat/completions.
+This setting is required. The default is chat.
+Allowed values: chat, embeddings, image_gen, stt, or tts.
+
+API Key
+Stored name: api_key. Azure OpenAI resource key. Sent as header api-key. StudioQuack
+secret binding only. Never logged. Empty → error 'api_key is required'.
+This setting is required.
+Allowed values: a secret value.
+
+Endpoint host
+Stored name: endpoint. Hostname only, no scheme (e.g. myres.openai.azure.com).
+Interpolated into https://{endpoint}/…. Do not include https://.
+This setting is required.
+Allowed values: any text.
+
+Deployment
+Deployment id in the path. Required for every operation (chat, embeddings, image_gen,
+stt, tts). This is the Azure deployment name, not the underlying OpenAI model slug
+(https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/switching-endpoints).
+Example: gpt-4o-mini-prod, or tts-hd for a speech deployment.
+This setting is required.
+Allowed values: any text.
+
+API version
+Stored name: api_version. Query api-version for the deployment-scoped paths every
+operation uses. Default 2024-10-21 remains the documented GA date for those deployment
+routes (https://learn.microsoft.com/en-us/azure/foundry/openai/reference). Foundry also
+offers a versionless v1 surface at {endpoint}/openai/v1/chat/completions (api-version
+v1, preview, model = deployment name), not the path this node uses. tts (POST
+…/deployments/{deployment}/audio/speech) is only documented on preview versions, e.g.
+2025-04-01-preview
+(https://learn.microsoft.com/en-us/azure/ai-foundry/openai/reference-preview). Docs:
+https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle .
+This setting is required. The default is 2024-10-21.
+Allowed values: any text.
+
+Temperature
+Chat sampling 0 to 2. Empty → omitted unless also on INPUT.
+This setting is optional. The default is 0.
+Allowed values: a number.
+
+Data Sources
+Stored name: data_sources. Request-body parameter data_sources for operation: chat.
+This setting is optional.
+Allowed values: a list.
+
+Seed
+Request-body parameter seed for operation: chat.
+This setting is optional.
+Allowed values: a number.
+
+Max Completion Tokens
+Stored name: max_completion_tokens. Request-body parameter max_completion_tokens for
+operation: chat.
+This setting is optional.
+Allowed values: a number.
+
+Logit Bias
+Stored name: logit_bias. Request-body parameter logit_bias for operation: chat.
+This setting is optional.
+Allowed values: an object.
+
+Top P
+Stored name: top_p. Request-body parameter top_p for operation: chat.
+This setting is optional.
+Allowed values: a number.
+
+Max Tokens
+Stored name: max_tokens. Request-body parameter max_tokens for operation: chat.
+This setting is optional.
+Allowed values: a number.
+
+Response Format
+Stored name: response_format. Request-body parameter response_format for operations:
+chat, image_gen, stt, tts.
+This setting is optional.
+Allowed values: an object.
+
+Parallel Tool Calls
+Stored name: parallel_tool_calls. Request-body parameter parallel_tool_calls for
+operation: chat.
+This setting is optional.
+Allowed values: yes or no.
+
+Stop
+Request-body parameter stop for operation: chat.
+This setting is optional.
+Allowed values: a list.
+
+Tool Choice
+Stored name: tool_choice. Request-body parameter tool_choice for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Messages
+Chat Completions messages for operation=chat. Vision image_url from type file. Example:
+[{"role":"user","content":"Hello"}]. Do not send model on deployment-scoped paths.
+This setting is optional.
+Allowed values: an object.
+
+Presence Penalty
+Stored name: presence_penalty. Request-body parameter presence_penalty for operation:
+chat.
+This setting is optional.
+Allowed values: a number.
+
+N
+Request-body parameter n for operations: chat, image_gen.
+This setting is optional.
+Allowed values: a number.
+
+User
+Request-body parameter user for operations: chat, embeddings, image_gen.
+This setting is optional.
+Allowed values: any text.
+
+Frequency Penalty
+Stored name: frequency_penalty. Request-body parameter frequency_penalty for operation:
+chat.
+This setting is optional.
+Allowed values: a number.
+
+Tools
+Optional tools {name, description, request} mapped to Chat Completions functions. Omit
+or [] sends no tools.
+This setting is optional.
+Allowed values: a list.
+
+Input
+embeddings input or tts input text when messages is omitted.
+This setting is optional.
+Allowed values: any text.
+
+Encoding Format
+Stored name: encoding_format. Request-body parameter encoding_format for operation:
+embeddings.
+This setting is optional.
+Allowed values: any text.
+
+Dimensions
+Request-body parameter dimensions for operation: embeddings.
+This setting is optional.
+Allowed values: a number.
+
+Style
+Request-body parameter style for operation: image_gen.
+This setting is optional.
+Allowed values: any text.
+
+Size
+Request-body parameter size for operation: image_gen.
+This setting is optional.
+Allowed values: any text.
+
+Quality
+Request-body parameter quality for operation: image_gen.
+This setting is optional.
+Allowed values: any text.
+
+Prompt
+image_gen prompt (or last user text). GA max 4000 characters.
+This setting is optional.
+Allowed values: any text.
+
+Language
+Request-body parameter language for operation: stt.
+This setting is optional.
+Allowed values: any text.
+
+File
+Platform file ref-id for stt (multipart field file). Never inline bytes.
+This setting is optional.
+Allowed values: a file.
+
+Speed
+Request-body parameter speed for operation: tts.
+This setting is optional.
+Allowed values: a number.
+
+Voice
+Request-body parameter voice for operation: tts.
+This setting is optional.
+Allowed values: any text.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 300. Floor 1.
+This setting is optional. The default is 300.
+Allowed values: a number.
+
+Stream
+Purpose: controls whether Azure OpenAI requests a streamed completion and fans live
+deltas through helper emitPartial. Canonical flag. When true the node POSTs stream:true,
+parses SSE data: lines, emitPartial("thinking", delta) for reasoning/thinking and
+emitPartial("answer", delta) for content; thoughts also appear on
+llm_output.result.thoughts / thinking; finish_reason, usage and tool_calls are assembled
+at the end. Accepted: select true, false. Default: true. Invalid/blank → true. Example:
+true.
+This setting is optional. The default is true.
+Allowed values: true or false.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

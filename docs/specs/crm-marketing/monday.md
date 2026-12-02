@@ -1,216 +1,307 @@
-# monday.com
+MONDAY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/monday/`
-- **Researched:** 2026-08-20
-- **Official API:** monday.com platform **GraphQL** API, current version **`2026-07`** (default from 2026-07-01; maintenance `2026-04`; RC `2026-10`). Single HTTP endpoint — **not REST**.
-- **Docs:** https://developer.monday.com/api-reference/docs/getting-started · versioning https://developer.monday.com/api-reference/docs/api-versioning · GraphQL https://developer.monday.com/api-reference/docs/introduction-to-graphql · webhooks https://developer.monday.com/api-reference/reference/webhooks · items-by-column https://developer.monday.com/api-reference/reference/items-page-by-column-values
-- **Auth:** personal API token or OAuth access token minted outside StudioQuack — secret binding: `token`. Header `Authorization: {token}` (no `Bearer` prefix).
+What this node is for
 
-## Scope
+Official monday.com platform GraphQL API. Single HTTP endpoint POST
+https://api.monday.com/v2 (not REST). Auth: header Authorization with the raw token (no
+Bearer prefix). extraHeaders send API-Version: {api_version} (default 2026-07, Current
+until 2026-10-01; then 2026-10).
+https://developer.monday.com/api-reference/docs/api-versioning.
 
-One node for monday.com boards/items. **Sales CRM is a board template** on this same API — there is no separate Sales REST. All operations POST JSON `{ query, variables }` to `https://api.monday.com/v2` with header `API-Version: 2026-07`.
+How it works
 
-Do not call monday.com as REST resource URLs. Do not scrape the product UI. Files use monday’s multipart file endpoint only if a later op is added (out of this catalog row).
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the API token on the Authorization header.
 
-All rows: `POST https://api.monday.com/v2`. GraphQL names below.
+Calls go to https://api.monday.com.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `board.create` | POST | `create_board` | New board (`board_name`, `board_kind`, optional `workspace_id`) |
-| `board.get` | POST | `boards(ids:)` | One board + columns/groups |
-| `board.list` | POST | `boards(limit:)` | Page boards |
-| `board.archive` | POST | `archive_board` | Archive |
-| `column.create` | POST | `create_column` | Add column |
-| `column.list` | POST | `boards { columns }` | Column schema |
-| `group.create` | POST | `create_group` | Add group |
-| `group.list` | POST | `boards { groups }` | Groups |
-| `group.delete` | POST | `delete_group` | Delete group |
-| `item.create` | POST | `create_item` | Create item (`column_values` JSON **string**) |
-| `item.get` | POST | `items(ids:)` | One item |
-| `item.list` | POST | `boards { items_page }` | Cursor page (max 500) |
-| `item.update` | POST | `change_multiple_column_values` | Multi-column update (preferred) |
-| `item.delete` | POST | `delete_item` | Delete item |
-| `item.move` | POST | `move_item_to_group` | Move group |
-| `item.changeColumn` | POST | `change_column_value` | Single column |
-| `item.changeColumns` | POST | `change_multiple_column_values` | Alias of `item.update` |
-| `item.addUpdate` | POST | `create_update` | Item comment/update |
-| `item.byColumn` | POST | `items_page_by_column_values` | Filter by column values (`items_by_column_values` **removed**) |
-| `trigger.listen` | POST | `create_webhook` | Board webhook → ingress URL |
+Every call also sends API-Version from the API version setting.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `board.list` | no | Chooses the row above |
-| `api_version` | string | no | `2026-07` | no | `API-Version` header (`YYYY-MM`) |
-| `token` | password | yes | empty | yes | Personal token **or** OAuth access token minted outside StudioQuack |
-| `timeout_seconds` | number | no | `30` | no | Complexity-heavy queries may need 45 s |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No token |
-| `output` | OUTPUT | `{ status, data, … }` or `{ error }` | GraphQL `errors[]` → `{ error }` even if HTTP 200 |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-FUNCTION ports: none.
+monday.com documents one GraphQL endpoint, POST https://api.monday.com/v2. The token is
+the Authorization header with no Bearer prefix. You send the query text. The API version
+header comes from the version setting.
 
-## Input fields (by operation)
+Operations
 
-### `board.create`
+board.create
+New board (board_name, board_kind, optional workspace_id). The node calls POST
+https://api.monday.com/v2. Required: query. The body also includes variables and
+board_kind when those values are set. Placement: board_kind is placed at
+variables.board_kind.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_name` | string | yes | Name |
-| `board_kind` | select | no | `public` \| `private` \| `share` |
-| `workspace_id` | string | no | Target workspace |
-| `description` | string | no | Board description |
+board.get
+One board + columns/groups. The node calls POST https://api.monday.com/v2. Required:
+query. The body also includes variables when those values are set.
 
-### `board.get` | `column.list` | `group.list`
+board.list
+Page boards. The node calls POST https://api.monday.com/v2. Required: query. The body
+also includes variables when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board id |
+board.archive
+Archive. The node calls POST https://api.monday.com/v2. Required: query. The body also
+includes variables when those values are set.
 
-### `board.list`
+column.create
+Add column. The node calls POST https://api.monday.com/v2. Required: query. The body
+also includes variables, title, and column_type when those values are set. Placement:
+title is placed at variables.title and column_type is placed at variables.column_type.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | Default 25, max 100 |
-| `page` | number | no | If the version still pages boards this way |
+column.list
+Column schema. The node calls POST https://api.monday.com/v2. Required: query. The body
+also includes variables when those values are set.
 
-### `board.archive`
+group.create
+Add group. The node calls POST https://api.monday.com/v2. Required: query. The body also
+includes variables and group_name when those values are set. Placement: group_name is
+placed at variables.group_name.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board id |
+group.list
+Groups. The node calls POST https://api.monday.com/v2. Required: query. The body also
+includes variables when those values are set.
 
-### `column.create`
+group.delete
+Delete group. The node calls POST https://api.monday.com/v2. Required: query. The body
+also includes variables when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board |
-| `title` | string | yes | Column title |
-| `column_type` | string | yes | e.g. `text`, `status`, `date` |
+item.create
+Create item (column_values JSON string). The node calls POST https://api.monday.com/v2.
+Required: query. The body also includes variables when those values are set.
 
-### `group.create`
+item.get
+One item. The node calls POST https://api.monday.com/v2. Required: query. The body also
+includes variables when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board |
-| `group_name` | string | yes | Group title |
+item.list
+Cursor page (max 500). The node calls POST https://api.monday.com/v2. Required: query.
+The body also includes variables when those values are set.
 
-### `group.delete`
+item.update
+Multi-column update (preferred). The node calls POST https://api.monday.com/v2.
+Required: query. The body also includes variables when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board |
-| `group_id` | string | yes | Group id string |
+item.delete
+Delete item. The node calls POST https://api.monday.com/v2. Required: query. The body
+also includes variables when those values are set.
 
-### `item.create`
+item.move
+Move group. The node calls POST https://api.monday.com/v2. Required: query. The body
+also includes variables when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board |
-| `item_name` | string | yes | Item name |
-| `group_id` | string | no | Target group |
-| `column_values` | object | no | Map of column id → value; handler JSON-stringifies for GraphQL |
+item.changeColumn
+Single column. The node calls POST https://api.monday.com/v2. Required: query. The body
+also includes variables when those values are set.
 
-### `item.get`
+item.changeColumns
+Alias of item.update. The node calls POST https://api.monday.com/v2. Required: query.
+The body also includes variables when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `item_id` | string | yes | Item id |
+item.addUpdate
+Item comment/update. The node calls POST https://api.monday.com/v2. Required: query. The
+body also includes variables and body when those values are set. Placement: body is
+placed at variables.body.
 
-### `item.list`
+item.byColumn
+Filter by column values (items_by_column_values removed). The node calls POST
+https://api.monday.com/v2. Required: query. The body also includes variables when those
+values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board |
-| `limit` | number | no | 1–500 (default 25) |
-| `cursor` | string | no | `items_page` / `next_items_page` cursor |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `item.update` | `item.changeColumns`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board |
-| `item_id` | string | yes | Item |
-| `column_values` | object | yes | Multi-column map |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put secrets here.
 
-### `item.changeColumn`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: board.create (Board Create), board.get (Board Get), board.list (Board
+List), board.archive (Board Archive), column.create (Column Create), column.list (Column
+List), group.create (Group Create), group.list (Group List), group.delete (Group
+Delete), item.create (Item Create), item.get (Item Get), item.list (Item List),
+item.update (Item Update), item.delete (Item Delete), item.move (Item Move),
+item.changeColumn (Item ChangeColumn), item.changeColumns (Item ChangeColumns),
+item.addUpdate (Item AddUpdate), item.byColumn (Item ByColumn), trigger.listen (Listen
+(Incoming)). Default is board.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board |
-| `item_id` | string | yes | Item |
-| `column_id` | string | yes | Column id |
-| `value` | object | yes | Type-specific JSON (status `{ "label": "Done" }`) |
+query
+GraphQL query or mutation string for every Monday API call (POST /v2). Official
+Monday.com API is GraphQL-only. Example: mutation { create_item(board_id: 123,
+item_name: "Task") { id } }. Required for board.create, board.get, board.list,
+board.archive, column.create, column.list, group.create, group.list, group.delete,
+item.create, item.get, item.list, item.update, item.delete, item.move,
+item.changeColumn, item.changeColumns, item.addUpdate, and item.byColumn.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `item.delete` | `item.addUpdate`
+variables
+GraphQL variables object matching the query. Example: {"board_id":123,
+"item_name":"Task"}. Used by 19 operations, including board.create, board.get,
+board.list, and board.archive.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `item_id` | string | yes | Item |
-| `body` | string | `addUpdate` | Update HTML/text |
+board_kind
+Board kind for board.create (public, private, share). Wired to variables.board_kind.
+Used when the operation is board.create. On board.create the node places it at
+variables.board_kind.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `item.move`
+title
+Column title for column.create. Wired to variables.title. Used when the operation is
+column.create. On column.create the node places it at variables.title.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `item_id` | string | yes | Item |
-| `group_id` | string | yes | Destination group |
+column_type
+Column type for column.create (e.g. text, status, date). Wired to variables.column_type.
+Used when the operation is column.create. On column.create the node places it at
+variables.column_type.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `item.byColumn`
+group_name
+Group name for group.create. Wired to variables.group_name. Used when the operation is
+group.create. On group.create the node places it at variables.group_name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board |
-| `columns` | array | yes unless `cursor` | `{ column_id, column_values[] }` |
-| `limit` | number | no | Max 500 |
-| `cursor` | string | paging | Do not send with `columns` |
+body
+Update body text for item.addUpdate. Wired to variables.body. Used when the operation is
+item.addUpdate. On item.addUpdate the node places it at variables.body.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `trigger.listen`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `board_id` | string | yes | Board (parent board for subitem events) |
-| `url` | string | yes | HTTPS ingress ≤ 255 chars |
-| `event` | string | yes | `WebhookEventType` e.g. `create_item`, `change_column_value` |
-| `config` | object | some events | e.g. `{ "columnId": "status" }` for `change_specific_column_value` |
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
 
-Ingress must echo monday `challenge` JSON on verify POST.
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
 
-## Output fields (by operation)
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | GraphQL success | `ok` |
-| `id` | string | mutations | Board/item/column/group/webhook id |
-| `board` / `item` / `boards` / `items` / `columns` / `groups` | object/array | queries | Requested fields only |
-| `cursor` | string | item.list / byColumn | Next page |
-| `webhook_id` | string | trigger.listen | `create_webhook.id` |
-| `complexity` | object | if queried | `before` / `after` — do not log tokens |
-| `error` | string | GraphQL or HTTP failure | First `errors[].message` |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | monday complexity / daily limits |
+data
+Provider JSON. Size-capped. Never log secrets or raw PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-## Legal
+Settings
 
-- monday.com API terms / marketplace ToS for OAuth apps.
-- Board items often contain PII (CRM template). Minimize queried fields. Never log `column_values` or update bodies.
-- Customer owns the monday account. Complexity budgets (points/minute) and daily call caps are plan-specific.
-- Webhooks retry once per minute for 30 minutes (provider). Ingress must be idempotent.
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-## Implementation notes
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: board.create (Board Create), board.get (Board Get), board.list (Board
+List), board.archive (Board Archive), column.create (Column Create), column.list (Column
+List), group.create (Group Create), group.list (Group List), group.delete (Group
+Delete), item.create (Item Create), item.get (Item Get), item.list (Item List),
+item.update (Item Update), item.delete (Item Delete), item.move (Item Move),
+item.changeColumn (Item ChangeColumn), item.changeColumns (Item ChangeColumns),
+item.addUpdate (Item AddUpdate), item.byColumn (Item ByColumn), trigger.listen (Listen
+(Incoming)). Default is board.list.
 
-- JDK `HttpClient` only. No monday SDK.
-- Headers: `Authorization: {token}`, `Content-Type: application/json`, `API-Version: 2026-07`.
-- Always send pinned `API-Version`. HTTP 200 + `errors` array is a failed node (`{ error }`).
-- `column_values` must be a **JSON string** in the GraphQL variable (`JSON!`).
-- Body cap **1_000_000** bytes. Timeout 30 s.
-- Logs: operation, version, board/item ids, HTTP status — never token or column payloads.
+API token
+Stored as token. Personal API token or OAuth access token minted outside this node. Sent
+as Authorization: {token} with no Bearer prefix. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+API version
+Stored as api_version. API-Version header YYYY-MM. Current is 2026-07 until 2026-10-01,
+then 2026-10. extraHeaders sends this on every GraphQL call.
+https://developer.monday.com/api-reference/docs/api-versioning.
+Optional. The value is text.
+Allowed values: text. Default is 2026-07.
+
+Board Kind
+Stored as board_kind. Board kind for board.create (public, private, share). Wired to
+variables.board_kind.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Title
+Column title for column.create. Wired to variables.title.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Column Type
+Stored as column_type. Column type for column.create (e.g. text, status, date). Wired to
+variables.column_type.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Group Name
+Stored as group_name. Group name for group.create. Wired to variables.group_name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Body
+Update body text for item.addUpdate. Wired to variables.body.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 30.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

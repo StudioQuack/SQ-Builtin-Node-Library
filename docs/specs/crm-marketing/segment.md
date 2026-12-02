@@ -1,128 +1,213 @@
-# Segment
+SEGMENT
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/segment/`
-- **Researched:** 2026-08-20
-- **Official API:** Twilio Segment HTTP Tracking API (`https://api.segment.io/v1`). Docs last modified 2026-02-24 on Twilio.
-- **Docs:** https://www.twilio.com/docs/segment/connections/sources/catalog/libraries/server/http-api · Spec: https://segment.com/docs/connections/spec/
-- **Auth:** write key — secret binding: `write_key`
+What this node is for
 
-## Scope
+Segment HTTP Tracking API v1 at {data_plane_url}/v1. Basic auth write_key. Never log
+write_key.
 
-One node for **server-side** Segment Tracking API calls: `identify`, `track`, `page`, `screen`, `group`, `alias`. Optional `batch`. This is the HTTP Source, not the Public API (`api.segmentapis.com`) and not Engage audience APIs. **No `trigger.listen`:** the Tracking API does not push events to callers. Outbound “webhook destinations” are a different Segment product surface and are out of scope for this node.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `identify` | POST | `{data_plane}/v1/identify` | Tie `userId`/`anonymousId` to traits |
-| `track` | POST | `{data_plane}/v1/track` | Record an event |
-| `page` | POST | `{data_plane}/v1/page` | Web page view |
-| `screen` | POST | `{data_plane}/v1/screen` | Mobile screen view |
-| `group` | POST | `{data_plane}/v1/group` | Associate user with a group |
-| `alias` | POST | `{data_plane}/v1/alias` | Merge identities |
+The node sends the Write key as HTTP basic credentials.
 
-`batch` is not a catalog verb: if input `batch` is a non-empty array, POST `{data_plane}/v1/batch` (max **500 KB** request, **32 KB** per event).
+The vendor address starts from {data_plane_url}/v1. Fill the braced name from the
+matching setting. Use HTTPS.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 15
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `track` | no | |
-| `write_key` | password | yes | empty | yes | Source write key. Prefer HTTP Basic `write_key:` (empty password) **or** JSON `writeKey`. Never on INPUT |
-| `data_plane_url` | string | no | `https://api.segment.io` | no | Tracking API origin used as `{data_plane_url}/v1`. Oregon default. EU Business regional: `https://events.eu1.segmentapis.com` (official). No trailing slash |
-| `timeout_seconds` | number | no | `15` | no | |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-Do not hardcode resolved IPs (Segment IPs change; refresh DNS).
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Ports
+Operations
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo write key |
+identify
+Tie userId/anonymousId to traits. The node calls POST {data_plane_url}/v1/identify. Text
+in braces is filled from the setting or the input field with that name. The body also
+includes userId, anonymousId, traits, timestamp, context, integrations, and messageId
+when those values are set.
 
-FUNCTION ports: none.
+track
+Record an event. The node calls POST {data_plane_url}/v1/track. Text in braces is filled
+from the setting or the input field with that name. Required: event. The body also
+includes userId, anonymousId, properties, timestamp, context, integrations, and
+messageId when those values are set.
 
-## Input fields (by operation)
+page
+Web page view. The node calls POST {data_plane_url}/v1/page. Text in braces is filled
+from the setting or the input field with that name. The body also includes userId,
+anonymousId, name, properties, timestamp, context, integrations, and messageId when
+those values are set.
 
-Shared optional fields on every call (official spec): `anonymousId` or `userId` (at least one), `timestamp` (ISO 8601), `context` (object), `integrations` (object), `messageId` (string, idempotency).
+screen
+Mobile screen view. The node calls POST {data_plane_url}/v1/screen. Text in braces is
+filled from the setting or the input field with that name. The body also includes
+userId, anonymousId, name, properties, timestamp, context, integrations, and messageId
+when those values are set.
 
-### `operation = identify`
+group
+Associate user with a group. The node calls POST {data_plane_url}/v1/group. Text in
+braces is filled from the setting or the input field with that name. Required: groupId.
+The body also includes userId, anonymousId, traits, timestamp, context, integrations,
+and messageId when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `userId` | string | one of userId/anonymousId | Known user |
-| `anonymousId` | string | one of | Anonymous identity |
-| `traits` | object | no | Reserved: `email`, `name`, … — PII |
+alias
+Merge identities. The node calls POST {data_plane_url}/v1/alias. Text in braces is
+filled from the setting or the input field with that name. Required: userId and
+previousId. The body also includes timestamp, context, integrations, and messageId when
+those values are set.
 
-### `operation = track`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `userId` / `anonymousId` | string | one of | |
-| `event` | string | yes | Event name |
-| `properties` | object | no | Event props |
+This port is required. Send one object.
+Per-operation fields. Do not put secrets (write_key) here.
 
-### `operation = page`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: identify, track, page, screen, group, and alias. Default is identify.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `userId` / `anonymousId` | string | one of | |
-| `name` | string | no | Page name |
-| `properties` | object | no | Often `path`, `url`, `title`, `referrer` |
+userId
+Your user id. Required on alias; identify/track/page/screen/group need userId or
+anonymousId. Example: user-42. Required for alias.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = screen`
+anonymousId
+Anonymous id when userId is unknown. identify/track/page/screen/group. Used when the
+operation is identify, track, page, screen, and group.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `userId` / `anonymousId` | string | one of | |
-| `name` | string | no | Screen name |
-| `properties` | object | no | |
+event
+Event name for track. Required. Example: Order Completed. Required for track.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = group`
+properties
+Official properties object for track and page and screen. Event-specific keys (revenue,
+path, url, title). Example: {"revenue":25, "currency":"USD"}. Used when the operation is
+track, page, and screen.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `userId` / `anonymousId` | string | one of | |
-| `groupId` | string | yes | Company/account id |
-| `traits` | object | no | Group traits |
+traits
+Official traits object for identify and group (email, name, plan). Used when the
+operation is identify and group.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `operation = alias`
+name
+Page/screen name for page and screen. Used when the operation is page and screen.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `userId` | string | yes | New id |
-| `previousId` | string | yes | Old id |
+groupId
+group groupId. Required on group. Company/account id. Required for group.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+previousId
+alias previousId (old userId). Required with userId. Required for alias.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-All operations share the same success/error shape (Tracking API typically returns `200` with `{ success: true }` or empty body).
+timestamp
+ISO-8601 timestamp on all calls. Server time when omitted. Used when the operation is
+identify, track, page, screen, group, and alias.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `success` | boolean | 2xx | From body when present |
-| `error` | string | 4xx/5xx/timeout | Include 400 size-limit text when applicable |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | From `Retry-After` or `X-RateLimit-Reset` |
+context
+Official context object (ip, userAgent, page, campaign). Used when the operation is
+identify, track, page, screen, group, and alias.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-## Legal
+integrations
+Official integrations object, e.g. {"All":false, "Mixpanel":true}. Used when the
+operation is identify, track, page, screen, group, and alias.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-- HTTP API: https://www.twilio.com/docs/segment/connections/sources/catalog/libraries/server/http-api
-- Twilio Segment DPA: https://www.twilio.com/legal/data-protection-addendum (fetched 2026-08-20)
-- Operator is the Segment workspace owner. Tracking payloads often contain **email and user identifiers**. Minimize traits/properties. Customer supplies the lawful basis.
-- Never log write keys, `traits`, `properties`, emails, or `userId` values. Log operation, byte size, HTTP status.
-- Recommended cap **1,000 requests/second per workspace**; excess may 429. Batch endpoint 500 KB. Single request **32 KB**.
-- EU: using `https://api.segment.io/v1/` from the EU can **silently drop** events — set `data_plane_url` to the Dublin host when the workspace is regional EU.
+messageId
+Optional idempotency messageId. Used when the operation is identify, track, page,
+screen, group, and alias.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+Output port: output
 
-- JDK HTTP POST JSON. `Content-Type: application/json`.
-- Auth: `Authorization: Basic {base64(write_key + ":")}` **and** omit key from body, **or** body `writeKey` without Basic. Prefer Basic so the key is not duplicated. Never log the Authorization header.
-- Validate: missing write key → `{ error }`, no HTTP. Missing both `userId` and `anonymousId` → `{ error }`. `track` without `event` → `{ error }`. `group` without `groupId` → `{ error }`. `alias` without `previousId` → `{ error }`.
-- Size: reject body &gt; 32 KB (or 500 KB for batch) before send.
-- Timeout default **15 s**. Retry 429 up to 2 times using `Retry-After`. Do not retry 400.
-- `data_plane_url` must be https. Allowlist default hosts: `api.segment.io`, `events.eu1.segmentapis.com`. Custom data planes only if the operator’s Segment-managed custom domain is set — still https + egress policy.
-- No listen/webhook registration on this node.
+You receive one object. Success: status=ok, http_status, data (provider JSON).
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. PII may be present, do not log bodies.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: identify, track, page, screen, group, and alias. Default is track.
+
+Write key
+Stored as write_key. Segment source write key. Official: JSON writeKey or Basic
+write_key: (empty password). This node uses HTTP Basic. Do not put it on the input. This
+is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Data plane URL
+Stored as data_plane_url. Tracking API origin used as {data_plane_url}/v1. Default
+https://api.segment.io (Oregon). EU Business: https://events.eu1.segmentapis.com. No
+trailing slash.
+Optional. The value is text.
+Allowed values: text. Default is https://api.segment.io.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; 0 or less uses the
+default timeout.
+Optional. The value is a number.
+Allowed values: a number. Default is 15.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

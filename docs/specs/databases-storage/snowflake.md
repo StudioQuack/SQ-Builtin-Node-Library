@@ -1,126 +1,142 @@
-# Snowflake
+SNOWFLAKE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/snowflake/`
-- **Researched:** 2026-08-20
-- **Official API:** Snowflake SQL API **v2** — `POST /api/v2/statements`
-- **Docs:** https://docs.snowflake.com/en/developer-guide/sql-api · https://docs.snowflake.com/en/developer-guide/sql-api/reference · https://docs.snowflake.com/en/developer-guide/sql-api/authenticating
-- **Auth:** keyPair (JWT) / oauth / programmatic access token — secret binding: `private_key_pem` or `oauth_token` or `pat`. **SQL API does not use account passwords.**
+What this node is for
 
-## Scope
+This node is for Snowflake. Snowflake SQL API v2, statements.
+Snowflake SQL API v2 at https://{account_url}/api/v2/statements.
+Docs: https://docs.snowflake.com/en/developer-guide/sql-api/reference.
+Header X-Snowflake-Authorization-Token-Type from config token_type (OAUTH or KEYPAIR_JWT or PROGRAMMATIC_ACCESS_TOKEN).
+Never log access_token or SQL that embeds secrets.
 
-One node for **customer-owned** Snowflake accounts. Submit SQL via the official REST SQL API (`/api/v2/statements/`), poll `GET /api/v2/statements/{statementHandle}` if async, cancel with `POST …/cancel`.
+How it works
 
-`row.insert` / `row.update` are SQL DML submitted as statements (not a separate load API). Bindings use SQL API bind fields — never string-built SQL.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://{account_url}.
+Every request also sends X-Snowflake-Authorization-Token-Type taken from the settings.
 
-Credit consumption is billed to the customer’s warehouse.
+Operations
 
-## Operations (`operation` config values)
+execute.sql
+POST https://{account_url}/api/v2/statements
+Required fields: statement.
+Body fields: statement, timeout, database, schema, warehouse, bindings.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `execute.query` | POST | `/api/v2/statements` | SELECT / DDL / general SQL |
-| `row.insert` | POST | `/api/v2/statements` | `INSERT INTO … VALUES` with binds |
-| `row.update` | POST | `/api/v2/statements` | `UPDATE … WHERE` with binds |
-| `statement.get` | GET | `/api/v2/statements/{handle}` | Poll async result |
-| `statement.cancel` | POST | `/api/v2/statements/{handle}/cancel` | Cancel |
+statement.get
+GET https://{account_url}/api/v2/statements/{statementHandle}
+Required fields: statementHandle.
+Query fields: partition, requestId.
 
-Host: `https://{account_identifier}.snowflakecomputing.com`.
+statement.cancel
+POST https://{account_url}/api/v2/statements/{statementHandle}/cancel
+Required fields: statementHandle.
+Body fields: requestId.
 
-## Configuration parameters
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `execute.query` | no | Chooses the row above |
-| `auth` | select | yes | `keyPair` | no | `keyPair` \| `oauth` \| `pat` |
-| `account` | string | yes | empty | no | Account identifier (no region in locator form as JWT docs require) |
-| `user` | string | yes | empty | no | Snowflake user (uppercase in JWT `iss`/`sub`) |
-| `warehouse` | string | no | empty | no | Warehouse (`nullable` in statement body) |
-| `database` | string | no | empty | no | Session database |
-| `schema` | string | no | empty | no | Session schema |
-| `role` | string | no | empty | no | Role |
-| `private_key_pem` | password | if keyPair | empty | yes | PKCS8 PEM. Not a host path. Optional passphrase: `private_key_passphrase` |
-| `private_key_passphrase` | password | no | empty | yes | Encrypted key passphrase |
-| `oauth_token` | password | if oauth | empty | yes | Bearer OAuth access token |
-| `pat` | password | if pat | empty | yes | Programmatic access token |
-| `timeout_seconds` | number | no | `45` | no | Statement `timeout` field + HTTP timeout |
-| `row_limit` | number | no | `10000` | no | Truncate result partitions locally |
+Input port: input
 
-Headers: `Authorization: Bearer …`. Optional `X-Snowflake-Authorization-Token-Type`: `KEYPAIR_JWT` \| `OAUTH` \| `PROGRAMMATIC_ACCESS_TOKEN`.
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+execute.sql requires statement; optional timeout, database, schema, warehouse, bindings.
 
-**Unverified (2026-08-20) as a node auth:** workload identity federation (`WORKLOAD_IDENTITY_FEDERATION`) — documented on the SQL API auth page but not in the catalog; omit until requested.
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: execute.sql, statement.get, or statement.cancel.
 
-## Ports
+statement
+Optional. Text. SQL text for execute.sql (POST /api/v2/statements). Required. Do not log if it embeds secrets.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is execute.sql.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No JWT/PEM |
+timeout
+Optional. A number. Statement timeout seconds for execute.sql body. Official timeout. Example: 60.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on execute.sql as body.
 
-FUNCTION ports: none.
+database
+Optional. Text. Snowflake database for execute.sql body.
+Allowed values: text. Leave it empty to omit it.
+Also sent on execute.sql as body.
 
-## Input fields (by operation)
+schema
+Optional. Text. Snowflake schema for execute.sql body.
+Allowed values: text. Leave it empty to omit it.
+Also sent on execute.sql as body.
 
-### `execute.query`
+warehouse
+Optional. Text. Warehouse for execute.sql body.
+Allowed values: text. Leave it empty to omit it.
+Also sent on execute.sql as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | Statement. Prefer binds |
-| `bindings` | object | no | SQL API bindings map |
-| `async` | boolean | no | If true, return handle without waiting |
+bindings
+Optional. An object. Typed bind map for execute.sql, official bindings object {"1":{"type":"FIXED","value":"1"}}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on execute.sql as body.
 
-### `row.insert`
+statementHandle
+Optional. Text. Path id for statement.get and statement.cancel.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is statement.get or statement.cancel.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Qualified or schema-qualified name (identifiers quoted by handler) |
-| `columns` | array | yes | Column names |
-| `rows` | array | yes | Array of value arrays (max 500 rows / invoke) |
+partition
+Optional. Text. Optional GET query param partition (result partition number).
+Allowed values: text. Leave it empty to omit it.
+Also sent on statement.get as query.
 
-### `row.update`
+requestId
+Optional. Text. Optional UUID. GET: query param. cancel: JSON body if set.
+Allowed values: text. Leave it empty to omit it.
+Also sent on statement.get as query, statement.cancel as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table |
-| `set` | object | yes | Column → value (bound) |
-| `where_sql` | string | yes | Predicate with `?` / bind names |
-| `bindings` | object | yes | WHERE (and SET) binds |
+Output port: output
 
-Empty WHERE is an error.
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (result set or handle).
 
-### `statement.get` | `statement.cancel`
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx (including 202 accepted).
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `statement_handle` | string | yes | Handle from async submit |
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-## Output fields (by operation)
+data
+Returned when the call succeeds. An object. Provider JSON (statementHandle, data, resultSetMetaData).
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` or `pending` |
-| `statement_handle` | string | async / 202 | Handle to poll |
-| `columns` | array | result | Names from resultSetMetaData |
-| `rows` | array | result | Data rows (capped) |
-| `truncated` | boolean | result | Local cap |
-| `error` | string | failure | No secrets |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 | Backoff |
+Settings
 
-## Legal
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values: execute.sql, statement.get, or statement.cancel.
+Default: execute.sql.
 
-- https://www.snowflake.com/legal/
-- SQL API limits: https://docs.snowflake.com/en/developer-guide/sql-api (see limitations: some PUT/GET/call types unsupported)
-- Compute credits billed to the customer warehouse
-- Result sets may contain PII; customer is controller
-- Official SQL API only (not unofficial JDBC wrappers as the HTTP surface)
+Access token
+Required. Secret text. Bearer PAT, OAuth access token, or key-pair JWT (StudioQuack secret). Never the account password. Never log or place on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-## Implementation notes
+Token type
+Optional. Text. X-Snowflake-Authorization-Token-Type. EXACT: KEYPAIR_JWT or OAUTH or PROGRAMMATIC_ACCESS_TOKEN (https://docs.snowflake.com/en/developer-guide/sql-api/authenticating). Default KEYPAIR_JWT. Blank omits the header.
+Allowed values: text, unless the description above names a tighter set.
+Default: KEYPAIR_JWT.
 
-- JDK HTTP is correct (REST). Generate JWT in-process from PEM secret; never write PEM to disk.
-- Poll 202 responses until 200 or timeout. Cap poll interval with jitter.
-- `requestId` UUID + `retry=true` only when retrying the **same** submit (Snowflake docs).
-- Size: statement text cap per API; local row cap 10_000.
-- 429 → retry-after. 5xx retry once. 4xx no retry.
-- Errors → `{ error }` on OUTPUT. Never log tokens or PEM.
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 45. Distinct from SQL API body timeout.
+Allowed values: a number.
+Default: 45.
+
+Account URL host
+Required. Text. Stored name: account_url. Account locator host without scheme, e.g. xy12345.us-east-1.snowflakecomputing.com. Substituted into https://{account_url}.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

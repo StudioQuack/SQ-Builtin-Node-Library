@@ -1,160 +1,181 @@
-# Reddit Search
+Reddit Search
 
-In-process StudioQuack builtin (`templateId` `309005be-14d0-4b62-8b0c-ac65d43df7d0`, env `SQ_TEMPLATE_ID_REDDIT`) that calls the official **Reddit API** (public JSON or OAuth 2.0). Handler: `RedditNode`. Purpose: pull community posts into a workflow. Tokens are fetched **per invoke** and never cached, logged, or returned.
+What this node is for
 
-This node is **read-only**. It does not submit posts, vote, or comment. Those writes are not implemented (not sandbox stubs).
+Search Reddit posts and read subreddit listings for community intelligence. Purpose: pull titles, snippets, scores, and permalinks from Reddit into a workflow without a separate script. Official Data API Wiki ( unauthenticated traffic is blocked; OAuth2 is required (~100 QPM per client id, averaged over 10 minutes). Public JSON (no credentials; old.reddit.com then www.reddit.com) is deprecated and often 403-blocked. Register a 'script' app at commercial use needs a separate Reddit agreement ( revised 2026-07-20). EXACT actions: 'search' (default, full-text; optional subreddit scope) or 'listing' (hot/new/top/rising of one subreddit). Tokens, passwords, and client_secret are never logged or returned. Example input: {"action":"search","query":"workflow automation","subreddit":"artificial","sort":"relevance","time":"week","limit":25}. Use is subject to Reddit Developer Terms: Prefer OAuth2.
 
-Provider docs: [Reddit Data API Wiki](https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki), [Data API Terms](https://redditinc.com/policies/data-api-terms), [OAuth 2](https://github.com/reddit-archive/reddit/wiki/OAuth2), app registration at [reddit.com/prefs/apps](https://www.reddit.com/prefs/apps). Unauthenticated JSON is **deprecated** (official wiki: traffic without OAuth is blocked).
+How it works
 
-## 1. Overview
+Set the settings, then send one object on the input port. If the input includes operation, that value overrides the setting. The node returns one object on the output port.
 
-| Action | Status | Path | Notes |
-|---|---|---|---|
-| `search` (default) | **Implemented** | `/search` or `/r/{subreddit}/search` | `type=link`. `restrict_sr=true` when `subreddit` is set. |
-| `listing` | **Implemented** | `/r/{subreddit}/{listing}` | `hot` \| `new` \| `top` \| `rising` (anything else → `hot`). |
-| Submit / vote / comment | **Not implemented** | — | Not a stub. |
+Reddit blocks Data API traffic that is not authenticated with OAuth. Authenticated clients are limited to about 100 queries per minute, averaged over 10 minutes.
 
-Two transports:
+Input port: input
 
-| Mode | When | Base | Typical cap |
-|---|---|---|---|
-| **Public (deprecated)** | `client_id` or `client_secret` blank | `https://old.reddit.com{path}.json` then `https://www.reddit.com{path}.json` | Official wiki: unauthenticated traffic is blocked. Often 403. |
-| **OAuth2** | both `client_id` and `client_secret` set | Token `POST https://www.reddit.com/api/v1/access_token`, then `GET https://oauth.reddit.com{path}` (no `.json`) | ~100 QPM per OAuth client id (10-minute average). |
+This port is required. Send one object. One Reddit operation. Purpose: choose search vs listing and pass query, subreddit, sort/time filters, page size, and optional pagination token after. Delivered as the input object (or currentNode.inputList targetPortValue=input). Required for search: query (alias q). Required for listing: subreddit. Example: {"action":"listing","subreddit":"artificial","listing":"hot","limit":25}.
 
-OAuth grant: `grant_type=password` when **both** username and password are set; otherwise `grant_type=client_credentials`. Register a **script** app. Reddit may require [Responsible Builder Policy](https://support.reddithelp.com/hc/en-us/articles/24352026345108-Responsible-Builder-Policy) approval.
+action
+Which Reddit operation to run. Purpose: full-text search vs a subreddit listing feed. 'search' (default) hits /search or /r/{subreddit}/search when subreddit is set. 'listing' hits /r/{subreddit}/{listing} and requires subreddit. Any other string fails with error "Unknown action: {action}. Use 'search' or 'listing'.". Example: 'search'.
+Optional.
+Allowed values: search or listing.
 
-## 2. Ports
+query
+Full-text search string (Reddit search syntax is allowed, e.g. title:"workflow" self:yes). Purpose: the q= parameter for action=search. Required when action is 'search' (or omitted, which defaults to search). Alias: input field 'q' is used when query is blank. Missing both returns {"error":"query is required for search action."}. Ignored for action=listing. Example: 'workflow automation'.
+Optional.
+Allowed values: text.
 
-Two ports. Failures raise a BPMN error. No helper-channel calls.
+subreddit
+Subreddit name without the r/ prefix. Purpose: scope search (restrict_sr=true) or select the listing feed. Required when action is 'listing'; missing returns {"error":"subreddit is required for listing action."}. Optional for search (omit for site-wide search). Example: 'artificial'.
+Optional.
+Allowed values: text.
 
-| Port | Direction | Type | Required | Data flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | Previous node → `inputVariables.input`. List unwraps to first element. Missing/non-object → `{}` then required-field check. |
-| `output` | OUTPUT | object | yes | Reply key `output`. Success: `{status, auth_mode, posts_returned, after, posts}`. Failures raise a BPMN error. Never contains `access_token`, `password`, or `client_secret`. |
+sort
+Search-result sort (action=search only; sent as sort=). Purpose: rank hits by relevance vs activity. Default: 'relevance'. Other strings are forwarded to Reddit unchanged. Ignored for action=listing. Example: 'top'.
+Optional.
+Default: relevance.
+Allowed values: relevance, hot, top, new, or comments.
 
-### INPUT `input` schema
+time
+Time window for search and for listing=top (sent as t=). Purpose: limit results to a recency bucket. Default: 'day'. Other strings are forwarded to Reddit unchanged. Example: 'week'.
+Optional.
+Default: day.
+Allowed values: hour, day, week, month, year, or all.
 
-| Field | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `action` | string | no | `search` | Case-sensitive: `search`, `listing`. | Dispatch. Other strings → `Unknown action: {action}. Use 'search' or 'listing'.` |
-| `query` | string | `search` unless `q` | — | Reddit search syntax allowed (`title:"workflow" self:yes`). | Sent as `q=`. |
-| `q` | string | handler alias | — | Same as `query`. **Not a bundled schema field**; the handler still reads it when `query` is blank. | Alias of `query`. |
-| `subreddit` | string | `listing`; optional for search | — | Name **without** `r/`. | Scopes search (`restrict_sr=true`) or selects the listing. |
-| `sort` | string | no | `relevance` | `relevance`, `hot`, `top`, `new`, `comments`. Other strings forwarded. | Search `sort=` only. Ignored for listing. |
-| `time` | string | no | `day` | `hour`, `day`, `week`, `month`, `year`, `all`. Other strings forwarded. | Search and listing `t=` (meaningful for `top`). |
-| `limit` | number | no | `25` | Integer. Capped `min(n, 100)`. No floor. | Page size. |
-| `listing` | string | no | `hot` | `hot`, `new`, `top`, `rising`. Any other value → `hot`. | Listing path segment. Ignored for search. |
-| `after` | string | no | omitted (first page) | Reddit fullname, e.g. `t3_abc123`. | Next-page cursor. |
+limit
+Maximum posts to return in this page (sent as limit=). Purpose: bound payload size. Default: 25. Capped at 100 (min(limit, 100)). Example: 25.
+Optional.
+Default: 25.
+Allowed values: a number.
 
-### OUTPUT `output` schema
+listing
+Subreddit feed type when action is 'listing' (path /r/{subreddit}/{listing}). Purpose: pick Reddit's built-in ranking. Default: 'hot'. Any other value is treated as 'hot'. Ignored for action=search. Example: 'rising'.
+Optional.
+Default: hot.
+Allowed values: hot, new, top, or rising.
 
-| Field | Type | When present | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok`. |
-| `auth_mode` | string | success | `oauth` or `public`. |
-| `posts_returned` | number | success | Length of this page’s `posts[]`. |
-| `after` | string \| null | success | Next-page fullname (`data.after`). Null when Reddit reports no further page. |
-| `posts` | array | success | Normalized rows from `children[].data`. |
+after
+Reddit listing pagination cursor (a fullname such as t3_abc123). Purpose: fetch the next page; send the previous output.after. Omitted or blank = first page. Example: 't3_1abcdef'.
+Optional.
+Allowed values: text.
 
-**`posts[]` row**
+Output port: output
 
-| Field | Type | Notes |
-|---|---|---|
-| `title` | string | Headline. Empty when omitted. |
-| `selftext` | string | Capped at 500 characters. Empty for link posts. |
-| `url` | string | `data.url` (outbound or Reddit). |
-| `permalink` | string | `https://www.reddit.com` + `data.permalink`. |
-| `score` | number | Net upvotes (long). Missing → `0`. |
-| `num_comments` | number | Long. Missing → `0`. |
-| `created_utc` | number | Unix seconds (may be fractional). Missing → `0`. |
-| `subreddit` | string | Without `r/`. |
-| `author` | string | May be `[deleted]`. |
-| `is_self` | boolean | Text post vs link. Missing → `false`. |
-| `link_flair_text` | string \| null | May be JSON `null`. |
+You receive one object on this port when the node finishes. Normalized Reddit listing. Purpose: success object {status, auth_mode, posts_returned, after, posts}. auth_mode is 'oauth' or 'public'. after is the next-page fullname (may be null). posts is an array of normalized post objects. This port never contains access_token, password, or client_secret. Example success: {"status":"ok","auth_mode":"public","posts_returned":2,"after":"t3_xyz","posts":[{"title":"Hello","permalink":" Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status error, REQUEST_FAILED); secrets are redacted.
 
-## 3. Configuration parameters
+status
+Present on success only. Purpose: confirm the Reddit call completed. Example: 'ok'.
+Required.
+Allowed values: on success: 'ok.
 
-| shortCode | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `client_id` | string | no (needed with secret for OAuth) | (empty) | Script-app client id from `/prefs/apps`. | Together with `client_secret`, switches to OAuth. |
-| `client_secret` | password | no (needed with id for OAuth) | (empty) | Script-app secret. | HTTP Basic against the token URL. |
-| `username` | string | no | (empty) | Reddit username without `u/`. | Password grant when `password` is also set. |
-| `password` | password | no | (empty) | Account password. If 2FA is on, append `:TOTP` (`password:123456`). | Password grant only. |
-| `user_agent` | string | no | `StudioQuack:v1.0 (by /u/studioquack)` | Reddit unique UA: `platform:appid:version (by /u/yourusername)`. | Required on every call. Generic UAs are 429/blocked. **Set this to your own username in production.** |
-| `timeout_seconds` | number | no | `25` | Positive integer. `≤0` → `25`. | Token POST and listing GET timeout. |
+auth_mode
+Which transport was used. Purpose: tell the workflow whether OAuth2 or public JSON answered. Omitted on error. Example: 'oauth'.
+Optional.
+Allowed values: oauth or public.
 
-OAuth2 is used only when **both** `client_id` and `client_secret` are non-blank. Username/password alone do not enable OAuth.
+posts_returned
+Count of objects in posts for this page (not a site-wide total). Purpose: pagination bookkeeping. Example: 25.
+Optional.
+Allowed values: a number.
 
-## 4. How it works
+after
+Reddit fullname cursor for the next page (data.after). Purpose: pass through to the next invoke as input.after. Null/omitted when Reddit reports no further page. Example: 't3_1abcdef'.
+Optional.
+Allowed values: text.
 
-1. **Dispatch.** `RedditNode` under `SQ_TEMPLATE_ID_REDDIT` / `309005be-14d0-4b62-8b0c-ac65d43df7d0`.
-2. **Auth construction.**
-   - OAuth: `SocialHttp.basicAuthHeader(client_id, client_secret)` + `User-Agent` → `POST` form to the token URL. Bearer on `GET oauth.reddit.com{path}`. Missing `access_token` in the JSON → `Reddit OAuth returned no access_token` (body is never echoed).
-   - Public: `User-Agent`, `Accept: application/json`, `Accept-Language: en-US,en;q=0.9`. Two attempts per domain (`old` then `www`).
-3. **Action.** Builds `path` + query (`q`, `sort`, `t`, `limit`, `type=link`, optional `restrict_sr`, optional `after`).
-4. **Pagination.** Success `after` is Reddit’s listing fullname. Pass it back as `input.after` for the same action. Omit on the first page.
-5. **Errors.** Failures raise a BPMN error.
-   - Validation: exact strings `query is required for search action.`, `subreddit is required for listing action.`, unknown-action, `Reddit OAuth returned no access_token`.
-   - HTTP: `Reddit API Error: {message}`. Status 403 / body containing `403` or `Blocked` appends ` | Reddit blocks unauthenticated access. Configure OAuth2 (client_id, client_secret) for reliable results.`
-   - Both public domains exhausted: `All Reddit public endpoints returned errors. Configure OAuth2 credentials for reliable access.`
-6. **Rate limits.** Public HTTP **429** sleeps `2*(attempt+1)` seconds and retries (max 2 attempts per domain). HTTP **403** or transport status `0` moves to the next domain. OAuth GETs do not retry in this handler. Bound bodies: 5 MiB (`SocialHttp`); `selftext` capped at 500 chars.
+posts
+Normalized post rows from listing children[].data. Purpose: stable field names for downstream nodes. Each object has title, selftext (capped at 500 chars), url, permalink ( score (long), num_comments (long), created_utc, subreddit, author, is_self, link_flair_text (may be null). Example: [{"title":"Show HN:.","score":120,"subreddit":"artificial"}].
+Optional.
+Allowed values: a list.
 
-## 5. Security & legal
+title
+This is inside posts. Post title. Purpose: headline for ranking or display. Empty string when Reddit omits it. Example: 'We replaced our cron jobs with a self-hosted workflow'.
+Optional.
+Allowed values: text.
 
-- `client_secret`, `password`, and access tokens live only in `configurationParameters` (or the per-invoke token response). Never on INPUT. Never logged or returned.
-- `SocialHttp.sanitize` redacts token/password query fragments in error strings.
-- Customer owns the Reddit app and account on their daemon. Tokens are not cached across invokes.
-- **Reddit Data API Terms:** [reddit.com/wiki/api-terms](https://www.reddit.com/wiki/api-terms) / [redditinc.com/policies/data-api-terms](https://www.redditinc.com/policies/data-api-terms)
-- **Reddit User Agreement** and automation: do not scrape around the API, do not spam, honor robots/rate limits, unique User-Agent. Commercial/high-volume use needs Reddit’s developer program approval (Responsible Builder Policy).
-- **GDPR:** usernames, selftext, and permalinks can be personal data. Process only what the workflow needs; do not build a secondary archive of Reddit users.
+selftext
+This is inside posts. Self-post body, truncated to 500 characters (Python [:500]). Purpose: snippet without a huge payload. Empty for link posts. Example: 'We hit rate limits after.'.
+Optional.
+Allowed values: text.
 
-## 6. Examples
+url
+This is inside posts. Outbound or Reddit URL on the post (data.url). Purpose: open the linked resource. Example: '.
+Optional.
+Allowed values: text.
 
-### `search`
+permalink
+This is inside posts. Canonical comments-page URL: + data.permalink. Purpose: cite the thread. Example: '.
+Optional.
+Allowed values: text.
 
-Input:
+score
+This is inside posts. Net upvotes (long). Purpose: rank by community interest. Default 0 when missing. Example: 42.
+Optional.
+Allowed values: a number.
 
-```json
-{
-  "action": "search",
-  "query": "workflow automation",
-  "subreddit": "artificial",
-  "sort": "relevance",
-  "time": "week",
-  "limit": 25
-}
-```
+num_comments
+This is inside posts. Comment count (long). Purpose: thread-activity filter. Default 0 when missing. Example: 18.
+Optional.
+Allowed values: a number.
 
-Output:
+created_utc
+This is inside posts. UTC unix timestamp from Reddit (seconds, may be fractional). Purpose: recency sort downstream. 0 when missing. Example: 1710000000.
+Optional.
+Allowed values: a number.
 
-```json
-{
-  "status": "ok",
-  "auth_mode": "public",
-  "posts_returned": 1,
-  "after": "t3_xyz",
-  "posts": [
-    {
-      "title": "We replaced our cron jobs",
-      "selftext": "…",
-      "url": "https://www.reddit.com/r/artificial/comments/…",
-      "permalink": "https://www.reddit.com/r/artificial/comments/…",
-      "score": 120,
-      "num_comments": 18,
-      "created_utc": 1710000000,
-      "subreddit": "artificial",
-      "author": "example",
-      "is_self": true,
-      "link_flair_text": "Discussion"
-    }
-  ]
-}
-```
+subreddit
+This is inside posts. Subreddit name without r/. Purpose: group results. Example: 'artificial'.
+Optional.
+Allowed values: text.
 
-`auth_mode` is `oauth` when both client id and secret are set.
+author
+This is inside posts. Reddit username (no u/ prefix). Purpose: attribution. May be '[deleted]'. Example: 'spez'.
+Optional.
+Allowed values: text.
 
-### `listing`
+is_self
+This is inside posts. True when the post is a text self-post; false for link posts. Purpose: filter content type. Default false when missing. Example: true.
+Optional.
+Allowed values: true or false.
 
-First page: `{"action":"listing","subreddit":"artificial","listing":"hot","limit":25}`.
+link_flair_text
+This is inside posts. Link flair label from Reddit. Purpose: topic tagging. May be null when the post has no flair. Example: 'Discussion'.
+Optional.
+Allowed values: text.
 
-Next page: add `"after":"t3_1abcdef"` from the previous `output.after`.
+Settings
+
+Client ID (Optional)
+Reddit OAuth2 client id from a 'script' app. Purpose: switch from deprecated public JSON to oauth.reddit.com (~100 QPM). OAuth mode is used only when BOTH client_id AND client_secret are non-blank; otherwise public mode (often blocked). Never logged or returned. Example: 'AbCdEfGhIjKlMo'.
+Optional.
+Allowed values: text.
+
+Client Secret (Optional)
+Reddit OAuth2 client secret (shown when you click edit on the app at reddit.com/prefs/apps). Purpose: HTTP Basic with client_id against Required together with client_id for OAuth; ignored in public mode. Never logged or returned. Example: a 27-character secret from the apps page.
+Optional.
+Allowed values: a secret. Do not put this value on the input port.
+
+Reddit Username (Optional)
+Reddit account username without u/. Purpose: password grant (grant_type=password) when BOTH username and password are set; otherwise the token request uses grant_type=client_credentials. Leave empty for app-only OAuth or public mode. Example: 'studioquack'.
+Optional.
+Allowed values: text.
+
+Reddit Password (Optional)
+Reddit account password for password grant (used only when username is also set). Purpose: user-context OAuth for a script app. If 2FA is enabled, append the TOTP as 'password:123456'. Never logged or returned. Leave empty for client_credentials or public mode. Example: 'hunter2:123456'.
+Optional.
+Allowed values: a secret. Do not put this value on the input port.
+
+User Agent
+HTTP User-Agent sent on every Reddit request (token, OAuth GET, and public GET). Purpose: satisfy Reddit's unique-UA rule; generic agents are rate-limited (429) or blocked. Format: 'platform:appid:version (by /u/yourusername)'. Default: 'StudioQuack:v1.0 (by /u/studioquack)'. Change this to your own Reddit username in production. Example: 'StudioQuack:mywf:v1.0 (by /u/yourname)'.
+Optional.
+Default: StudioQuack:v1.0 (by /u/studioquack).
+Allowed values: text.
+
+Timeout (seconds)
+Per-request HTTP timeout in seconds (token POST and listing GET). Purpose: bound hangs. Default: 25. Values = 0 fall back to 25. Example: 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+Check the error on the boundary event. INVALID_INPUT means a field is missing or not usable. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP status error means the service returned an error status. REQUEST_FAILED means the call did not complete, which includes a timeout. The error does not include secrets. Confirm the operation, the credential, and every field that operation requires.

@@ -1,163 +1,183 @@
-# Wufoo
+WUFOO
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/wufoo/`
-- **Researched:** 2026-08-20
-- **Official API:** Wufoo REST API **v3** (`https://{subdomain}.wufoo.com/api/v3/`)
-- **Docs:** https://wufoo.github.io/docs/ — help https://help.surveymonkey.com/en/wufoo/integrations/wufoo-api/ — terms https://www.wufoo.com/terms-of-use/
-- **Auth:** api_key — HTTP Basic (API key as username, any non-empty password) — secret binding: `api_key`
+What this node is for
 
-## Scope
+This node is for Wufoo. Wufoo, REST API v3 forms and entries.
+Official Wufoo REST API v3 at https://{subdomain}.wufoo.com/api/v3/.
+HTTP Basic (api_key as username).
+JSON only (.json).
+Entries are respondent PII.
+Customer owns the Wufoo account.
 
-One node for Wufoo (SurveyMonkey-owned form product). Per-account host **`https://{subdomain}.wufoo.com/api/v3/`**. JSON via `.json` suffix (do not use `.xml` in this node). Lists forms, lists/submits entries, and registers webhooks. Webhook PUT accepts **`handshakeKey`**; Wufoo echoes it on every POST as **`HandshakeKey`**. Entries are respondent PII. **Customer owns the Wufoo account.** Do not scrape the form builder.
+How it works
 
-`webhook.register` and `trigger.listen` share `PUT /forms/{hash}/webhooks.json`. `trigger.listen` requires the URL to be StudioQuack message-event ingress and **requires** a handshake key.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+HTTP Basic uses the setting api_key.
+The base address is https://{subdomain}.wufoo.com/api/v3.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `form.list` | GET | `/forms.json` | All forms |
-| `form.get` | GET | `/forms/{identifier}.json` | One form (hash preferred over title) |
-| `entry.list` | GET | `/forms/{identifier}/entries.json` | Entries (`pageSize` max 100) |
-| `entry.submit` | POST | `/forms/{identifier}/entries.json` | Submit `Field{N}=value` form-encoded |
-| `webhook.register` | PUT | `/forms/{identifier}/webhooks.json` | Subscribe URL (max 10 webhooks per form); optional handshake |
-| `trigger.listen` | PUT | `/forms/{identifier}/webhooks.json` | Same PUT; HTTPS SQ ingress + required `handshakeKey` |
+form.list
+GET https://{subdomain}.wufoo.com/api/v3/forms.json
+Required fields: subdomain.
 
-DELETE webhook (`/webhooks/{identifier}/{hash}.json`) is not a catalog verb.
+form.get
+GET https://{subdomain}.wufoo.com/api/v3/forms/{identifier}.json
+Required fields: subdomain, identifier.
 
-## Configuration parameters
+entry.list
+GET https://{subdomain}.wufoo.com/api/v3/forms/{identifier}/entries.json
+Required fields: subdomain, identifier.
+Query fields: pageStart, pageSize, sort, sortDirection, system, FilterId, match.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `form.list` | no | Chooses the row above |
-| `subdomain` | string | yes | | no | Account subdomain (`fishbowl` in docs). Host only — SSRF-safe: `^[a-z0-9-]+$` |
-| `api_key` | password | yes | | yes | 16-character key from Form Manager → API Information |
-| `identifier` | string | no | | no | Default form hash |
-| `timeout_seconds` | number | no | `25` | no | Connect + read. Floor 1 s. |
+entry.submit
+POST https://{subdomain}.wufoo.com/api/v3/forms/{identifier}/entries.json
+Required fields: subdomain, identifier, fields.
+Body fields: fields.
 
-## Ports
+webhook.register
+PUT https://{subdomain}.wufoo.com/api/v3/forms/{identifier}/webhooks.json
+Required fields: subdomain, identifier, url.
+Body fields: url, handshakeKey, metadata.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | File fields: type `file` |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo `apiKey` or `handshakeKey` |
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-FUNCTION ports: none.
 
-## Input fields (by operation)
+Input port: input
 
-### `operation = form.list`
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+subdomain and identifier may come from config.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `pretty` | boolean | no | Pretty JSON (debug only; default false) |
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: form.list (Form List), form.get (Form Get), entry.list (Entry List), entry.submit (Entry Submit), webhook.register (Webhook Register), or trigger.listen (Listen (Incoming)).
 
-### `operation = form.get`
+subdomain
+Optional. Text. Account subdomain (^[a-z0-9-]+$). Else config. Host only, interpolated into {subdomain}.wufoo.com.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is form.list, form.get, entry.list, entry.submit, or webhook.register.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `identifier` | string | yes* | Form hash (preferred) or title. Else `formHash` |
+identifier
+Optional. Text. Form hash (preferred) or title. Else config form_hash.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is form.get, entry.list, entry.submit, or webhook.register.
 
-### `operation = entry.list`
+fields
+Optional. An object. Wufoo entry.submit field map using the form's FieldN ids as keys (Field1, Field2, and similar values). Required. Example: {"Field1":"Ada","Field2":"ada@example.com"}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is entry.submit.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `identifier` | string | yes* | Form hash |
-| `pageStart` | number | no | Default 0 |
-| `pageSize` | number | no | Default 25; **max 100** |
-| `sort` | string | no | Field id to sort by |
-| `sortDirection` | string | no | `ASC` \| `DESC` |
-| `system` | boolean | no | Include system fields |
-| `FilterId` / `Filter1` … | string | no | Wufoo filter query params as documented |
-| `match` | string | no | `AND` \| `OR` combining filters |
+pageStart
+Optional. A number. entry.list start. Default 0.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on entry.list as query.
 
-### `operation = entry.submit`
+pageSize
+Optional. A number. entry.list size. Default 25; max 100.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on entry.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `identifier` | string | yes* | Form hash |
-| `fields` | object | yes | Map `Field1` → value (API ids from form API Information). File fields: `file` ref-ids |
-| `comment` | string | no | Entry comment if the form allows |
+sort
+Optional. Text. entry.list field id to sort by.
+Allowed values: text. Leave it empty to omit it.
+Also sent on entry.list as query.
 
-POST body `application/x-www-form-urlencoded`, not JSON.
+sortDirection
+Optional. Text. ASC or DESC.
+Allowed values: text. Leave it empty to omit it.
+Also sent on entry.list as query.
 
-### `operation = webhook.register`
+url
+Optional. Text. HTTPS subscriber URL for webhook.register.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is webhook.register.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `identifier` | string | yes* | Form hash |
-| `url` | string | yes | Subscriber HTTPS URL |
-| `handshakeKey` | string | no | Webhook handshake. Echoed as `HandshakeKey` |
-| `metadata` | boolean | no | Include `FormStructure` / `FieldStructure` |
+handshakeKey
+Optional. Text. Webhook handshake for webhook.register. Echoed as HandshakeKey.
+Allowed values: text. Leave it empty to omit it.
+Also sent on webhook.register as body.
 
-PUT is idempotent per URL (updates handshake if URL matches).
+metadata
+Optional. Yes or no. webhook.register include FormStructure / FieldStructure.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on webhook.register as body.
 
-### `operation = trigger.listen`
+system
+Optional. A list. Query-string parameter system for operation: entry.list.
+Allowed values: a list. Leave it empty when you are not setting it.
+Also sent on entry.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `identifier` | string | yes* | Form hash |
-| `url` | string | yes | SQ message-event HTTPS URL |
-| `handshakeKey` | string | yes | Required for listen |
-| `metadata` | boolean | no | Default `false` (smaller PII surface) |
+FilterId
+Optional. Text. Query-string parameter FilterId for operation: entry.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on entry.list as query.
 
-Inbound: reject POST unless `HandshakeKey` matches. Then correlate BPMN message.
+match
+Optional. Text. Query-string parameter match for operation: entry.list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on entry.list as query.
 
-## Output fields (by operation)
+Output port: output
 
-### `form.list` | `form.get`
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `forms` / `form` | object / object[] | success | `Hash`, `Name`, `Url`, `DateCreated`, `EntryCount`, link hrefs |
-| `error` | string | failure | |
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-### `entry.list`
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `Entries` | object[] | success | Field columns (**PII**) |
-| `error` | string | failure | |
+data
+Returned when the call succeeds. An object. Provider JSON. May contain PII, never log values.
+Allowed values: an object.
 
-### `entry.submit`
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `Success` | number | success | 1 on success |
-| `EntryId` | string | success | New entry id |
-| `ErrorText` | string | validation | Field errors (no secrets) |
-| `error` | string | failure | Including submit **rate-limit** payload |
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: form.list (Form List), form.get (Form Get), entry.list (Entry List), entry.submit (Entry Submit), webhook.register (Webhook Register), or trigger.listen (Listen (Incoming)).
+Default: form.list.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-### `webhook.register` | `trigger.listen`
+Subdomain
+Required. Text. Account subdomain (fishbowl in docs). Hostname label only: {subdomain}.wufoo.com. Allowlist ^[a-z0-9-]+$.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `Hash` | string | success | Webhook hash (`WebHookPutResult.Hash`) |
-| `url` | string | success | Subscriber URL |
-| `error` | string | failure | Never return handshake |
+API key
+Required. Secret text. 16-character key from Form Manager → API Information (StudioQuack secret). HTTP Basic username. Never log.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-## Legal
+Form hash
+Optional. Text. Stored name: identifier. Default form hash used as path {identifier}. Overridable on INPUT as identifier.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-- REST docs: https://wufoo.github.io/docs/
-- SurveyMonkey Wufoo help: https://help.surveymonkey.com/en/wufoo/integrations/wufoo-api/
-- Terms: https://www.wufoo.com/terms-of-use/
-- Entries and webhook payloads are PII. Customer owns the Wufoo account and consent. Never log API key, handshake, or field values.
-- Handshake key is a shared secret: store as daemon secret; compare constant-time on ingress; never log.
-- Official-API-first: `{subdomain}.wufoo.com/api/v3/` only. TLS 1.0+ required by Wufoo; use modern TLS.
-- Submit rate limit: Wufoo returns a dedicated error object when entry POST quota is exceeded (see docs “submit entry rate limit”); map to `{ error, http_status }` — do not retry immediately.
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
 
-## Implementation notes
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
 
-- JDK `HttpClient` only. Host `{subdomain}.wufoo.com` after subdomain allowlist. TLS verified. `Redirect.NEVER`.
-- Auth: `Authorization: Basic base64(apiKey + ":" + dummy)` where dummy is any non-empty string (docs use `footastic`); do not log it.
-- JSON only (`.json`). `Content-Type` for submit/webhook: `application/x-www-form-urlencoded`.
-- Body cap **1_000_000** bytes. Timeout default 25 s.
-- 429 / submit limit → `{ error, retry_after_seconds: 60 }`. 5xx/timeout → 30. Do not tight-loop.
-- Logs: operation, form hash, status, counts — never keys or entry fields.
-- **DO NOT BUILD** in this task.
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

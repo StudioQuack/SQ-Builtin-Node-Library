@@ -1,44 +1,119 @@
-# Lemon Squeezy
+LEMON SQUEEZY
 
-In-process StudioQuack builtin (`nodes/lemon-squeezy/`). Handler: `OfficialApiNode` via `api_spec.json`.
-Override template id with `SQ_TEMPLATE_ID_LEMON_SQUEEZY`.
+What this node is for
 
-## Overview
+Use Lemon Squeezy for Lemon Squeezy JSON:API v1. One node; operations via operation.
 
-Lemon Squeezy JSON:API v1 (Stripe-owned since 2024; API unchanged).
+How it works
 
-Official docs: https://docs.lemonsqueezy.com/api
+HARD PCI: cardholder data never enters the graph. Use processor tokens (pm_, nonce,
+encryptedCard, vault id) only. The node sends api_key on the Authorization header, using the
+prefix Bearer. Calls go to https://api.lemonsqueezy.com/v1. Choose the operation in settings, or
+send operation on the input to override it for one run. Fill the fields that operation needs.
+Secrets stay in settings. Do not put them on the input. The listen operation is different. The
+node waits for the vendor to call in, and that callback starts the workflow. Set the webhook key
+for that mode.
 
-Merchant of record; tax handled by Lemon Squeezy. Accept: application/vnd.api+json (engine sends JSON).
+Operations
 
-HARD PCI: cardholder data never enters the graph. Use processor tokens (pm_, nonce, encryptedCard, vault id) only. Never PAN, CVC, track data, or raw bank account numbers on INPUT/OUTPUT/logs. API keys are StudioQuack password secrets.
+order_get
+The call is GET /orders/{id}. Required on this operation: id.
 
-operation=trigger is kind:ingress — it does not open a socket. Use a BPMN message start / catch / boundary event; StudioQuack webhook ingress correlates onto those events. There is no Webhook node.
+subscription_get
+The call is GET /subscriptions/{id}. Required on this operation: id.
 
-## Ports
+subscription_cancel
+The call is DELETE /subscriptions/{id}. Required on this operation: id.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation fields. No secrets. |
-| `output` | OUTPUT | object | `{status,http_status,data}` . |
+customer_get
+The call is GET /customers/{id}. Required on this operation: id.
 
-FUNCTION ports: none.
+trigger
+This operation waits for an inbound webhook. It does not send an outbound request. Put the
+webhook key in settings so the callback is routed to this node. The input port is not what
+starts the run.
 
-## Configuration parameters
+Input port: input
 
-`operation` (required): `order_get` | `subscription_get` | `subscription_cancel` | `customer_get` | `trigger`
+This port is required. Send one object. Per-operation fields for Lemon Squeezy. Secrets never on
+this port. HARD PCI: cardholder data never enters the graph. Use processor tokens (pm_, nonce,
+encryptedCard, vault id) only. Never PAN, CVC, track data, or raw bank account numbers on
+input/output/logs. API keys are StudioQuack password secrets.
 
-Auth (password secrets): `{"type": "bearer", "configKey": "api_key"}`
+operation
+Overrides settings operation. Accepted values: order_get or subscription_get or
+subscription_cancel or customer_get or trigger. trigger (:listen role) is configured on the node
+via webhook_key (the webhook key) for inbound webhooks (blocks the canvas input port).
+Optional. Text. The stored default is order_get.
+Allowed values: order_get or subscription_get or subscription_cancel or customer_get or trigger.
 
-`timeout_seconds` (number, default 25).
+id
+Lemon Squeezy resource id for order_get / subscription_get / subscription_cancel / customer_get.
+Optional. Text.
+Allowed values: text, as described above.
 
-## Operations
+Output port: output
 
-See `api_spec.json` for method/path/required/queryFrom/bodyFrom.
+You receive one object on this port. this node result: {status,http_status,data}. Inbound
+webhook events (:listen) emit normalized event data on output. A failed call raises an error the
+workflow can catch on an error boundary.
 
-## Legal
+status
+ok on HTTP 2xx.
+Optional. Text.
+Allowed values: text, as described above.
 
-- Terms: https://www.lemonsqueezy.com/terms
-- Official-API-first: no scrape, no unofficial web wrapper.
-- Customer holds the merchant/broker account; StudioQuack does not custody funds.
-- Researched: 2026-08-22.
+http_status
+Upstream HTTP status.
+Optional. A number.
+Allowed values: a number, as described above.
+
+data
+Parsed JSON body. Never secrets or PAN.
+Optional. An object.
+Allowed values: an object, as described above.
+
+Settings
+
+Operation
+The stored name is operation. HTTP verb to run. Accepted values: order_get or subscription_get
+or subscription_cancel or customer_get or trigger. Default order_get. Selecting trigger (:listen
+role) reveals webhook_key (the webhook key), blocks the canvas input port, and starts the
+workflow when a webhook arrives or Activity MESSAGE Boundary Event.
+Required. A choice. The stored default is order_get.
+Allowed values: order_get, subscription_get, subscription_cancel, customer_get, trigger (Trigger
+(Incoming)).
+
+Api Key
+The stored name is api_key. Lemon Squeezy credential (bearer Authorization). a secret stored on
+the node. Never input, never logged.
+Required. A secret.
+Allowed values: a secret, as described above.
+This is a secret. Keep it in settings. Do not send it on the input, and do not expect it in the
+output.
+
+Timeout Seconds
+The stored name is timeout_seconds. Connect+read timeout seconds. Default 25.
+Optional. A number. The stored default is 25.
+Allowed values: a number, as described above.
+
+Webhook Key
+The stored name is webhook_key. Engine Webhook API Key binding (the webhook key) routing inbound
+HTTP webhooks to this node.
+Optional. A webhook key.
+Allowed values: a webhook key, as described above.
+The form shows this when the operation is trigger. Use this when the operation is a listen
+operation. It routes the inbound call to this node.
+
+When the call fails
+
+On success, status is ok. data is the payload when the operation returns one. http_status is
+present when the call used HTTP, and it is absent for work that stays inside the workflow. A
+failed call raises an error the workflow can catch on an error boundary. Look for INVALID_INPUT
+when a required field is missing or a value is not allowed, AUTH_FAILED when the credential was
+rejected, RATE_LIMITED when the service is throttling, HTTP_ followed by the status when the
+service returned an error status, REQUEST_FAILED when the call could not be completed. The error
+does not include secrets. Check the operation, the required fields for that operation, the
+credential, and the identifiers the call needs, such as an id or a host. If the service returns
+a message inside data, read that message before you retry. If the status is unauthorized or
+forbidden, replace the credential in settings. Do not paste it into the input.

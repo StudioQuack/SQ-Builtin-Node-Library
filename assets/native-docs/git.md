@@ -1,17 +1,29 @@
-# Git
+GIT
 
-## Overview
+What this node is for
+Git runs the git command line inside the sandbox. The label is git CLI in sandbox.
+Category: Utilities and Core. Version 1.0.0. It has no BPMN type and no palette icon
+key.
 
-Git runs the git CLI inside the sandbox. Label: git CLI in sandbox. Category: Utilities & Core. Version 1.0.0. Job type: `custom-script-executor`. It has no BPMN type and no palette icon key.
+How it works
+The official Git manual describes the git command line. This node runs that command line
+inside the sandbox on the engine the workflow is deployed to. It does not invoke git on
+the host filesystem. It is not the GitHub or GitLab API node. Those nodes call the
+vendor HTTP APIs. Credentials used by the command line belong to you and stay in secret
+bindings. The node library does not publish a list of subcommands, ports, or settings.
 
-The icon is the CC0 Git mark. The node is the sandbox CLI, not the GitHub or GitLab API nodes. Those nodes call the vendor REST APIs. This node runs git itself, and only inside the sandbox.
+Input port
+The catalog does not name the input fields. Point the command at the sandbox workspace,
+not at a host path outside that workspace.
 
-## Execution
+Output port
+The catalog does not name the output fields. The command's result is what the next step can map.
 
-The CLI runs in the sandbox on the engine the workflow is deployed to. It does not invoke git on the host filesystem. Credentials used by the CLI belong to the customer and stay in secret bindings.
+Settings
+The catalog does not publish configuration parameters. The icon is the CC0 Git mark.
 
-## Usage notes
-
-- Use Git when the step must clone, fetch, or commit with the git CLI.
-- Use the GitHub or GitLab nodes when the step should call those products' HTTP APIs instead of a local repository.
-- Do not point the sandbox at a host path outside the sandbox workspace.
+When the call fails
+Check that the step is supposed to clone, fetch, or commit with the git command line,
+that credentials are secret bindings, and that the path stays inside the sandbox
+workspace. Use the GitHub or GitLab node when the step should call that product's HTTP
+API instead of a local repository.

@@ -1,213 +1,266 @@
-# Okta
+Okta
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/security-identity.md`
-- **Folder when built:** `nodes/okta/`
-- **Researched:** 2026-08-20
-- **Official API:** Okta Admin Management API (`/api/v1`, org-scoped REST). Canonical surface is the Management OpenAPI (Users, Groups, Applications, User Factors, Event Hooks).
-- **Docs:** https://developer.okta.com/docs/api/openapi/okta-management/management/tag/User/ and https://developer.okta.com/docs/reference/core-okta-api/
-- **Auth:** `sswsToken` (header `Authorization: SSWS {apiToken}`) or optional `oauth2` (header `Authorization: Bearer {accessToken}`, scoped OAuth for management) — secret binding: `ssws_token` / `oauth_client_secret`
+What this node is for
 
-## Scope
+Okta Management API, users, groups, apps, factors. Official Okta Admin Management API (/api/v1) on the operator org. Auth: Authorization SSWS {ssws_token} (still valid).
 
-Calls the **official Okta Management API** on the operator’s org (`https://{orgUrl}/api/v1/…`) to manage users, groups, app listings, enrolled MFA factors, and Event Hook subscriptions. `orgUrl` is the **org** host (for example `example.okta.com` or `example.oktapreview.com`), **not** the Admin Console host (`*-admin.okta.com`). Reject `-admin` hostnames before any HTTP call.
+How it works
 
-This node does not wrap Okta Inline Hooks as a general engine, does not scrape the Admin Console, and does not ship a vendor SDK. Lifecycle verbs that are not in the catalog (activate / deactivate / suspend / unlock) are omitted — they are not listed as “later”.
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting ssws_token is sent in the Authorization header with the prefix SSWS. Okta recommends scoped OAuth 2.0 Bearer for new integrations, this node does not send Bearer. orgUrl is the org host without scheme and without -admin (example.okta.com). Directory data is personal data, minimize. Handles Okta Event Hook verification and delivery (no Event Hook HTTP subscribe op). Okta recommends a scoped OAuth bearer token for new integrations. This node sends the API token as Authorization SSWS.
 
-`listen` registers an Okta **Event Hook** (`POST /api/v1/eventHooks`) whose `channel.config.uri` is the operator’s StudioQuack message-event ingress URL. Inbound Okta POSTs are not a separate catalog node; they are delivered through the StudioQuack engine's message-event ingress.
+The calls you can run
 
-## Operations (`operation` config values)
+create-user
+Create User. Method POST. Path {orgUrl}/api/v1/users. The call requires profile. Query fields: activate, nextLogin, and provider. Body fields: profile, credentials, groupIds, and type.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `create-user` | POST | `/api/v1/users` | Create a user (`profile` required). Query `activate`, optional `nextLogin=changePassword`. |
-| `get-user` | GET | `/api/v1/users/{id}` | Fetch one user by id, login, or unambiguous login shortname. |
-| `list-users` | GET | `/api/v1/users` | Page users (`search`, `q`, `filter`, `limit`, `after`). |
-| `update-user` | POST | `/api/v1/users/{id}` | Partial profile/credentials update (Okta’s documented partial-update verb is POST, not PATCH). |
-| `delete-user` | DELETE | `/api/v1/users/{id}` | First call on a non-`DEPROVISIONED` user **deactivates**. A second DELETE permanently removes a `DEPROVISIONED` user. Irreversible. |
-| `create-group` | POST | `/api/v1/groups` | Create a group (`profile.name` required). |
-| `list-groups` | GET | `/api/v1/groups` | Page groups (`q`, `filter`, `search`, `limit`, `after`). |
-| `add-user-to-group` | PUT | `/api/v1/groups/{groupId}/users/{userId}` | Add an existing user to a group. |
-| `remove-user-from-group` | DELETE | `/api/v1/groups/{groupId}/users/{userId}` | Remove a user from a group. |
-| `list-apps` | GET | `/api/v1/apps` | Page application instances (`q`, `filter`, `limit`, `after`). |
-| `list-factors` | GET | `/api/v1/users/{userId}/factors` | List enrolled MFA factors for one user. |
-| `listen` | POST (+ verify/activate) | `/api/v1/eventHooks` then `POST /api/v1/eventHooks/{eventHookId}/lifecycle/verify` and `/lifecycle/activate` | Subscribe Okta events to an HTTPS endpoint. Official Event Hooks API. |
+get-user
+Get User. Method GET. Path {orgUrl}/api/v1/users/{userId}. The call requires userId.
 
-Retired / unofficial verbs are omitted.
+list-users
+List Users. Method GET. Path {orgUrl}/api/v1/users. Query fields: q, search, filter, limit, and after.
 
-## Configuration parameters
+update-user
+Update User. Method POST. Path {orgUrl}/api/v1/users/{userId}. The call requires userId. Body fields: profile and credentials.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `get-user` | no | Chooses the row above. |
-| `auth` | select | yes | `sswsToken` | no | `sswsToken` \| `oauth2`. |
-| `org_url` | string | yes | — | no | Org host or origin, **without** `-admin`. Normalize to `https://{host}` (no trailing slash). |
-| `ssws_token` | password | if `sswsToken` | — | **yes** | API token. Header `Authorization: SSWS …`. Org-admin equivalent — least privilege + rotate. Never on INPUT/OUTPUT. |
-| `oauth_client_id` | string | if `oauth2` | — | no | OIDC client for management scopes. |
-| `oauth_client_secret` | password | if `oauth2` | — | **yes** | Client secret. Token POST to `https://{org}/oauth2/v1/token` (or the org authorization server). Never logged. |
-| `oauth_scopes` | string | if `oauth2` | `okta.users.read okta.users.manage okta.groups.manage okta.apps.read okta.eventHooks.manage` | no | Space-separated Okta management scopes. Trim to least privilege for the selected ops. |
-| `timeout_seconds` | number | no | `30` | no | Connect + read timeout per call (token + management). `<= 0` → 30. |
-| `max_response_bytes` | number | no | `8388608` | no | Cap on response body (8 MiB). Over → `{ error }` without parsing. |
+delete-user
+Delete User. Method DELETE. Path {orgUrl}/api/v1/users/{userId}. The call requires userId. Query fields: sendEmail.
 
-No `file` parameters. This node does not transfer files.
+create-group
+Create Group. Method POST. Path {orgUrl}/api/v1/groups. The call requires profile. Body fields: profile.
 
-## Ports
+list-groups
+List Groups. Method GET. Path {orgUrl}/api/v1/groups. Query fields: q, search, filter, limit, and after.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No API tokens. End-user passwords (create/update) use type `password` and are never logged. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never includes `ssws_token`, OAuth secrets, or `credentials.password.value`. |
+add-user-to-group
+Add User To Group. Method PUT. Path {orgUrl}/api/v1/groups/{groupId}/users/{userId}. The call requires groupId and userId.
 
-FUNCTION ports: none.
+remove-user-from-group
+Remove User From Group. Method DELETE. Path {orgUrl}/api/v1/groups/{groupId}/users/{userId}. The call requires groupId and userId.
 
-## Input fields (by operation)
+list-apps
+List Apps. Method GET. Path {orgUrl}/api/v1/apps. Query fields: q, filter, limit, and after.
 
-### `operation = create-user`
+list-factors
+List Factors. Method GET. Path {orgUrl}/api/v1/users/{userId}/factors. The call requires userId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `profile.firstName` | string | yes (default schema) | Given name. |
-| `profile.lastName` | string | yes (default schema) | Family name. |
-| `profile.email` | string | yes | Primary email (RFC 5322). |
-| `profile.login` | string | yes | Unique username (`login`). |
-| `profile.mobilePhone` | string | no | Mobile phone. |
-| `profile.secondEmail` | string | no | Recovery email. |
-| `profile.displayName` | string | no | Display name. |
-| `profile.department` | string | no | Department. |
-| `profile.title` | string | no | Job title. |
-| `profile.employeeNumber` | string | no | Org employee id. |
-| `activate` | boolean | no | Query `activate`. Default true in Okta if omitted — send explicitly. |
-| `nextLogin` | string | no | `changePassword` with `activate=true` expires the password. |
-| `groupIds` | string[] | no | Up to 20 group ids at create time. |
-| `credentials.password.value` | password | no | Cleartext password. Never log. Omit to create without a password. |
-| `type.id` | string | no | Non-default user type id. |
+listen
+Listen (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-### `operation = get-user`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | User id, login, or unambiguous shortname. |
+This port is required. Send one object. Per-operation fields. Path vars userId/groupId from here or config. Do not put ssws_token here. Example: {"operation":"get-user","userId":"00u…"}.
 
-### `operation = list-users`
+operation
+When this is not empty, it overrides the setting. Accepted values: create-user, get-user, list-users, update-user, delete-user, create-group, list-groups, add-user-to-group, remove-user-from-group, list-apps, list-factors, listen. listen (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port).
+Optional.
+Allowed values: create-user (Create User), get-user (Get User), list-users (List Users), update-user (Update User), delete-user (Delete User), create-group (Create Group), list-groups (List Groups), add-user-to-group (Add User To Group), remove-user-from-group (Remove User From Group), list-apps (List Apps), list-factors (List Factors), or listen (Listen (Incoming)). Default is create-user.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `search` | string | no | SCIM filter search (preferred for large orgs). |
-| `q` | string | no | Simple query (name/email). Mutually exclusive with `search` in practice — if both set, send `search` only. |
-| `filter` | string | no | Filter expression as documented on List Users. |
-| `limit` | number | no | Page size. Clamp to Okta’s documented max (typically 200). |
-| `after` | string | no | Cursor from the previous `Link: rel="next"` / `after`. |
+userId
+Okta user id for get/update/delete-user, group membership, list-factors. Example: 00u1abc...
+Optional. The form shows this when the operation is get-user, update-user, delete-user, add-user-to-group, remove-user-from-group, or list-factors.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = update-user`
+groupId
+Okta group id for create-group membership and list. Example: 00g1abc...
+Optional. The form shows this when the operation is add-user-to-group or remove-user-from-group.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | User id or login. |
-| `profile` | object | no | Partial profile (same keys as create). At least one of `profile` or `credentials` required. |
-| `credentials.password.value` | password | no | Set password. Never log. |
+profile
+Okta user or group profile object. User: {firstName, lastName, email, login}. Group: {name, description}.
+Optional. The form shows this when the operation is create-user, update-user, or create-group.
+Allowed values: an object. Default is an empty object.
 
-### `operation = delete-user`
+q
+Simple search query for list-users / list-groups / list-apps.
+Optional. The form shows this when the operation is list-users, list-groups, or list-apps.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | User id or login. |
-| `sendEmail` | boolean | no | Query `sendEmail` (deactivation notice to admins). |
-| `permanent` | boolean | no | If true and the first DELETE only deactivated, immediately send the second DELETE. Default false (safer). |
+search
+SCIM filter search for list-users / list-groups. Example: profile.email eq "ada@example.com".
+Optional. The form shows this when the operation is list-users or list-groups.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = create-group`
+filter
+List filter expression for list-users / list-groups / list-apps.
+Optional. The form shows this when the operation is list-users, list-groups, or list-apps.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `profile.name` | string | yes | Group name. |
-| `profile.description` | string | no | Description. |
+limit
+Page size for list ops. Example: 50.
+Optional. The form shows this when the operation is list-users, list-groups, or list-apps.
+Allowed values: a number. Default is 0.
 
-### `operation = list-groups`
+after
+Pagination cursor from a previous Link header.
+Optional. The form shows this when the operation is list-users, list-groups, or list-apps.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `q` | string | no | Starts-with name search. |
-| `filter` | string | no | Filter expression. |
-| `search` | string | no | SCIM search. |
-| `limit` | number | no | Page size. |
-| `after` | string | no | Cursor. |
+activate
+Create-user query. true = activate immediately. Example: true.
+Optional. The form shows this when the operation is create-user.
+Allowed values: yes or no. Default is yes.
 
-### `operation = add-user-to-group` / `remove-user-from-group`
+nextLogin
+Create-user query. Accepted values: changePassword to force password change.
+Optional. The form shows this when the operation is create-user.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `groupId` | string | yes | Group id (`00g…`). |
-| `userId` | string | yes | User id (`00u…`). |
+sendEmail
+Delete-user query. Whether to send a deactivation email. Example: false.
+Optional. The form shows this when the operation is delete-user.
+Allowed values: yes or no. Default is no.
 
-### `operation = list-apps`
+provider
+Create-user query. true when credentials.provider is set.
+Optional. The form shows this when the operation is create-user.
+Allowed values: yes or no. Default is no.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `q` | string | no | Name/label search. |
-| `filter` | string | no | Filter (for example `status eq "ACTIVE"`). |
-| `limit` | number | no | Page size. |
-| `after` | string | no | Cursor. |
+credentials
+Create-user / update-user credentials {password:{value}, provider?}. Never log.
+Optional. The form shows this when the operation is create-user or update-user.
+Allowed values: an object. Default is an empty object.
 
-### `operation = list-factors`
+groupIds
+Create-user group ids to join. Example: ["00g1abc"].
+Optional. The form shows this when the operation is create-user.
+Allowed values: a list. Default is an empty list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `userId` | string | yes | User id. |
+type
+Create-user type object {id} for a custom user type.
+Optional. The form shows this when the operation is create-user.
+Allowed values: an object. Default is an empty object.
 
-### `operation = listen`
+Output port: output
 
-Official subscribe path: **`POST https://{orgUrl}/api/v1/eventHooks`**.
+This port is required. You receive one object. 2xx: status=ok, http_status, data. Inbound webhook events () emit normalized event data on output. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Event hook name. |
-| `events.items` | string[] | yes | Event types that are **event-hook-eligible** (Event Types catalog). Example: `user.lifecycle.create`. `events.type` is sent as `EVENT_TYPE`. |
-| `channel.config.uri` | string | yes | HTTPS URL of StudioQuack message-event ingress. Must be publicly reachable for Okta. |
-| `channel.config.authScheme.type` | string | no | Header auth scheme type (typically `HEADER`). |
-| `channel.config.authScheme.key` | string | no | Header name Okta will send (for example `Authorization` or `X-SQ-API-KEY`). |
-| `channel.config.authScheme.value` | password | no | Header value. StudioQuack secret binding; never logged. |
-| `description` | string | no | Hook description. |
-| `verify_and_activate` | boolean | no | Default true. After create, call verify then `POST /api/v1/eventHooks/{id}/lifecycle/activate`. |
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Okta one-time verification: Okta sends **GET** to `channel.config.uri` with header `x-okta-verification-challenge`. Ingress must respond with JSON `{ "verification": "<challenge>" }`. Unverified hooks receive no events (`verificationStatus=UNVERIFIED`). Org cap: **25** active verified event hooks.
+http_status
+Upstream status code (200, 201, 204, 4xx, 5xx).
+Optional.
+Allowed values: a number. Default is 0.
 
-## Output fields (by operation)
+data
+Parsed Okta JSON. Do not log profile or credentials.
+Optional.
+Allowed values: an object. Default is an empty object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok`. Absent when `error` is set. |
-| `http_status` | number | always on HTTP | Provider status (200, 201, 204, 4xx, 5xx). |
-| `id` | string | user/group/hook create or get | Resource id (`00u…` / `00g…` / `who…`). |
-| `user` | object | user get/create/update | `id`, `status`, `created`, `activated`, `lastLogin`, `lastUpdated`, `passwordChanged`, `transitioningToStatus`, `profile` (no password values), `type`. Strip `credentials.password.value` / `recovery_question.answer` if present. |
-| `users` | array | `list-users` | Page of user summaries (`id`, `status`, `profile.login`, `profile.email`, `profile.firstName`, `profile.lastName`). |
-| `group` | object | `create-group` | `id`, `created`, `lastUpdated`, `type`, `profile.name`, `profile.description`. |
-| `groups` | array | `list-groups` | Same shape as `group`. |
-| `apps` | array | `list-apps` | `id`, `name`, `label`, `status`, `signOnMode`, `created`, `lastUpdated`. |
-| `factors` | array | `list-factors` | `id`, `factorType`, `provider`, `vendorName`, `status`, `created`, `lastUpdated`, `profile` (no secrets). |
-| `event_hook` | object | `listen` | `id`, `name`, `status`, `verificationStatus`, `created`, `lastUpdated`, `events`, `channel.config.uri` (never `authScheme.value`). |
-| `after` | string | list ops with a next page | Cursor parsed from `Link` `rel="next"`. |
-| `error` | string | failure | Actionable, no token. Prefer Okta `errorSummary` + `errorCode` when present. |
-| `error_id` | string | Okta error JSON | Okta `errorId` (support correlation). |
+Settings
 
-`add-user-to-group` / `remove-user-from-group` / successful `delete-user` (204): `{ status: "ok", http_status: 204 }`.
+operation
+Default verb when input.operation is blank. Accepted values match api_spec operations. Selecting listen (incoming webhook) reveals webhook_key (the webhook key) and provider verification fields (webhook_secret, webhook_header_name), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: create-user (Create User), get-user (Get User), list-users (List Users), update-user (Update User), delete-user (Delete User), create-group (Create Group), list-groups (List Groups), add-user-to-group (Add User To Group), remove-user-from-group (Remove User From Group), list-apps (List Apps), list-factors (List Factors), or listen (Listen (Incoming)). Default is get-user.
 
-## Legal
+SSWS API token
+Okta API token. Sent as Authorization: SSWS {token} (https://developer.okta.com/docs/api/openapi/okta-management/guides/overview). Okta recommends OAuth 2.0 Bearer instead of unscoped SSWS for new production use, this node cannot send Bearer. StudioQuack secret only. Org-admin equivalent, rotate and least-privilege. Never on INPUT or in logs.
+Required.
+Allowed values: the secret value.
 
-- Developer / integrator terms: https://developer.okta.com/terms/
-- Customer use of a paid Okta org is also governed by the operator’s Okta subscription agreement (Okta legal: https://www.okta.com/legal/).
-- Rate limits: bucketed per org, method, and subscription. Exceeding a bucket returns **HTTP 429**. Headers: `X-Rate-Limit-Limit`, `X-Rate-Limit-Remaining`, `X-Rate-Limit-Reset` (Unix seconds). SSWS tokens are typically capped at a configurable share of the org bucket (default 50%). Docs: https://developer.okta.com/docs/reference/rate-limits/
-- Create-user legal disclaimer (Okta): activation emails must not be used to spam; the operator is responsible for recipients.
-- PII: user `profile` (name, email, phone, employeeNumber, addresses) is personal data. Event Hook payloads include identity events. Minimize fields; do not log profile bodies. GDPR/HIPAA: the customer is the controller of directory data; StudioQuack does not accept Okta’s terms on their behalf.
-- Official-API-first: Management REST only. No Admin Console scrape.
+Org host
+Org host only, no scheme, no trailing slash, never -admin.okta.com. Example: example.okta.com or example.oktapreview.com.
+Required. The form shows this for 11 operations, including create-user, get-user, or list-users.
+Allowed values: any text.
 
-## Implementation notes
+profile
+Okta user or group profile object. User: {firstName, lastName, email, login}. Group: {name, description}.
+Optional. The form shows this when the operation is create-user, update-user, or create-group.
+Allowed values: an object. Leave it empty when you do not need it.
 
-- JDK `HttpClient` only. No Okta SDK.
-- Headers: `Accept: application/json`, `Content-Type: application/json` on writes, `User-Agent: StudioQuack/1.0`, plus `Authorization`.
-- Timeouts: `timeout_seconds` on every call including OAuth token POST. Size cap: `max_response_bytes`.
-- Retry: on **429**, wait until `X-Rate-Limit-Reset` (cap wait at 60s) once; on **5xx**/timeout, one retry with jitter. Do not retry 4xx other than 429.
-- Errors: never throw past dispatch. Map 4xx/5xx/timeout/parse failure to `{ error }` on OUTPUT. Interpolate `errorSummary` only — never the `Authorization` header.
-- SSWS is org-admin equivalent. Prefer scoped OAuth (`okta.users.read` vs `okta.users.manage`). Rotate tokens; store only as daemon secret bindings.
-- `delete-user`: document two-step deactivate-then-delete in the node README when built. `permanent=true` is explicit.
-- `listen`: after POST, if `verify_and_activate`, POST verify then activate. If verification fails because ingress has not echoed the challenge, return `{ error }` with `verificationStatus`. Do not poll events.
-- Pagination: parse `Link` header; expose `after`. Do not auto-walk all pages in one invoke.
-- Logs: shapes, ids, status codes, sizes only — never tokens, passwords, or full profiles.
+activate
+Create-user query. true = activate immediately. Example: true.
+Optional. The form shows this when the operation is create-user.
+Allowed values: yes or no. Leave it empty when you do not need it.
+
+credentials
+Create-user / update-user credentials {password:{value}, provider?}. Never log.
+Optional. The form shows this when the operation is create-user or update-user.
+Allowed values: an object. Leave it empty when you do not need it.
+
+provider
+Create-user query. true when credentials.provider is set.
+Optional. The form shows this when the operation is create-user.
+Allowed values: yes or no. Leave it empty when you do not need it.
+
+nextLogin
+Create-user query. Accepted values: changePassword to force password change.
+Optional. The form shows this when the operation is create-user.
+Allowed values: any text. Leave it empty when you do not need it.
+
+groupIds
+Create-user group ids to join. Example: ["00g1abc"].
+Optional. The form shows this when the operation is create-user.
+Allowed values: a list. Leave it empty when you do not need it.
+
+type
+Create-user type object {id} for a custom user type.
+Optional. The form shows this when the operation is create-user.
+Allowed values: an object. Leave it empty when you do not need it.
+
+userId
+Okta user id for get/update/delete-user, group membership, list-factors. Example: 00u1abc...
+Optional. The form shows this when the operation is get-user, update-user, delete-user, add-user-to-group, remove-user-from-group, or list-factors.
+Allowed values: any text. Leave it empty when you do not need it.
+
+filter
+List filter expression for list-users / list-groups / list-apps.
+Optional. The form shows this when the operation is list-users, list-groups, or list-apps.
+Allowed values: any text. Leave it empty when you do not need it.
+
+q
+Simple search query for list-users / list-groups / list-apps.
+Optional. The form shows this when the operation is list-users, list-groups, or list-apps.
+Allowed values: any text. Leave it empty when you do not need it.
+
+limit
+Page size for list ops. Example: 50.
+Optional. The form shows this when the operation is list-users, list-groups, or list-apps.
+Allowed values: a number. Leave it empty when you do not need it.
+
+after
+Pagination cursor from a previous Link header.
+Optional. The form shows this when the operation is list-users, list-groups, or list-apps.
+Allowed values: any text. Leave it empty when you do not need it.
+
+search
+SCIM filter search for list-users / list-groups. Example: profile.email eq "ada@example.com".
+Optional. The form shows this when the operation is list-users or list-groups.
+Allowed values: any text. Leave it empty when you do not need it.
+
+sendEmail
+Delete-user query. Whether to send a deactivation email. Example: false.
+Optional. The form shows this when the operation is delete-user.
+Allowed values: yes or no. Leave it empty when you do not need it.
+
+groupId
+Okta group id for create-group membership and list. Example: 00g1abc...
+Optional. The form shows this when the operation is add-user-to-group or remove-user-from-group.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Engine Node-scoped API Key binding (the webhook key) routing inbound HTTP webhooks to this node via full URL key (.../runtime/message-events/ ) or X-SQ-WEBHOOK-KEY header (verified alongside the provider's secret header).
+Optional. The form shows this when the operation is listen.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+Event Hook Auth Header Secret
+Provider webhook secret verified in constant time against inbound header Authorization. Never logged.
+Optional. The form shows this when the operation is listen.
+Allowed values: the secret value. Leave it empty when you do not need it.
+
+Webhook Auth Header Name
+HTTP header name carrying the provider webhook secret (default: Authorization).
+Optional. The form shows this when the operation is listen.
+Allowed values: any text. Default is Authorization.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

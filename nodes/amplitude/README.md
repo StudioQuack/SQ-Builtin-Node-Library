@@ -1,40 +1,118 @@
-# Amplitude
+Amplitude
 
-Official Amplitude HTTP V2 (`POST /2/httpapi`) plus Identify, Group Identify, Batch Event Upload, Export API v2, Taxonomy API. Handler: `OfficialApiNode` via `api_spec.json`.
+What this node is for
 
-- **Export/Taxonomy:** per-op `baseUrl` `https://amplitude.com` (`/api/2/export`, `/api/2/taxonomy/event`). HTTP Basic is `api_key:secret_key` — config `basic_token` is precomputed Base64 of that pair; extraHeaders send `Authorization: Basic {basic_token}` on those ops. Ingest stays `https://api2.amplitude.com` with query `api_key`. https://amplitude.com/docs/apis/analytics/export
-- **Docs:** https://amplitude.com/docs/apis/analytics/http-v2 · Export https://amplitude.com/docs/apis/analytics/export · Taxonomy https://amplitude.com/docs/apis/analytics/taxonomy · Auth https://amplitude.com/docs/apis/authentication
-- **Base:** per-op hosts (US ingest `api2.amplitude.com`; US export/taxonomy `amplitude.com`). EU ingest: `https://api.eu.amplitude.com`. EU analytics: `https://analytics.eu.amplitude.com`.
-- **Auth:** ingest `api_key` in the JSON or form body, also sent as query `api_key`. Export/taxonomy use HTTP Basic `api_key:secret_key` via config `basic_token`. Customer owns the account.
+Amplitude, HTTP V2 ingest + export/taxonomy. Official Amplitude HTTP V2 (POST https://api2.amplitude.com/2/httpapi) plus Identify, Group Identify, Batch, Export API v2, and Taxonomy. US ingest host api2.amplitude.com; Export/Taxonomy per-op baseUrl https://amplitude.com (GET /api/2/export, GET /api/2/taxonomy/event) with extra headers Authorization: Basic {basic_token} (precomputed Base64 of api_key:secret_key).
 
-## Operations
+How it works
 
-| operation | HTTP | Path |
-|---|---|---|
-| `event.track` | POST | `api2.amplitude.com/2/httpapi` |
-| `identify` | POST | `api2.amplitude.com/identify` |
-| `group.identify` | POST | `api2.amplitude.com/groupidentify` |
-| `event.batch` | POST | `api2.amplitude.com/batch` |
-| `export.download` | GET | `amplitude.com/api/2/export` |
-| `taxonomy.list` | GET | `amplitude.com/api/2/taxonomy/event` |
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting api_key is sent on the query string. The service address starts at https://api2.amplitude.com. Ingest sends api_key in the JSON or form body and as the query api_key. Identify posts identification as a JSON array. Customer owns the Amplitude project. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-## Config
+The calls you can run
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Default verb |
-| `api_key` | password | yes | Ingest query `api_key` |
-| `basic_token` | password | no | Precomputed Base64(`api_key:secret_key`) for Export/Taxonomy `Authorization: Basic {basic_token}` |
-| `timeout_seconds` | number | no | Default 25 |
+event.track
+Event.track. Method POST. Path /2/httpapi. The call requires events. Body fields: api_key, events, and options. The body is sent as application/json.
 
-**Region:** packaged ingest host is US HTTP V2 `api2.amplitude.com`. EU projects must use `api.eu.amplitude.com` (ingest) and `analytics.eu.amplitude.com` (export/taxonomy) — handler does not switch hosts. Do not send events to `analytics.amplitude.com` (web app). Official HTTP V2 puts `api_key` in JSON/form body; OfficialApiNode also sends it as the query name `api_key`. Export (`GET /api/2/export`) and Taxonomy (`GET /api/2/taxonomy/event`) live on `amplitude.com` / `analytics.eu.amplitude.com`. Do not put `api_key` or `secret_key` on INPUT.
+identify
+Identify. Method POST. Path /identify. The call requires identification. Body fields: api_key and identification. The body is sent as application/x-www-form-urlencoded.
 
-## Ports
+group.identify
+Group.identify. Method POST. Path /groupidentify. The call requires identification. Body fields: api_key and identification. The body is sent as application/x-www-form-urlencoded.
 
-`input` / `output` only. Failures raise a BPMN error (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted.
+event.batch
+Event.batch. Method POST. Path /batch. The call requires events. Body fields: api_key, events, and options. The body is sent as application/json.
 
-## Legal
+export.download
+Export.download. Method GET. Path /api/2/export. The call requires start and end. Query fields: start and end.
 
-- Minimize fields sent and retained. Customer owns the vendor account and is the controller of any personal data. Never log secrets, tokens, or raw PII values.
-- Amplitude terms/DPA apply to the customer project. EU residency requires EU hosts. Identifiers in events are quasi-PII.
-- Official API only. Do not scrape the vendor dashboard.
+taxonomy.list
+Taxonomy.list. Method GET. Path /api/2/taxonomy/event. Query fields: showDeleted.
+
+Input port: input
+
+This port is required. Send one object. Per-operation fields. Do not put secrets here. Set operation to override config.
+
+operation
+When this is not empty, it overrides the setting. Accepted catalog verb.
+Optional.
+Allowed values: event.track, identify, group.identify, event.batch, export.download, or taxonomy.list. Default is event.track.
+
+events
+Array of Amplitude event objects (event_type + user_id and/or device_id). HTTP V2: keep under 1 MB and prefer ≤10 events.
+Optional.
+Allowed values: an object. Default is an empty object.
+
+options
+HTTP V2 options object (e.g. min_id_length).
+Optional.
+Allowed values: an object. Default is an empty object.
+
+identification
+Identify/groupidentify payload (user_id/device_id or group_type/group_value + user_properties/group_properties).
+Optional.
+Allowed values: an object. Default is an empty object.
+
+start
+Export first hour YYYYMMDDTHH (UTC upload time).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+end
+Export last hour YYYYMMDDTHH; max span 365 days.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+showDeleted
+Query-string parameter showDeleted for operation: taxonomy.list.
+Optional.
+Allowed values: yes or no. Default is no.
+
+Output port: output
+
+This port is required. You receive one object. Success: status=ok, http_status, data (provider JSON). A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
+
+data
+Provider JSON body. Minimize retained PII.
+Optional.
+Allowed values: an object. Default is an empty object.
+
+Settings
+
+operation
+Default operation when input.operation is blank. Accepted values: event.track, identify, group.identify, event.batch, export.download, taxonomy.list.
+Required.
+Allowed values: event.track, identify, group.identify, event.batch, export.download, or taxonomy.list. Default is event.track.
+
+Api Key
+Project API key (query api_key). Never log.
+Required.
+Allowed values: the secret value.
+
+Server Zone
+Project residency. Packaged baseUrl is US api2.amplitude.com. EU ingest is api.eu.amplitude.com; EU analytics is analytics.eu.amplitude.com.
+Optional.
+Allowed values: us or eu. Default is us.
+
+Export Basic token
+Base64(api_key:secret_key) for Export/Taxonomy HTTP Basic. Precompute locally; extra headers send Authorization: Basic {basic_token} on those ops only (ingest still uses query api_key). Never log. https://amplitude.com/docs/apis/analytics/export
+Optional.
+Allowed values: the secret value. Leave it empty when you do not need it.
+
+Timeout Seconds
+Per-request HTTP timeout. Positive number; <=0 to 25. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

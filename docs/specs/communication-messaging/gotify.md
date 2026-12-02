@@ -1,126 +1,130 @@
-# Gotify
+GOTIFY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/gotify/`
-- **Researched:** 2026-08-20
-- **Official API:** Gotify REST-API 2.1.0 (OpenAPI/Swagger on gotify/server)
-- **Docs:** https://gotify.net/api-docs · push https://gotify.net/docs/pushmsg · extras https://gotify.net/docs/msgextras · spec https://github.com/gotify/server/blob/master/docs/spec.json
-- **Auth:** api_key — secret bindings: `app_token` (send) and `client_token` (read / stream)
+What this node is for
+Gotify via the official Gotify REST API. Base https://.
 
-## Scope
+How it works
+Docs: https://gotify.net/api-docs. Self-hosted. app_token sends; listing may require a
+client token (same header). Customer owns the server. this node (api_spec.json). OUTPUT
+is {status,http_status,data} or {error}. Inbound provider events are BPMN message events
+(operation listen), not a Webhook node. The host comes from the settings, because the
+definition does not fix a single address. The app_token setting is sent in the
+X-Gotify-Key header. If timeout_seconds is empty, the call waits 25 seconds. Each
+operation does one call. The public Gotify API also accepts the token as a query
+parameter or as Authorization Bearer, and it documents applications, users, and a
+websocket stream. This node sends the X-Gotify-Key header and only creates, lists, and
+deletes messages.
 
-One node for a **customer-hosted Gotify server**. There is no public multi-tenant SaaS comparable to ntfy.sh; `base_url` is always the operator’s origin.
+create-message
+Sends POST {host}/message. This call needs message.
 
-Two token kinds (official):
+list-messages
+Sends GET {host}/message. This call has no required input fields of its own.
 
-- **`appToken`**: applications **send** messages (`POST /message`). Tokens typically start with `A`. Shown once on create/rotate (Gotify 3+).
-- **`clientToken`**: clients **read**, delete, and **stream** (`GET /message`, `DELETE /message/{id}`, WebSocket `/stream`). Tokens typically start with `C`.
+delete-message
+Sends DELETE {host}/message/{id}. This call needs id.
 
-Send with `X-Gotify-Key: {app_token}` (or `Authorization: Bearer`, or `?token=` — prefer header). List/delete/listen require `client_token`. Using an app token on GET `/message` fails.
+Input port: input
+This port is required. One Gotify operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. Example:
+{"operation":"create-message"}.
 
-**`listen` is in scope.** Official `GET /stream` is a WebSocket (`operationId: streamMessages`) that returns newly created messages as JSON. Catalog seed omitted `listen`; add it because the stream is documented. Prefer `X-Gotify-Key` / `Authorization` on the handshake — **do not** put the client token in the WebSocket URL query if headers work (query `token=` is documented but leaks in logs).
+operation
+Which official call to run. EXACT values: create-message, list-messages, delete-message.
+listen / send-and-wait are kind:ingress, the handler does not open a socket; use a BPMN
+message start/catch/boundary event. Example: first verb.
+This field is required. The default is create-message.
+Allowed values: any text.
 
-Gotify does **not** upload binary attachments on `POST /message`. Images on notifications are extras: `client::notification.bigImageUrl` (HTTPS URL). Platform type `file` is accepted only when the runtime can supply a fetchable HTTPS URL for that ref; otherwise require `image_url`. Never POST file bytes as the message body.
+message
+Notification body. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-## Operations (`operation` config values)
+title
+Optional title. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `create-message` | POST | `/message` | Send (app token). JSON body; `message` required |
-| `list-messages` | GET | `/message` | History (client token). `limit` 1–200, `since` |
-| `delete-message` | DELETE | `/message/{id}` | Delete one message (client token) |
-| `listen` | WebSocket | `/stream` | Real-time new messages (client token) |
+priority
+Gotify priority integer. Purpose: operation input. Omit when unused.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-Do not expose `DELETE /message` (delete **all**) as an operation.
+id
+Message id for delete-message. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-## Configuration parameters
+extras
+Request-body parameter extras for operation: create-message.
+This field is optional.
+Allowed values: any text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `create-message` | no | Chooses the row above |
-| `base_url` | string | yes | empty | no | Gotify origin, e.g. `https://push.example.com`. No trailing slash. HTTPS default |
-| `app_token` | password | `create-message` | empty | yes | Application token. Header `X-Gotify-Key` |
-| `client_token` | password | list / delete / listen | empty | yes | Client token. Header `X-Gotify-Key` |
-| `allow_insecure_http` | boolean | no | `false` | no | Permit `http://` on a private host only |
-| `timeout_seconds` | number | no | `25` | no | REST timeout |
-| `listen_idle_seconds` | number | no | `300` | no | Stream idle cap. Floor 30, cap 3600 |
+limit
+Query-string parameter limit for operation: list-messages.
+This field is optional.
+Allowed values: a number.
 
-SSRF: same posture as other customer-URL nodes — https only unless opted in; block metadata IPs; `Redirect.NEVER`.
+since
+Query-string parameter since for operation: list-messages.
+This field is optional.
+Allowed values: any text.
 
-## Ports
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Ingress
+operations return a message telling the operator to use a BPMN message event. Secrets
+never appear. Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | No tokens |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No tokens |
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none.
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-## Input fields (by operation)
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-### `operation = create-message`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message` | string | yes | Body. Markdown allowed by the API; default extras display `text/plain` to reduce injection |
-| `title` | string | no | Title |
-| `priority` | number | no | Client presentation (Android sound). Typical 0–10; omit → application default |
-| `content_type` | string | no | `text/plain` (default) or `text/markdown` → extras `client::display.contentType` |
-| `click_url` | string | no | extras `client::notification.click.url` |
-| `image_url` | string | no | extras `client::notification.bigImageUrl` (HTTPS URL) |
-| `image` | file | no | Only if the file ref resolves to a public HTTPS URL; mapped to `bigImageUrl`. Else `{ error }` instructing to use `image_url`. Never upload bytes to Gotify |
-| `extras` | object | no | Merged last. Keys `namespace::action`. Reserved: `client::*`, `android::*`, `ios::*`, `server::*` |
+Operation
+Default operation when INPUT omits operation. EXACT: create-message, list-messages,
+delete-message. listen/send-and-wait instruct the operator to use BPMN message events.
+This setting is required. The default is create-message.
+Allowed values: create-message, list-messages, or delete-message.
 
-POST `Content-Type: application/json` (extras are **rejected** on multipart/form).
+App token
+Stored name: app_token. Gotify application token (X-Gotify-Key) for create-message. Use
+a client token to list/delete. StudioQuack secret. Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
 
-### `operation = list-messages`
+host
+Gotify host (no scheme), e.g. gotify.example.com.
+This setting is required.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | 1–200, default 100 |
-| `since` | number | no | Return messages with id **less than** this (paging) |
+Default priority
+Stored name: priority. Default message priority 0 to 10 when INPUT priority is empty.
+create-message.
+This setting is optional. The default is 0.
+Allowed values: a number.
 
-### `operation = delete-message`
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Message id |
-
-### `operation = listen`
-
-No required input. Optional `listen_idle_seconds` override. Emit each WebSocket JSON message that is a Gotify `Message` (id, appid, message, title, priority, extras, date). Connection stays open until idle timeout or cancel.
-
-## Output fields (by operation)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `id` | number | create / listen | Message id |
-| `appid` | number | when present | Application id |
-| `title` | string | when present | |
-| `message` | string | when present | |
-| `priority` | number | when present | |
-| `extras` | object | when present | |
-| `date` | string | when present | |
-| `messages` | array | `list-messages` | Page of messages |
-| `paging` | object | list | Provider `PagedMessages.paging` (`limit`, `next`, `since`, `size`) |
-| `error` | string | failure | `error` / `errorDescription` from Gotify JSON. Tokens redacted |
-| `http_status` | number | HTTP error | 401 missing/wrong token |
-| `retry_after_seconds` | number | 5xx / timeout | 30 |
-
-## Legal
-
-- Server license MIT. Operator hosts Gotify and is the controller for stored messages.
-- No Gotify, Inc. ToS URL; comply with the operator’s deployment policy and any user-facing notice.
-- Message bodies, titles, and extras URLs may be PII. Do not log them. Client tokens can read **all** of that user’s messages.
-- Markdown extras can fetch remote images (`![](url)`); prefer `text/plain` for untrusted interpolation (official extras warning).
-
-## Implementation notes
-
-- JDK `HttpClient` only. Header `X-Gotify-Key` with the token for that operation. `Accept: application/json`. `User-Agent: StudioQuack/1.0`.
-- Pick token by operation: create → `app_token`; else `client_token`. Wrong kind → clear `{ error }` before HTTP when the prefix is obviously wrong (`A` vs `C`) **or** after 401 from the server.
-- Listen: WebSocket upgrade to `{base_url}/stream`. If the builder cannot set headers, `?token=` is the documented fallback — still redact the URL in logs.
-- Body cap **1_000_000** on list. Timeout 25 s REST.
-- 4xx `{ error }` from `{ "error", "errorCode", "errorDescription" }`. Do not retry 4xx.
-- **Do not build:** application/client/user admin CRUD, plugins, `DELETE /message` (all), basic-auth user login for sending (tokens only).
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

@@ -1,209 +1,399 @@
-# LinkedIn Ads
+LINKEDIN ADS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/linkedin-ads/`
-- **Researched:** 2026-08-20
-- **Official API:** LinkedIn Marketing API Program, version header **`202608`** (August 2026)
-- **Docs:** https://learn.microsoft.com/en-us/linkedin/marketing/?view=li-lms-2026-08 · Versioning: https://learn.microsoft.com/en-us/linkedin/marketing/versioning?view=li-lms-2026-08 · Data storage: https://learn.microsoft.com/en-us/linkedin/marketing/data-storage-requirements?view=li-lms-2026-08
-- **Auth:** oauth2 — secret bindings: `client_secret`, refresh/access tokens (daemon-held)
+What this node is for
 
-## Scope
+Official LinkedIn Marketing API on https://api.linkedin.com/rest/. NOT social share.
+Bearer oauth_access_token. extraHeaders send Linkedin-Version: 202608 and
+X-Restli-Protocol-Version: 2.0.0
+(https://learn.microsoft.com/en-us/linkedin/marketing/versioning?view=li-lms-2026-08).
 
-One **ads** node for the LinkedIn Marketing API on `https://api.linkedin.com/rest/`. This is **not** the LinkedIn share / social / community-management node (those stay on `/v2/` consumer APIs). Access is a **partner program** (Marketing Developer Platform / ads products on the LinkedIn developer portal). Every call must send `Linkedin-Version: 202608` and `X-Restli-Protocol-Version: 2.0.0`. Missing version header → error (LinkedIn does not default to latest). Version `202508` sunsets **2026-08-17**.
+How it works
 
-Lead Sync (`leadForms`, `leadFormResponses`, `leadNotifications`) is a **separate program** from Advertising API; `r_ads` / `rw_ads` cannot retrieve leads.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the Access token on the Authorization header, with the prefix Bearer.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `account.list` | GET | `/adAccounts` | List ad accounts the member can access |
-| `campaign.create` | POST | `/adAccounts/{adAccountId}/adCampaigns` | Create campaign |
-| `campaign.get` | GET | `/adAccounts/{adAccountId}/adCampaigns/{campaignId}` | Fetch one campaign |
-| `campaign.list` | GET | `/adAccounts/{adAccountId}/adCampaigns` | List/search campaigns |
-| `campaign.update` | POST | `/adAccounts/{adAccountId}/adCampaigns/{campaignId}` | Partial update (Rest.li) |
-| `creative.create` | POST | `/adAccounts/{adAccountId}/creatives` | Create creative |
-| `creative.list` | GET | `/adAccounts/{adAccountId}/creatives` | List creatives |
-| `analytics.get` | GET | `/adAnalytics?q=analytics&…` | Spend/impressions/clicks. Use query tunneling if URL > max. |
-| `audience.create` | POST | `/dmpSegments` | Empty DMP segment (`rw_dmp_segments`, Audiences program — **not** auto-granted with ads). Max 1,000 segments/account. |
-| `leadForm.list` | GET | `/leadForms` | List forms (Advertising API; **not** lead responses) |
-| `lead.get` | GET | `/leadFormResponses` | Fetch submissions — **Lead Sync** permission required |
-| `conversion.upload` | POST | `/conversionEvents` (stream) and/or `/conversions` (rule) | Conversions API |
-| `trigger.lead` | POST | `/leadNotifications` | Webhook subscription for new leads (Lead Sync) |
+Calls go to https://api.linkedin.com/rest.
 
-## Configuration parameters
+Every call also sends Linkedin-Version set to 202608 and X-Restli-Protocol-Version set
+to 2.0.0.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `account.list` | no | Chooses the row above |
-| `client_id` | string | yes | empty | no | LinkedIn app client id |
-| `client_secret` | password | yes | empty | yes | App secret |
-| `oauth_access_token` | password | yes | empty | yes | Member access token with ads scopes |
-| `ad_account_id` | string | no | empty | no | Numeric account id used in paths (`sponsoredAccount` URN built as `urn:li:sponsoredAccount:{id}`) |
-| `linkedin_version` | string | no | `202608` | no | `Linkedin-Version` YYYYMM. Must not be sunset. |
-| `timeout_seconds` | number | no | `30` | no | Floor 1 s. Analytics may need more. |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-Required ads scopes typically include `r_ads` / `rw_ads` and `r_ads_reporting`. Lead ops need Lead Sync scopes (`r_ads_leadgen_automation` family as published on the Lead Sync page).
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-FUNCTION ports: none.
+Operations
 
-## Input fields (by operation)
+account.list
+List ad accounts the member can access. The node calls GET
+https://api.linkedin.com/rest/adAccounts. The query string includes count, start, and q.
 
-### `operation = account.list`
+campaign.create
+Create campaign. The node calls POST
+https://api.linkedin.com/rest/adAccounts/{ad_account_id}/adCampaigns. Text in braces is
+filled from the setting or the input field with that name. Required: ad_account_id,
+name, type, campaignGroup, costType, runSchedule, and targetingCriteria. The body also
+includes unitCost, objectiveType, and locale when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `count` | number | no | Page size |
-| `start` | number | no | Offset |
+campaign.get
+Fetch one campaign. The node calls GET
+https://api.linkedin.com/rest/adAccounts/{ad_account_id}/adCampaigns/{campaign_id}. Text
+in braces is filled from the setting or the input field with that name. Required:
+ad_account_id and campaign_id.
 
-### `operation = campaign.create`
+campaign.list
+List/search campaigns. The node calls GET
+https://api.linkedin.com/rest/adAccounts/{ad_account_id}/adCampaigns. Text in braces is
+filled from the setting or the input field with that name. Required: ad_account_id. The
+query string includes count, start, and q.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_account_id` | string | yes unless config | Account id |
-| `name` | string | yes | Campaign name |
-| `type` | string | yes | e.g. `SPONSORED_UPDATES` |
-| `campaign_group` | string | yes | `urn:li:sponsoredCampaignGroup:…` |
-| `cost_type` | string | yes | e.g. `CPC` |
-| `run_schedule` | object | yes | `{ start, end }` epoch ms as documented |
-| `targeting_criteria` | object | yes | Rest.li targeting |
-| `unit_cost` | object | no | `{ amount, currencyCode }` |
-| `objective_type` | string | no | e.g. `LEAD_GENERATION` |
-| `locale` | object | no | `{ country, language }` |
+campaign.update
+Partial update (Rest.li). The node calls POST
+https://api.linkedin.com/rest/adAccounts/{ad_account_id}/adCampaigns/{campaign_id}. Text
+in braces is filled from the setting or the input field with that name. Required:
+ad_account_id, campaign_id, and patch.
 
-### `operation = campaign.get` | `campaign.update`
+creative.create
+Create creative. The node calls POST
+https://api.linkedin.com/rest/adAccounts/{ad_account_id}/creatives. Text in braces is
+filled from the setting or the input field with that name. Required: ad_account_id,
+campaign, and content. The body also includes status when those values are set.
+Placement: status is placed at intendedStatus.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_account_id` | string | yes unless config | Account |
-| `campaign_id` | string | yes | Campaign id |
-| `patch` | object | update | Fields to change |
+creative.list
+List creatives. The node calls GET
+https://api.linkedin.com/rest/adAccounts/{ad_account_id}/creatives. Text in braces is
+filled from the setting or the input field with that name. Required: ad_account_id. The
+query string includes count and start.
 
-### `operation = campaign.list`
+analytics.get
+Spend/impressions/clicks. Use query tunneling if URL > max. The node calls GET
+https://api.linkedin.com/rest/adAnalytics. Required: q, pivot, and timeGranularity. The
+query string includes q, pivot, timeGranularity, fields, accounts, campaigns, and
+dateRange.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_account_id` | string | yes unless config | Account |
-| `search` | object | no | Finder/search query as documented |
-| `count` | number | no | Page size |
-| `start` | number | no | Offset |
+audience.create
+Empty DMP segment (rw_dmp_segments, Audiences program, not auto-granted with ads). Max
+1, 000 segments/account. The node calls POST https://api.linkedin.com/rest/dmpSegments.
+Required: name, type, account, and sourcePlatform. The body also includes destinations
+when those values are set.
 
-### `operation = creative.create`
+leadForm.list
+List forms (Advertising API; not lead responses). The node calls GET
+https://api.linkedin.com/rest/leadForms. Required: owner. The query string includes q,
+owner, count, and start.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_account_id` | string | yes unless config | Account |
-| `campaign` | string | yes | `urn:li:sponsoredCampaign:…` |
-| `type` | string | yes | e.g. `TEXT_AD` |
-| `status` | string | no | `ACTIVE` / `PAUSED` |
-| `variables` | object | yes | Creative payload (`clickUri`, text/title, …) |
+lead.get
+Fetch submissions, Lead Sync permission required. The node calls GET
+https://api.linkedin.com/rest/leadFormResponses. Required: account. The query string
+includes q, account, form, count, and start.
 
-### `operation = creative.list`
+conversion.upload
+Conversions API. The node calls POST https://api.linkedin.com/rest/conversionEvents.
+Required: conversion, conversionHappenedAt, and user. The body also includes eventId
+when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_account_id` | string | yes unless config | Account |
-| `count` | number | no | Page size |
-| `start` | number | no | Offset |
+trigger.lead
+Lead (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = analytics.get`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `accounts` | array | no | Account URNs |
-| `campaigns` | array | no | Campaign URNs |
-| `date_range_start` | object | yes | `{ year, month, day }` |
-| `date_range_end` | object | no | End date |
-| `time_granularity` | string | yes | e.g. `DAILY` / `MONTHLY` |
-| `pivot` | string | yes | e.g. `CAMPAIGN` / `CREATIVE` |
-| `fields` | array | no | Metric names (max 20). Default may be impressions+clicks only. |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put oauth_access_token here. ad_account_id may come from
+config.
 
-If the encoded GET URL is long, POST the query with `X-HTTP-Method-Override: GET` and `Content-Type: application/x-www-form-urlencoded` (query tunneling).
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: account.list (Account List), campaign.create (Campaign Create),
+campaign.get (Campaign Get), campaign.list (Campaign List), campaign.update (Campaign
+Update), creative.create (Creative Create), creative.list (Creative List), analytics.get
+(Analytics Get), audience.create (Audience Create), leadForm.list (LeadForm List),
+lead.get (Lead Get), conversion.upload (Conversion Upload), trigger.lead (Lead
+(Incoming)). Default is account.list.
 
-### `operation = audience.create`
+ad_account_id
+Sponsored account URN or id. Path adAccounts/{ad_account_id}. Also config. Example:
+123456. Required for campaign.create, campaign.get, campaign.list, campaign.update,
+creative.create, and creative.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_account_id` | string | yes unless config | Account |
-| `name` | string | yes | Segment name |
-| `account` | string | yes | `urn:li:sponsoredAccount:…` |
-| `type` | string | yes | `USER` \| `COMPANY` \| list-upload types |
-| `source_platform` | string | yes | LinkedIn-assigned ENUM: `DIRECT_API` / `AGENCY_API` / `PARTNER_API` / `LIST_UPLOAD` |
-| `description` | string | no | Description |
+count
+Page size. Used when the operation is account.list, campaign.list, creative.list,
+leadForm.list, and lead.get.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-### `operation = leadForm.list`
+start
+Offset. Used when the operation is account.list, campaign.list, creative.list,
+leadForm.list, and lead.get.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `owner` | string | yes | Organization or ad account URN as required by Lead Forms finder |
+q
+Rest.li finder (e.g. analytics). Required for analytics.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = lead.get`
+name
+Campaign or audience name. campaign.create and audience.create. Required for
+campaign.create and audience.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `account` | string | yes | `urn:li:sponsoredAccount:…` |
-| `form` | string | no | `urn:li:adForm:…` |
-| `count` | number | no | Page size |
-| `start` | number | no | Offset |
+type
+Campaign type on campaign.create (SPONSORED_UPDATES, TEXT_AD,.) or DMP segment content
+type on audience.create (USER, COMPANY, USER_LIST_UPLOAD, COMPANY_LIST_UPLOAD). Example:
+USER. Required for campaign.create and audience.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = conversion.upload`
+campaignGroup
+Campaign group URN for campaign.create. Official campaignGroup. Required for
+campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `conversion` | string | yes | Conversion URN / rule |
-| `conversion_happened_at` | number | yes | Epoch ms |
-| `user` | object | yes | Matched identifiers as Conversions API documents (hash emails per LinkedIn rules) |
-| `event_id` | string | no | Dedup |
+costType
+campaign.create costType. Required for campaign.create.
+Optional. The value is text.
+Allowed values: typical: CPM, CPC, CPV. Leave it empty to omit it.
 
-### `operation = trigger.lead`
+runSchedule
+Official runSchedule {start, end} epoch ms for campaign.create. Required for
+campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `webhook_url` | string | yes | StudioQuack message-event ingress |
-| `owner` | string | yes | Organization / account URN for notifications |
+targetingCriteria
+Official targetingCriteria for campaign.create. Required for campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-## Output fields (by operation)
+unitCost
+Official unitCost {amount, currencyCode} for campaign.create. Used when the operation is
+campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | create | Rest.li id from `x-restli-id` |
-| `elements` | array | list/analytics | `elements` array |
-| `paging` | object | list | `start`, `count`, links |
-| `resource` | object | get | Entity JSON (capped) |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx | Honor `Retry-After` |
+objectiveType
+campaign.create objectiveType. Example: WEBSITE_VISIT, BRAND_AWARENESS. Used when the
+operation is campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+locale
+Official locale {country, language} for campaign.create. Used when the operation is
+campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-- Marketing API terms: https://www.linkedin.com/legal/l/marketing-api-terms
-- Partner terms: https://business.linkedin.com/marketing-solutions/marketing-partners/become-a-partner/marketing-developer-program/terms-and-conditions
-- **Data storage (must honor; more restrictive wins):**
-  - Ad/org IDs and URNs: no duration cap
-  - Ad account admin/reporting (non-member-level): **1 year**
-  - Lead gen **response** data: no duration cap, but **only on behalf of the authorized client**; no multi-account lead database; no commingling to append profiles
-  - Other members’ profile data (not lead form, not the authenticated member): **24-hour cache only, do not store**
-  - Members’ social activity: **48 hours**
-- Do not implement organic share/posting here.
-- Leads and conversion identifiers are PII. Caller owns consent. Customer owns the ad account.
-- Never log OAuth tokens, member emails, or lead answers.
+campaign_id
+Campaign id path for campaign.get and campaign.update. Required for campaign.get and
+campaign.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+patch
+Rest.li patch {patch: {$set:.}} for campaign.update. Required for campaign.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Headers: `Authorization: Bearer`, `Linkedin-Version: 202608`, `X-Restli-Protocol-Version: 2.0.0`, `Content-Type: application/json`.
-- Empty token → `{ error }` no HTTP. 403 when the member lacks the ad-account role.
-- Response cap **1_000_000** bytes. Timeout default 30 s.
-- 429 `SEGMENT_LIMIT_EXCEEDED` on DMP create → `{ error }` without retry loop.
-- Logs: operation, version, account id, http_status, sizes — never tokens or lead payloads.
+campaign
+Creative campaign URN for creative.create. urn:li:sponsoredCampaign:. Required for
+creative.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-`audience.create` path `POST /dmpSegments` verified on matched-audiences docs. Requires **Audiences** partner approval + `rw_dmp_segments`. Streaming users: `/dmpSegments/{id}/users` (600 req/user/min as of 2022-10-31) — not a catalog op. Numeric global ads QPS is portal-specific — honor 429.
+status
+Status: campaign status, or the creative intendedStatus on creative.create. Example:
+ACTIVE. Used when the operation is creative.create. On creative.create the node places
+it at intendedStatus.
+Optional. The value is text.
+Allowed values: ACTIVE, PAUSED, DRAFT. Leave it empty to omit it.
+
+content
+Creative content for creative.create (Creatives API; replaces the retired adCreativesV2
+variables). Reference an existing post/share or inline ad content. Example:
+{"reference":"urn:li:share:7012345678901234567"}. Required for creative.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+pivot
+Analytics pivot e.g. CAMPAIGN. e.g. CAMPAIGN and CREATIVE. Required for analytics.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+timeGranularity
+DAILY and MONTHLY. Required for analytics.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+fields
+Metric names (max 20). Default may be impressions+clicks only. Used when the operation
+is analytics.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+accounts
+Account URNs for analytics. Used when the operation is analytics.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+campaigns
+Campaign URNs for analytics. Used when the operation is analytics.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+dateRange
+Analytics date range as the API documents. Used when the operation is analytics.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+account
+urn:li:sponsoredAccount:. (leads/audience). Required for audience.create and lead.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+sourcePlatform
+Where audience profiles come from, required by audience.create (POST /dmpSegments).
+Example: DIRECT_API. Required for audience.create.
+Optional. The value is text.
+Allowed values: DIRECT_API, AGENCY_API, PARTNER_API, LIST_UPLOAD (LIST_UPLOAD with
+_LIST_UPLOAD types). Leave it empty to omit it.
+
+destinations
+DMP destinations. Used when the operation is audience.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+owner
+Lead form owner URN. Organization or ad account URN as required by Lead Forms finder.
+Organization and account URN for notifications. Required for leadForm.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+form
+urn:li:adForm:. Used when the operation is lead.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+conversion
+Conversion URN for conversion.upload. Conversion URN and rule. Required for
+conversion.upload.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+conversionHappenedAt
+Event time epoch ms for conversion.upload. Required for conversion.upload.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+user
+User identifiers for conversion.upload. Official user. Required for conversion.upload.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+eventId
+Idempotency id for conversion.upload. Used when the operation is conversion.upload.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+ACTIVE and PAUSED. ok.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code. Provider status.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Do not log emails, phones, or secrets.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.lead reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: account.list (Account List), campaign.create (Campaign Create),
+campaign.get (Campaign Get), campaign.list (Campaign List), campaign.update (Campaign
+Update), creative.create (Creative Create), creative.list (Creative List), analytics.get
+(Analytics Get), audience.create (Audience Create), leadForm.list (LeadForm List),
+lead.get (Lead Get), conversion.upload (Conversion Upload), trigger.lead (Lead
+(Incoming)). Default is account.list.
+
+Access token
+Stored as oauth_access_token. LinkedIn member access token with ads scopes. Sent as
+Authorization: Bearer. Do not put it on the input. Engine must send Linkedin-Version:
+202608. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Ad account id
+Stored as ad_account_id. Numeric sponsored account id used in paths when input omits it.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 30.
+Analytics may need more.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

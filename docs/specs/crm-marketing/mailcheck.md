@@ -1,119 +1,121 @@
-# Mailcheck
+MAILCHECK
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/mailcheck/`
-- **Researched:** 2026-08-20
-- **Official API:** UserCheck email lookup (MailCheck.ai rebrand) `GET /email/{email}`
-- **Docs:** https://www.usercheck.com/docs/api/email-endpoint · Rebrand: https://www.usercheck.com/rebrand · Quickstart: https://www.usercheck.com/docs/get-started/quickstart
-- **Auth:** api_key — secret binding: `api_key` (header `Authorization: Bearer`)
+What this node is for
 
-## Scope
+Official UserCheck REST (Mailcheck.ai rebrand). GET /email/{email} and GET
+/domain/{domain} at https://api.usercheck.com. MX/disposable signals only, not a mailbox
+inbox.
 
-One node that checks whether an address is **disposable** and whether the domain has **MX**. Catalog scope is MX/disposable only — do not build Gates, webhooks, blocklists, or domain-only lookup as extra operations. MailCheck.ai rebranded to **UserCheck**; official host is `https://api.usercheck.com`. `https://api.mailcheck.ai` is forwarded **for a limited time** — new work must call `api.usercheck.com`. This is not inbox delivery verification and not SMTP probe.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `email.check` | GET | `/email/{email}` | MX + disposable (and related signals). Query `include_mx=true` (default). |
+The node sends the API key on the Authorization header, with the prefix Bearer.
 
-Base origin: `https://api.usercheck.com`. Path-encode the email.
+Calls go to https://api.usercheck.com.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `email.check` | no | Only `email.check` |
-| `api_key` | password | yes | empty | yes | UserCheck API key. Bearer. Never on INPUT. |
-| `include_mx` | boolean | no | `true` | no | Default MX lookup. `false` omits `mx` / `mx_records`. |
-| `timeout_seconds` | number | no | `20` | no | Floor 1 s. |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-Unauthenticated free tier is 60 req/h; signed-up free plan is 1,000 credits/month and 120 req/h (rebrand page). Always send the key.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Ports
+Operations
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — `email` | No secrets |
-| `output` | OUTPUT | object — `{ status, mx, disposable, … }` or `{ error }` | Do not log the email |
+email.check
+MX + disposable (and related signals). Query include_mx=true (default). The node calls
+GET https://api.usercheck.com/email/{email}. Text in braces is filled from the setting
+or the input field with that name. Required: email.
 
-FUNCTION ports: none.
+domain.check
+The node calls GET https://api.usercheck.com/domain/{domain}. Text in braces is filled
+from the setting or the input field with that name. Required: domain.
 
-## What this node does not call
+Input port: input
 
-- `GET /domain/{domain}` — domain-only. Catalog is email MX/disposable.
-- Gates (`/gates`) — dashboard allow/block engine.
-- Blocklist admin, webhooks, credits admin.
+This port is required. Send one object.
+Per-operation fields. email.check requires email. domain.check requires domain. Do not
+put api_key here.
 
-Those exist on UserCheck; they are out of scope.
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: email.check and domain.check. Default is email.check.
 
-## Input fields (by operation)
+email
+Email to verify for email.check. Path /email/{email}. Example: ada@example.com. Required
+for email.check.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = email.check`
+domain
+Domain to verify for domain.check. Path /domain/{domain}. Example: example.com. Required
+for domain.check.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Address to check. Trim; must contain `@`. Empty → `{ error }` no HTTP. |
-| `include_mx` | boolean | no | Overrides config. Default true. |
-| `wait` | string | no | Pro only: comma-separated `domain_age_in_days`, `domain_authority`. Omit on free plans. |
+Output port: output
 
-Path-encode the address (`@` → `%40`). Do not put the email in query string except `include_mx` / `wait`.
+You receive one object. Success: status=ok, http_status, data (provider JSON).
 
-### HTTP mapping
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
 
-`GET https://api.usercheck.com/email/{urlencoded-email}?include_mx=true`
+http_status
+Upstream status code. 400 invalid email, 429 rate limit.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-400 body: `{ "status": 400, "error": "The email address is invalid." }`
+data
+Provider JSON (disposable, mx, etc.).
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-429 body: `{ "status": 429, "error": "Too many requests" }`
+Settings
 
-MX `true` does **not** mean the mailbox exists; it means the domain publishes MX. Disposable providers often have valid MX (UserCheck quickstart: Mailinator).
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-## Output fields (by operation)
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: email.check and domain.check. Default is email.check.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `mx` | boolean | when `include_mx` not false | Domain has MX (`null` if DNS incomplete) |
-| `disposable` | boolean | 2xx | Disposable domain **or** disposable address on a legit domain |
-| `domain` | string | 2xx | Normalized domain (punycode) |
-| `normalized_email` | string | 2xx | Identity key (tags stripped). **Send mail to submitted `email`, not this.** |
-| `mx_records` | array | when MX included | `{ hostname, priority }` |
-| `public_domain` | boolean | 2xx | Gmail/Outlook-class |
-| `relay_domain` | boolean | 2xx | Forwarding/relay |
-| `role_account` | boolean | 2xx | `admin@` / `support@` style |
-| `spam` | boolean | 2xx | Spam-associated domain |
-| `did_you_mean` | string | when present | Typo suggestion |
-| `signals` | object | 2xx | Full provider JSON (capped). Do not log. |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | 400 invalid email, 429 rate limit |
-| `retry_after_seconds` | number | 429 / 5xx | Honor `Retry-After` if present; else 60 on 429 |
+API key
+Stored as api_key. UserCheck API key. Sent as Authorization: Bearer. Do not put it on
+the input. Dashboard: https://app.usercheck.com/. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
 
-Do not expose Pro-only fields (`domain_authority`, `blocklisted`, `disposable_provider`) as required outputs; pass through inside `signals` when present.
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
 
-## Legal
+When the call fails
 
-- Rebrand / migrate: https://www.usercheck.com/rebrand
-- Email endpoint: https://www.usercheck.com/docs/api/email-endpoint
-- Caller supplies the address (typically from a form they operate). Checking an email is PII minimization: store `disposable`/`mx` booleans, not extra profile enrichment, unless the workflow needs them.
-- Customer owns the UserCheck account. Never log the API key or the raw email.
-- Official-API-first: no SMTP open-relay probes, no scrape of mailbox providers.
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
 
-Rate limits (rebrand page, 2026-08-20): unauthenticated 60/h; free keyed 120/h and 1,000/month; Pro 10,000/h and 500,000/month. Confirm live in the dashboard.
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
 
-## Implementation notes
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- `GET https://api.usercheck.com/email/{urlencoded-email}?include_mx=true|false`
-- Header `Authorization: Bearer {api_key}`. Empty key → `{ error }` no HTTP.
-- Response cap **100_000** bytes (payload is small). Timeout default 20 s.
-- 400 `{ "status": 400, "error": "The email address is invalid." }` → `{ error }` no retry.
-- 429 `{ "status": 429, "error": "Too many requests" }` → `{ error, http_status: 429, retry_after_seconds }`. Do not auto-retry inside the handler.
-- Handler logs `disposable` and `mx` booleans only — never the address string, the Bearer token, or `mx_records` hostnames.
+Rate limited means the vendor is throttling the account. Wait, then try again.
 
-Credits: each email lookup consumes plan credits (see https://www.usercheck.com/docs/get-started/credits). Free keyed plan: 1,000/month. Do not batch-check harvested lists without a lawful basis.
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
 
-`alias` in the JSON is **deprecated** by UserCheck; compare `email` vs `normalized_email` instead.
-
-**UNVERIFIED:** remaining lifetime of `api.mailcheck.ai` forwarding. Do not depend on it. Live credit prices may change — read the credits page at implement time.
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

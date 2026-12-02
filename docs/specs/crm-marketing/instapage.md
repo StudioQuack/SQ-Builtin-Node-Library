@@ -1,124 +1,125 @@
-# Instapage
+INSTAPAGE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/instapage/`
-- **Researched:** 2026-08-20
-- **Official API:** Instapage Public API **v1** (`api.instapage.com`). Changelog newest entry **2026-06-10**.
-- **Docs:** https://devdocs.instapage.com/
-- **Auth:** bearer personal API token — secret binding: `api_token`. Header `Authorization: Bearer`.
+What this node is for
 
-## Scope
+Instapage inbound form-submit webhook ingress. Single listen operation (trigger.listen);
+no Instapage REST write surface on this node. Inbound webhooks: selecting the listen
+operation (trigger.listen) via webhook_key (the webhook key) + provider
+signing/verification config (webhook_secret, webhook_header_name) blocks the input port
+and compiles as a webhook-triggered Message Start (or binds to any Activity's MESSAGE
+Boundary Event).
 
-Official REST for workspace pages and **form submissions (leads)**, plus UI-configured form-submit webhooks. Help Center “Public API” (token in-app) + `devdocs.instapage.com`.
+How it works
 
-**Do not scrape the page builder, published HTML, or screenshot heatmaps.** JSON import/export of page structure (`/pages/{id}/json`) is an official backup endpoint — **out of catalog scope**; do not add it to this node.
+Choose the operation in the settings or send it on the input. The input value is the one
+that runs when it is present.
 
-Catalog verbs: `page.list`, `lead.list`, `trigger.listen`.
+The node does not send an authorization header.
 
-## Operations (`operation` config values)
+Calls go to https://api.instapage.com.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `page.list` | GET | `/v1/workspaces/{workspace_id}/pages` | Pages in a workspace. Query `updatedAfter` / `updatedBefore` (added 2026-06-10). |
-| `lead.list` | POST | `/v1/workspaces/{workspace_id}/submissions` | Form submissions. **POST-with-body**, not GET. Max 100 page ids; 100 submissions per page token. |
-| `trigger.listen` | n/a | Instapage Integrations webhook URL (Help: Integrating with Webhooks) | Form Submit webhook → SQ ingress |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-No unofficial builder scrape. Webhook localhost URLs are rejected by Instapage.
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-## Configuration parameters
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `page.list` | no | |
-| `api_token` | password | yes for REST | empty | yes | Personal API token (same permission as the generating user; includes all accessible workspaces) |
-| `workspace_id` | number | yes for REST | empty | no | Default workspace; overridable on input |
-| `timeout_seconds` | number | no | `25` | no | Instapage webhook handler SLA on **their** side is 20 s; we still cap 25 s for REST |
+Inbound calls are checked against the shared secret in settings. The secret is read from
+the authorization header.
 
-## Ports
+Instapage publishes a REST API. This node does not call it. It only receives an inbound
+form submission.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Workspace/page filters or webhook body |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Lead `fields` are PII |
+Operations
 
-FUNCTION ports: none.
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-## Input fields (by operation)
+Input port: input
 
-### `operation = page.list`
+This port is required. Send one object. A listen operation blocks this port.
+Blocked on the canvas when trigger.listen ( listen role) is active; inbound Instapage
+webhooks route via webhook_key (the webhook key) and emit normalized event data on
+output.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `workspace_id` | number | no | Override config |
-| `page` | number | no | Page index as documented |
-| `updated_after` | string | no | Query `updatedAfter` |
-| `updated_before` | string | no | Query `updatedBefore` |
-| `is_deleted` | boolean | no | Include deleted if API supports `isDeleted` |
-| `with_group_id` | boolean | no | Query `withGroupId` |
+Output port: output
 
-### `operation = lead.list`
+You receive one object. Inbound Instapage webhook events ( listen) emit normalized event
+data on output. Secrets never appear.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `workspace_id` | number | no | Override config |
-| `pages` | array | no | Up to **100** page ids. Empty = workspace default as documented. |
-| `timeframe_start` | number | no | Unix seconds |
-| `timeframe_end` | number | no | Unix seconds |
-| `next_page_token` | string | no | `meta.nextPageToken` |
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
 
-### `operation = trigger.listen`
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `payload` | object | yes when from ingress | Instapage form-submit body (`ip`, `page_id`, `page_name`, `page_url`, mapped fields) |
-| `authorization` | string | no | Bearer they configured on the webhook (compare to instance secret; never log) |
+data
+Provider JSON. Secrets never included. { id, pageId, variationName, variationCustomName,
+createdAt, fields }.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-Registration is in Instapage (Settings → Integrations / page webhook). Optional bearer on the webhook is operator-configured. Respond 2xx within **20 seconds** or Instapage blocks thank-you/redirect.
+Settings
 
-## Output fields (by operation)
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-### `page.list`
+Operation
+Operation to run. Selecting trigger.listen reveals webhook_key (the webhook key) and
+provider verification fields (webhook_secret, webhook_header_name), blocks the input
+port, and compiles as a webhook-triggered Message Start or Activity MESSAGE Boundary
+Event.
+Required. The value is one of the listed choices.
+Allowed values: trigger.listen (Listen (Incoming)). Default is trigger.listen.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `pages` | array | 2xx | Page summaries (id, title, groupId, …) as returned |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | Parse `Retry-After`. Limit **200 req/min** plus plan daily cap. |
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
 
-### `lead.list`
+Webhook Bearer Token
+Stored as webhook_secret. Provider webhook secret verified in constant time against
+inbound header Authorization. Never logged.
+Optional. The value is a secret.
+Allowed values: a secret. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | array | 2xx | `{ id, pageId, variationName, variationCustomName, createdAt, fields }` |
-| `meta` | object | 2xx | `nextPageToken`, `limit` |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
+Webhook Auth Header Name
+Stored as webhook_header_name. HTTP header name carrying the provider webhook secret
+(default: Authorization).
+Optional. The value is text.
+Allowed values: text. Default is Authorization.
 
-### `trigger.listen`
+When the call fails
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | accepted | `ok` |
-| `lead` | object | | Normalized: `page_id`, `page_name`, `page_url`, `ip`, `fields` |
-| `error` | string | bad auth / empty | |
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
 
-## Legal
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
 
-- Dev docs: https://devdocs.instapage.com/
-- Public API help: https://help.instapage.com/hc/en-us/articles/27634951739287-Public-API
-- Form webhooks: https://help.instapage.com/hc/en-us/articles/360001722428-Integrating-with-Webhooks
-- Rate limit: **200 requests per minute** → 429; daily cap in Subscription (account owner).
-- Token accesses all workspaces the user can see, including leads. Treat as a full-account secret.
-- Leads are personal data. Customer owns the Instapage account. Never log tokens, emails, or raw `fields`.
-- Do not crawl `instapage.com` builder or published landing HTML as a substitute for this API.
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
 
-## Implementation notes
+Rate limited means the vendor is throttling the account. Wait, then try again.
 
-- Base `https://api.instapage.com`. JDK HTTP. JSON. Bearer token.
-- `lead.list` **must** be POST JSON `{ pages, timeframe, nextPageToken }`.
-- Timeout 25 s. Response cap 2 MiB. TLS verified. `Redirect.NEVER`.
-- 4xx/5xx → `{ error }` on OUTPUT. No inner retry.
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

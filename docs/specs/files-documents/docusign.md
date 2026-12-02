@@ -1,153 +1,158 @@
-# DocuSign
+DOCUSIGN
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/files-documents.md`
-- **Folder when built:** `nodes/docusign/`
-- **Researched:** 2026-08-20
-- **Official API:** DocuSign eSignature REST API **v2.1** (current major). Product monthly line **26.2.x** as of 2026-08 (Demo **26.2.02.00**, August 2026).
-- **Docs:** https://developers.docusign.com/docs/esign-rest-api/
-- **What’s new in v2.1:** https://developers.docusign.com/docs/esign-rest-api/esign101/new-v21/
-- **Auth:** `bearer` via `access_token` minted outside StudioQuack. Paths use `/accounts/{account_id}/…`.
+What this node is for
+This node creates an envelope from a template, sends a draft, reads an envelope, voids an envelope, downloads one document, lists recipients, and creates a bulk send list in DocuSign eSignature REST API v2.1. You are the sender. The access token is minted outside this node.
 
-## Scope
+How it works
+Set Base URL to the account REST origin. The default is the demo host https://demo.docusign.net/restapi/v2.1. A production account uses https:// and the site .docusign.net/restapi/v2.1. Paths continue /accounts/ and the account id. The token is sent as a bearer token.
 
-One node for the customer’s DocuSign eSignature account. The workflow operator is the **e-sign sender** (ESIGN / eIDAS). StudioQuack is not the sender, is not a DocuSign ISV on the customer’s behalf, and does not accept DocuSign terms for the operator.
+Create from template is POST /accounts/ and the account id /envelopes. DocuSign says status sent sends the envelope, and status created, or omitting status, saves a draft. Send is PUT on the envelope with status sent. Void is PUT with status voided and a voided reason. DocuSign requires a reason to void. Get is GET on the envelope. Recipients are GET on /recipients. Download is GET on /documents/ and the document id. The download can come back on the file field. Bulk send is POST /accounts/ and the account id /bulk_send_lists.
 
-Calls the official REST surface under `/restapi/v2.1/accounts/{account_id}/…`. OfficialApiNode does not mint OAuth tokens — bind an access token minted outside StudioQuack. Prefer Connect webhooks over envelope polling.
+Template id and envelope id are GUID strings, not numbers. The input names templateId, templateRoles, envelopeId, and voidedReason have aliases template_id, template_roles, envelope_id, and voided_reason. The alias is written to the official name.
 
-**Do not build:** SOAP, eSignature REST v2, HTML scrape of the DocuSign web app, or any unofficial wrapper.
+A new document is not the same as a completed one. After create, read the envelope before you assume the recipients have it.
 
-## Operations (`operation` config values)
+If you choose listen, the node does not call DocuSign. It waits for a Connect webhook. Set Webhook Key and Connect HMAC Key. DocuSign signs the body with X-DocuSign-Signature-1, a Base64 HMAC-SHA256. The input port is not used in that mode.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `envelope_create_from_template` | POST | `/restapi/v2.1/accounts/{account_id}/envelopes` | Create an envelope from a **template id** (`templateId` + `templateRoles`). Default `status=created` (draft). |
-| `envelope_send` | PUT | `/restapi/v2.1/accounts/{account_id}/envelopes/{envelopeId}` | Send a draft: body `{ "status": "sent" }`. |
-| `envelope_get` | GET | `/restapi/v2.1/accounts/{account_id}/envelopes/{envelopeId}` | Envelope status / summary. Do not poll faster than Connect + resource-limit rules allow. |
-| `envelope_void` | PUT | `/restapi/v2.1/accounts/{account_id}/envelopes/{envelopeId}` | Void in-flight: `{ "status": "voided", "voidedReason": "…" }` (`voidedReason` required). |
-| `document_download` | GET | `/restapi/v2.1/accounts/{account_id}/envelopes/{envelopeId}/documents/{documentId}` | Download PDF/ZIP. `documentId` may be a document id or keyword `combined` / `archive` / `certificate` / `portfolio`. **OUTPUT `file`.** |
-| `recipient_list` | GET | `/restapi/v2.1/accounts/{account_id}/envelopes/{envelopeId}/recipients` | Recipients and routing status. |
-| `bulk_send` | POST | `/restapi/v2.1/accounts/{account_id}/bulk_send_lists` then POST `/restapi/v2.1/accounts/{account_id}/bulk_send_lists/{bulkSendListId}/send` | Create a bulk-send list and send against a sendable envelope or template. Optional POST `…/test` first. |
-| `listen` | POST | `/restapi/v2.1/accounts/{account_id}/connect` | Register **DocuSign Connect** (official webhooks) to the StudioQuack message-event ingress URL. Envelope-scoped Connect may also be set via `eventNotification` on create — still this operation for account-level config. |
+If the input leaves operation blank, the operation setting is used. A blank account id on the input uses the account id setting.
 
-Caller-supplied **template ids are strings**. PDF/DOCX bytes never live on ports or config as base64 — only type `file` (platform ref-id).
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token on this port.
 
-## Configuration parameters
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: envelope_create_from_template, envelope_send, envelope_get, envelope_void, document_download, recipient_list, bulk_send, listen.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `envelope_create_from_template` | no | Verb in the table above. |
-| `access_token` | password | yes | | **yes** | OAuth access token minted outside StudioQuack. Bearer. Never on INPUT. |
-| `account_id` | string | yes | | no | Account GUID in REST paths `/accounts/{account_id}/…`. INPUT `account_id` overrides. |
-| `timeout_seconds` | number | no | `60` | no | Connect + read timeout for JDK `HttpClient`. Downloads may use a higher cap (see notes). |
+name
+The name of a bulk send list. Optional. Sent on bulk_send.
+Allowed values: text.
 
-## Ports
+account_id
+The account GUID in the path. Optional on the port. Required for every HTTP call. A blank input uses the account id setting.
+Allowed values: the API account id from DocuSign.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | One INPUT. No secrets on this port. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens, PEM, or file bytes. `document_download` includes `file` (ref-id). |
+templateId
+The template to copy into the envelope. Optional. Sent on envelope_create_from_template. The call requires a template id, from this field or from template_id.
+Allowed values: a template GUID string.
 
-FUNCTION ports: **none**.
+template_id
+The same template id, under the alias name. Optional. Written to templateId.
+Allowed values: a template GUID string.
 
-## Input fields (by operation)
+templateRoles
+Who fills each template role. Optional. Sent on envelope_create_from_template.
+Allowed values: a list. Each item can include roleName, name, email, and tabs.
 
-### `operation = envelope_create_from_template`
+template_roles
+The same role list, under the alias name. Optional. The port type is an object. Written to templateRoles.
+Allowed values: the same role entries as templateRoles.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `template_id` | string | yes | DocuSign template GUID. Not a file. |
-| `email_subject` | string | no | Overrides template subject. |
-| `email_blurb` | string | no | Email body. |
-| `status` | string | no | `created` (default) or `sent` if the caller wants create+send in one POST. Prefer `envelope_send` for the catalog split. |
-| `template_roles` | object[] | yes | `{ email, name, roleName, … }`. Do **not** send `recipients` together with `templateId` (API rejects it). |
-| `event_notification` | object | no | Optional envelope-level Connect. Account-level still uses `listen`. |
+status
+What to do with the envelope. Optional. On create, DocuSign accepts created or sent. On envelope_send, send sent. On envelope_void, send voided.
+Allowed values: created, sent, or voided, matching the call. Other DocuSign statuses, such as completed, declined, delivered, and signed, are results you read back. They are not create values.
 
-### `operation = envelope_send`
+envelopeId
+The envelope id. Optional on the port. Required for envelope_send, envelope_get, envelope_void, document_download, and recipient_list.
+Allowed values: the envelope GUID.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `envelope_id` | string | yes | Draft envelope to send. |
+envelope_id
+The same envelope id, under the alias name. Optional.
+Allowed values: the envelope GUID.
 
-### `operation = envelope_get`
+voidedReason
+Why the envelope is voided. Optional on the port. Required for envelope_void.
+Allowed values: text the signer can be shown.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `envelope_id` | string | yes | Envelope GUID. |
+voided_reason
+The same void reason, under the alias name. Optional. Written to voidedReason.
+Allowed values: text.
 
-### `operation = envelope_void`
+documentId
+Which document to download. Optional on the port. Required for document_download.
+Allowed values: the document id on the envelope. The field is text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `envelope_id` | string | yes | Envelope to void. |
-| `voided_reason` | string | yes | Required by the API; emailed to recipients. |
+bulkCopies
+The recipient copies for a bulk send list. Optional. Sent on bulk_send.
+Allowed values: a list of recipient copies.
 
-### `operation = document_download`
+emailSubject
+The subject of the envelope email. Optional. Sent on envelope_create_from_template.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `envelope_id` | string | yes | Envelope GUID. |
-| `document_id` | string | no | Default `combined`. Or a document id / `archive` / `certificate` / `portfolio`. |
-| `certificate` | boolean | no | When `document_id=combined`, include the certificate of completion. |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-### `operation = recipient_list`
+status
+Whether the call succeeded. This field is required on the port.
+Allowed values: the exact word ok.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `envelope_id` | string | yes | Envelope GUID. |
+http_status
+The status code from DocuSign.
+Allowed values: a number. The stored default before a call is 0.
 
-### `operation = bulk_send`
+data
+The parsed body, or the webhook event. Envelopes contain signer names and email addresses. Do not write those values to a log.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `envelope_or_template_id` | string | yes | Sendable envelope id or template id for `…/send`. |
-| `bulk_copies` | object[] | yes | Recipients / custom fields per copy (bulk send list body). |
-| `test_first` | boolean | no | If true, POST `…/test` and abort send when `canBeSent` is not true. |
+file
+The downloaded document, when the call returns a file. Optional.
+Allowed values: a file reference. The bytes are not stored inline in this field.
 
-### `operation = listen`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `callback_url` | string | yes | **HTTPS** StudioQuack message-event ingress URL (not a node-hosted server). |
-| `envelope_events` | string[] | no | e.g. `Sent`, `Delivered`, `Completed`, `Declined`, `Voided`. |
-| `event_data_version` | string | no | Use Connect JSON / `restv2.1` as documented for Connect 2.0. |
-| `name` | string | no | Connect configuration name. |
+Operation
+Required. The call used when input operation is blank. Default envelope_create_from_template.
+Allowed values: envelope_create_from_template, envelope_send, envelope_get, envelope_void, document_download, recipient_list, bulk_send, listen.
 
-## Output fields (by operation)
+Access Token
+Required. An OAuth access token minted outside this node, from JWT impersonation or an authorization code. Sent as a bearer token. Never log it.
+Allowed values: a valid DocuSign access token for this account.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | HTTP-mapped result (`ok`) or provider envelope status when relevant. |
-| `envelope_id` | string | create / send / void / bulk | Envelope or batch identifier. |
-| `envelope` | object | get | Provider envelope summary (ids, status, timestamps — no document bytes). |
-| `recipients` | object | recipient_list | Recipient list JSON. |
-| `bulk_send_list_id` | string | bulk_send | List id from create. |
-| `batch_id` | string | bulk_send | Id from `…/send` when present. |
-| `file` | **file** | document_download | Platform ref-id of the stored PDF/ZIP. **Never** base64 on the port. |
-| `filename` | string | document_download | Suggested name (`envelope-{id}.pdf`). |
-| `content_type` | string | document_download | `application/pdf` or `application/zip`. |
-| `connect_id` | string | listen | Connect configuration id. |
-| `error` | string | failure | Actionable, non-secret message. |
+Account Id
+Optional. Used when the input account id is blank.
+Allowed values: the account GUID, or empty.
 
-## Legal
+base_url
+Optional. The REST origin, including /restapi/v2.1. Default https://demo.docusign.net/restapi/v2.1.
+Allowed values: the demo origin, or the production origin https:// and your site .docusign.net/restapi/v2.1. Use the base URI DocuSign returns for the account. Do not point a production token at the demo host.
 
-- Developer terms: https://www.docusign.com/legal/terms-and-conditions/developers
-- eSignature / MSA: operator’s DocuSign customer agreement (https://www.docusign.com/legal/terms-and-conditions).
-- **Customer is the sender.** Envelope “from” identity is the OAuth user (JWT impersonation or auth-code user). StudioQuack must not be named as sender in product copy or envelope metadata.
-- **ESIGN / eIDAS:** legal effect is between the customer, their signers, and DocuSign. This node only transports API calls.
-- **PHI / DPA:** documents and recipient PII leave the daemon to DocuSign. Do not send PHI without the customer’s BAA/DPA with DocuSign and a lawful basis. StudioQuack is not the HIPAA covered entity or DocuSign BA for the customer’s envelopes.
-- **Demo vs prod:** `account-d.docusign.com` + `demo.docusign.net` are non-production. Production IK requires Go-Live. Do not mix demo tokens with production `base_uri`.
-- **Rate limits** (published): account hourly cap (`X-RateLimit-Limit`, commonly 3,000/hour); 30-second burst (200 demo / 500 prod); per-envelope GET/PUT hourly caps; **one GET envelope status per unique envelope per 15 minutes** (violations fail Go-Live). Prefer Connect. See https://developers.docusign.com/platform/resource-limits/
-- Official-API-first: no scrape, no web-app automation.
+Envelope Id
+Optional. A stored alias of envelopeId.
+Allowed values: an envelope GUID, or empty.
 
-## Implementation notes
+Template Id
+Optional. A stored alias of templateId.
+Allowed values: a template GUID, or empty.
 
-- JDK `HttpClient` only. No DocuSign Java SDK.
-- JWT: `POST {oauth_base}/oauth/token` with `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`. Access token TTL ~1 hour; no refresh token — mint a new JWT. Then `GET {oauth_base}/oauth/userinfo` for `base_uri`.
-- Auth-code: standard confidential grant + refresh; same userinfo step.
-- Authorization: `Bearer {access_token}` on REST calls.
-- Timeouts: default 60s; `document_download` allow up to 120s read; cap download buffer (e.g. 50 MiB) then fail `{ error }`.
-- Retry: 429 / 5xx with jitter; honor rate-limit headers. **Do not** retry void/send blindly (non-idempotent).
-- Errors: map 4xx/5xx to `{ error }` on OUTPUT. Never throw past dispatch. Never echo `Authorization` or PEM.
-- `listen` only **registers** Connect. Ingress verification (HMAC / OAuth for Connect) is handled by the StudioQuack engine's message-event ingress, not a FUNCTION port.
-- Logs: envelope ids, HTTP status, byte sizes — never document bytes or recipient PII values.
+Template Roles
+Optional. A stored alias of templateRoles. The setting type is an object.
+Allowed values: the role entries, or an empty object.
+
+Voided Reason
+Optional. A stored alias of voidedReason.
+Allowed values: text, or empty.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 60.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is listen. Routes the inbound Connect call to this node.
+Allowed values: a webhook key from the engine.
+
+Connect HMAC Key
+Optional. Required when operation is listen if the Connect configuration signs the message. Never log it.
+Allowed values: the HMAC key from DocuSign Connect.
+
+When the call fails
+Success sets status to ok. A document download can also fill file. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means the account id, template id, envelope id, document id, or void reason is missing, or status is not a value that call accepts.
+
+AUTH_FAILED means the token was rejected, it is for the wrong host, or the account id is not on that token.
+
+RATE_LIMITED means DocuSign asked you to slow down.
+
+A name that starts with HTTP_ and a status number means DocuSign returned an error status. Read http_status. A demo token against a production base URL fails even when the GUID looks right.
+
+REQUEST_FAILED means the call did not finish, such as a timeout. A large download may need a higher Timeout Seconds.

@@ -1,187 +1,465 @@
-# Action Network
+ACTION NETWORK
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/action-network/`
-- **Researched:** 2026-08-20
-- **Official API:** Action Network REST API v2 (OSDI 1.1.1 / HAL+JSON). Changelog on the v2 index includes a 2026-07-08 update (`tag_list` on messages and actions; oData on `advocacy_campaigns`; event/attendance `status` values).
-- **Docs:** https://actionnetwork.org/docs (getting started) · https://actionnetwork.org/docs/v2 (principles) · AEP `https://actionnetwork.org/api/v2/`
-- **Auth:** `api_key` — secret binding: `apiKey`
+What this node is for
 
-## Scope
+Official Action Network REST API v2 (OSDI 1.1.1 and HAL+JSON) at
+https://actionnetwork.org/api/v2. Partner API key header OSDI-API-Token. person.create
+uses the person signup helper (POST /people/). Advocacy PII, minimize fields.
 
-One node for the Action Network advocacy CRM. Calls the official REST v2 HAL+JSON API at `https://actionnetwork.org/api/v2`. The operator supplies a **partner** API key generated per list (personal account or group) on **Start Organizing → API & Sync**. Version 1 is deprecated; this node uses v2 only.
+How it works
 
-`person.create` is **not** a collection POST of a bare person. Official docs: the people collection rejects a bare POST; create/upsert uses the **person signup helper** (`POST /api/v2/people/` with a `person` hash). Petitions/events use the matching **record_*_helper** endpoints. Tags cannot be PUT/DELETE. Webhooks are configured in the Action Network UI (and delivered as HAL+JSON POSTs); this node exposes `trigger.listen` for inbound events on the same node.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the Api Key on the OSDI-API-Token header.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `person.create` | POST | `/api/v2/people/` (person signup helper) | Create or update a person by email/phone; optional `add_tags` / `remove_tags` |
-| `person.get` | GET | `/api/v2/people/{id}` | Fetch one person (UUID without `action_network:` prefix) |
-| `person.list` | GET | `/api/v2/people` | Page the list tied to the API key (`page`, `per_page` max 25) |
-| `person.update` | PUT | `/api/v2/people/{id}` | Update an existing person |
-| `event.create` | POST | `/api/v2/events` | Create an event |
-| `event.get` | GET | `/api/v2/events/{id}` | Fetch one event |
-| `event.list` | GET | `/api/v2/events` | List events (optional `start_date` / `end_date` filters) |
-| `attendance.create` | POST | `/api/v2/events/{eventId}/attendances` (record attendance helper) | RSVP a person to an event |
-| `attendance.get` | GET | `/api/v2/events/{eventId}/attendances/{id}` | Fetch one attendance |
-| `attendance.list` | GET | `/api/v2/events/{eventId}/attendances` | List RSVPs for an event |
-| `petition.create` | POST | `/api/v2/petitions` | Create a petition |
-| `petition.get` | GET | `/api/v2/petitions/{id}` | Fetch one petition |
-| `petition.list` | GET | `/api/v2/petitions` | List petitions |
-| `petition.update` | PUT | `/api/v2/petitions/{id}` | Update petition metadata |
-| `signature.create` | POST | `/api/v2/petitions/{petitionId}/signatures` (record signature helper) | Record a signature + inline person |
-| `signature.get` | GET | `/api/v2/petitions/{petitionId}/signatures/{id}` | Fetch one signature |
-| `signature.list` | GET | `/api/v2/petitions/{petitionId}/signatures` | List signatures |
-| `signature.update` | PUT | `/api/v2/petitions/{petitionId}/signatures/{id}` | Update signature comments/fields |
-| `tag.create` | POST | `/api/v2/tags` | Create a tag (group keys only; deduped by `name`) |
-| `tag.get` | GET | `/api/v2/tags/{id}` | Fetch one tag |
-| `tag.list` | GET | `/api/v2/tags` | List tags (group keys only) |
-| `personTag.add` | POST | `/api/v2/tags/{tagId}/taggings` | Attach a person to a tag |
-| `personTag.remove` | DELETE | `/api/v2/people/{personId}/taggings/{taggingId}` | Remove a tagging |
-| `trigger.listen` | inbound POST | StudioQuack message-event ingress | Receive Action Network webhooks (signatures, donations, subscribers, etc.) |
+Calls go to https://actionnetwork.org.
 
-Retired: API v1 (`api-key` header). Current auth header is `OSDI-API-Token`. Helper POSTs may omit the key for browser forms; this daemon node **always** sends the key and never embeds it in client-side code.
+Timeout Seconds limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-## Configuration parameters
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `person.create` | no | Chooses the row above |
-| `apiKey` | password | yes (except `listen` verify-only) | | **yes** | Partner API key. Header `OSDI-API-Token`. Scopes one list (user or group). |
-| `eventType` | string | for `trigger.listen` | | no | Webhook kind configured in API & Sync (e.g. signature, donation, subscribe) |
-| `verifyToken` | password | no | | **yes** | Optional shared secret the operator also puts on the ingress URL query; Action Network webhooks are not HMAC-signed |
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-The catalog’s `groupOsgi` is **not** an HTTP parameter. Group vs personal list is determined by **which key** was generated. Do not send a group id header.
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-## Ports
+Operations
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, resource }` or `{ error }` | Failures never include the API key or PII values |
+person.create
+Create or update a person by email/phone; optional add_tags and remove_tags. The node
+calls POST https://actionnetwork.org/api/v2/people/. Required: person. The body also
+includes add_tags, remove_tags, given_name, family_name, email, and postal_code when
+those values are set. The query string includes background_request. Placement:
+given_name is placed at person.given_name, family_name is placed at person.family_name,
+email is placed at person.email_addresses[0].address, and postal_code is placed at
+person.postal_addresses[0].postal_code. The body is JSON.
 
-FUNCTION ports: none.
+person.get
+Fetch one person (UUID without action_network: prefix). The node calls GET
+https://actionnetwork.org/api/v2/people/{personId}. Text in braces is filled from the
+setting or the input field with that name. Required: personId.
 
-## Input fields (by operation)
+person.list
+Page the list tied to the API key (page, per_page max 25). The node calls GET
+https://actionnetwork.org/api/v2/people. The query string includes page, per_page, and
+filter.
 
-### `operation = person.create`
+person.update
+Update an existing person. The node calls PUT
+https://actionnetwork.org/api/v2/people/{personId}. Text in braces is filled from the
+setting or the input field with that name. Required: personId. The body also includes
+person, given_name, family_name, email, and postal_code when those values are set.
+Placement: given_name is placed at person.given_name, family_name is placed at
+person.family_name, email is placed at person.email_addresses[0].address, and
+postal_code is placed at person.postal_addresses[0].postal_code. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes unless `phone` | Person email (`person.email_addresses[0].address`) |
-| `phone` | string | yes unless `email` | Mobile/other number |
-| `givenName` | string | no | `person.given_name` |
-| `familyName` | string | no | `person.family_name` |
-| `postalCode` | string | no | `person.postal_addresses[0].postal_code` |
-| `emailStatus` | string | no | `subscribed` or `unsubscribed` (only valid statuses on this helper) |
-| `mobileStatus` | string | no | Mobile list status; new people default unsubscribed unless `subscribed` |
-| `addTags` | string[] | no | Existing tag **names** to add |
-| `removeTags` | string[] | no | Existing tag **names** to remove |
-| `backgroundRequest` | boolean | no | `?background_request=true` for async processing |
+event.create
+Create an event. The node calls POST https://actionnetwork.org/api/v2/events. Required:
+title. The body also includes start_date, end_date, browser_url, capacity, and
+origin_system when those values are set. The node always sends origin_system to
+StudioQuack. The body is JSON.
 
-### `operation = person.get | person.update`
+event.get
+Fetch one event. The node calls GET https://actionnetwork.org/api/v2/events/{eventId}.
+Text in braces is filled from the setting or the input field with that name. Required:
+eventId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `personId` | string | yes | UUID without `action_network:` prefix |
-| `givenName`, `familyName`, `email`, `phone`, `customFields` | mixed | update only | Fields allowed on PUT people |
+event.list
+List events (optional start_date and end_date filters). The node calls GET
+https://actionnetwork.org/api/v2/events. The query string includes page, per_page,
+start_date, and end_date.
 
-### `operation = person.list | event.list | petition.list | tag.list`
+attendance.create
+RSVP a person to an event. The node calls POST
+https://actionnetwork.org/api/v2/events/{eventId}/attendances. Text in braces is filled
+from the setting or the input field with that name. Required: eventId. The body also
+includes person, add_tags, remove_tags, given_name, family_name, email, and postal_code
+when those values are set. Placement: given_name is placed at person.given_name,
+family_name is placed at person.family_name, email is placed at
+person.email_addresses[0].address, and postal_code is placed at
+person.postal_addresses[0].postal_code. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | 1-based page |
-| `perPage` | number | no | Max **25** (API hard cap) |
-| `startDate` / `endDate` | string | no | Event list only (ISO date) |
-| `filter` | string | no | oData `modified_date` filter when listing people |
+attendance.get
+Fetch one attendance. The node calls GET
+https://actionnetwork.org/api/v2/events/{eventId}/attendances/{attendanceId}. Text in
+braces is filled from the setting or the input field with that name. Required: eventId
+and attendanceId.
 
-### `operation = event.create | event.get`
+attendance.list
+List RSVPs for an event. The node calls GET
+https://actionnetwork.org/api/v2/events/{eventId}/attendances. Text in braces is filled
+from the setting or the input field with that name. Required: eventId. The query string
+includes page and per_page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `eventId` | string | get | Event UUID |
-| `title` | string | create | Event title |
-| `startDate` | string | no | Start datetime |
-| `endDate` | string | no | End datetime |
-| `browserUrl` | string | no | Public URL for API-created actions |
-| `capacity` | number | no | Max RSVPs |
+petition.create
+Create a petition. The node calls POST https://actionnetwork.org/api/v2/petitions.
+Required: title. The body also includes description, browser_url, and origin_system when
+those values are set. The node always sends origin_system to StudioQuack. The body is
+JSON.
 
-### `operation = attendance.create | attendance.get | attendance.list`
+petition.get
+Fetch one petition. The node calls GET
+https://actionnetwork.org/api/v2/petitions/{petitionId}. Text in braces is filled from
+the setting or the input field with that name. Required: petitionId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `eventId` | string | yes | Parent event |
-| `attendanceId` | string | get | Attendance UUID |
-| `email` / `phone` | string | create | Inline person (helper) |
-| `givenName` / `familyName` | string | no | Inline person |
-| `addTags` / `removeTags` | string[] | no | Tag names on the helper |
+petition.list
+List petitions. The node calls GET https://actionnetwork.org/api/v2/petitions. The query
+string includes page and per_page.
 
-### `operation = petition.create | petition.get | petition.update | petition.list`
+petition.update
+Update petition metadata. The node calls PUT
+https://actionnetwork.org/api/v2/petitions/{petitionId}. Text in braces is filled from
+the setting or the input field with that name. Required: petitionId. The body also
+includes title, description, and browser_url when those values are set. The body is
+JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `petitionId` | string | get/update | Petition UUID |
-| `title` | string | create | Petition title |
-| `description` | string | no | Body |
-| `browserUrl` | string | no | Public URL |
+signature.create
+Record a signature + inline person. The node calls POST
+https://actionnetwork.org/api/v2/petitions/{petitionId}/signatures. Text in braces is
+filled from the setting or the input field with that name. Required: petitionId. The
+body also includes person, comments, add_tags, remove_tags, triggers, given_name,
+family_name, email, and postal_code when those values are set. Placement: given_name is
+placed at person.given_name, family_name is placed at person.family_name, email is
+placed at person.email_addresses[0].address, and postal_code is placed at
+person.postal_addresses[0].postal_code. The body is JSON.
 
-### `operation = signature.create | signature.get | signature.list | signature.update`
+signature.get
+Fetch one signature. The node calls GET
+https://actionnetwork.org/api/v2/petitions/{petitionId}/signatures/{signatureId}. Text
+in braces is filled from the setting or the input field with that name. Required:
+petitionId and signatureId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `petitionId` | string | yes | Parent petition |
-| `signatureId` | string | get/update | Signature UUID |
-| `email` / `phone` | string | create | Inline person |
-| `comments` | string | no | Signature comment |
-| `addTags` / `removeTags` | string[] | no | Tag names |
-| `autoresponse` | boolean | no | Helper `triggers.autoresponse.enabled` |
+signature.list
+List signatures. The node calls GET
+https://actionnetwork.org/api/v2/petitions/{petitionId}/signatures. Text in braces is
+filled from the setting or the input field with that name. Required: petitionId. The
+query string includes page and per_page.
 
-### `operation = tag.create | tag.get`
+signature.update
+Update signature comments/fields. The node calls PUT
+https://actionnetwork.org/api/v2/petitions/{petitionId}/signatures/{signatureId}. Text
+in braces is filled from the setting or the input field with that name. Required:
+petitionId and signatureId. The body also includes comments when those values are set.
+The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | create | Tag name (required on POST) |
-| `tagId` | string | get | Tag UUID |
+tag.create
+Create a tag (group keys only; deduped by name). The node calls POST
+https://actionnetwork.org/api/v2/tags. Required: name. The body is JSON.
 
-### `operation = personTag.add | personTag.remove`
+tag.get
+Fetch one tag. The node calls GET https://actionnetwork.org/api/v2/tags/{tagId}. Text in
+braces is filled from the setting or the input field with that name. Required: tagId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `tagId` | string | add | Tag to attach |
-| `personId` | string | yes | Person UUID |
-| `taggingId` | string | remove | Tagging UUID to delete |
+tag.list
+List tags (group keys only). The node calls GET https://actionnetwork.org/api/v2/tags.
+The query string includes page and per_page.
 
-### `operation = trigger.listen`
+personTag.add
+Attach a person to a tag. The node calls POST
+https://actionnetwork.org/api/v2/tags/{tagId}/taggings. Text in braces is filled from
+the setting or the input field with that name. Required: tagId. The body also includes
+person, given_name, family_name, email, and postal_code when those values are set.
+Placement: given_name is placed at person.given_name, family_name is placed at
+person.family_name, email is placed at person.email_addresses[0].address, and
+postal_code is placed at person.postal_addresses[0].postal_code. The body is JSON.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none on INPUT)* | | | Payload arrives from ingress, not from an upstream edge |
+personTag.remove
+Remove a tagging. The node calls DELETE
+https://actionnetwork.org/api/v2/people/{personId}/taggings/{taggingId}. Text in braces
+is filled from the setting or the input field with that name. Required: personId and
+taggingId.
 
-## Output fields (by operation)
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status (typically 200) |
-| `resource` | object | CRUD success | HAL+JSON person, event, petition, signature, tag, attendance, or tagging |
-| `identifiers` | string[] | person/action success | Includes `action_network:{uuid}` |
-| `page` / `nextHref` | mixed | list | Pagination; people collections omit `total_pages` / `total_records` |
-| `event` | object | `trigger.listen` | Inbound webhook body (signature/person hashes, `idempotency_key`) |
-| `error` | object | 4xx/5xx | `{ code, message, status }` — no token, no email/phone values |
+Input port: input
 
-## Legal
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put secrets here.
 
-- ToS / developer: partner programme; keys from https://actionnetwork.org/docs — “API keys and webhooks are considered a partner feature.” Contact Action Network for partner access. The API is **not** for building a replacement UI.
-- Rate limits: **4 requests per second**. Queue + exponential backoff. `per_page` max 25. Prefer oData `modified_date` over deep paging (later pages are slower).
-- PII: people, emails, phones, postal addresses, petition comments, donation amounts, political/advocacy affiliation. **(a)** Send only fields the workflow needs. **(b)** The customer owns the Action Network account and is the controller of activist data. **(c)** StudioQuack does not accept Action Network’s terms on the customer’s behalf. **(d)** Never log `apiKey`, email, phone, address, or custom-field values — log status, ids, and sizes only.
-- Official-API-first: call `actionnetwork.org/api/v2` only. No scrape of the organizer UI. Unauthenticated helper POST is for public forms, not this daemon node.
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: person.create (Person Create), person.get (Person Get), person.list
+(Person List), person.update (Person Update), event.create (Event Create), event.get
+(Event Get), event.list (Event List), attendance.create (Attendance Create),
+attendance.get (Attendance Get), attendance.list (Attendance List), petition.create
+(Petition Create), petition.get (Petition Get), petition.list (Petition List),
+petition.update (Petition Update), signature.create (Signature Create), signature.get
+(Signature Get), signature.list (Signature List), signature.update (Signature Update),
+tag.create (Tag Create), tag.get (Tag Get), tag.list (Tag List), personTag.add
+(PersonTag Add), personTag.remove (PersonTag Remove), trigger.listen (Listen
+(Incoming)). Default is person.create.
 
-## Implementation notes
+person
+OSDI person envelope escape hatch for person.create/update, attendance.create,
+signature.create, personTag.add. Purpose fields (email, given_name, family_name,
+postal_code) merge into person via bodyMap. Example:
+{"phone_numbers":[{"number":"12025550100"}]}. Required for person.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-- JDK `HttpClient` only. `Content-Type: application/json`. Header `OSDI-API-Token`. Parse HAL `_links` / `_embedded`; do not use a vendor SDK.
-- Timeouts: connect 10s, read 30s. Body cap 1 MiB. Strip `action_network:` if the operator pastes a prefixed identifier.
-- Retry: 429 and 5xx, exponential backoff, max 3. Honor the 4 rps ceiling (token bucket). Optional `background_request=true` for heavy writes.
-- Errors: HTTP 4xx/5xx → `{ error }` on OUTPUT. Never throw past dispatch. Never return the API key.
-- `trigger.listen`: operator pastes the StudioQuack ingress URL into API & Sync. Webhooks typically arrive within ~5 minutes; payloads include `idempotency_key` (since 2022-12-07) — treat delivery as at-least-once.
+given_name
+OSDI given_name on person.create/update, attendance.create, signature.create,
+personTag.add. Nested as person.given_name. Example: Ada. Used when the operation is
+person.create, person.update, attendance.create, signature.create, and personTag.add. On
+person.create the node places it at person.given_name. On person.update the node places
+it at person.given_name. On attendance.create the node places it at person.given_name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+family_name
+OSDI family_name on person.create/update, attendance.create, signature.create,
+personTag.add. Nested as person.family_name. Example: Lovelace. Used when the operation
+is person.create, person.update, attendance.create, signature.create, and personTag.add.
+On person.create the node places it at person.family_name. On person.update the node
+places it at person.family_name. On attendance.create the node places it at
+person.family_name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+email
+Primary email on person writes. Nested as person.email_addresses[0].address. Required by
+Action Network on person.create unless a phone is supplied inside person. Example:
+ada@example.com. Used when the operation is person.create, person.update,
+attendance.create, signature.create, and personTag.add. On person.create the node places
+it at person.email_addresses[0].address. On person.update the node places it at
+person.email_addresses[0].address. On attendance.create the node places it at
+person.email_addresses[0].address.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+postal_code
+Postal/ZIP on person writes. Nested as person.postal_addresses[0].postal_code. Example:
+20009. Used when the operation is person.create, person.update, attendance.create,
+signature.create, and personTag.add. On person.create the node places it at
+person.postal_addresses[0].postal_code. On person.update the node places it at
+person.postal_addresses[0].postal_code. On attendance.create the node places it at
+person.postal_addresses[0].postal_code.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+background_request
+background_request=true to process person.create asynchronously. Used when the operation
+is person.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+add_tags
+Tag names to add on person.create and attendance.create. Example: ["volunteer"]. Used
+when the operation is person.create, attendance.create, and signature.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+remove_tags
+Tag names to remove on person.create and attendance.create. Example: ["lapsed"]. Used
+when the operation is person.create, attendance.create, and signature.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+personId
+Person UUID without action_network: prefix. UUID without action_network: prefix. Person
+UUID. Required for person.get, person.update, and personTag.remove.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+page
+1-based page. per_page max 25. Used when the operation is person.list, event.list,
+attendance.list, petition.list, signature.list, and tag.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+per_page
+Page size; API hard cap 25. Used when the operation is person.list, event.list,
+attendance.list, petition.list, signature.list, and tag.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+filter
+oData filter (e.g. modified_date) when listing people. Used when the operation is
+person.list.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+title
+Event or petition title for event.create and petition.create/update. Example: Town hall.
+Required for event.create and petition.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+start_date
+Event start ISO-8601 for event.create. Example: 2026-12-01T18:00:00Z. Used when the
+operation is event.create and event.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+end_date
+Event end ISO-8601 for event.create. Used when the operation is event.create and
+event.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+browser_url
+Public URL for event.create and petition.create/update. Used when the operation is
+event.create, petition.create, and petition.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+capacity
+Event capacity for event.create. Example: 100. Used when the operation is event.create.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+origin_system
+Human-readable name of the system that created the record, sent on event.create and
+petition.create (Action Network requires it on POST). Free text; blank falls back to
+StudioQuack. Example: StudioQuack. Used when the operation is event.create and
+petition.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+eventId
+Event UUID. Parent event. Required for event.get, attendance.create, attendance.get, and
+attendance.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+attendanceId
+Attendance UUID. Required for attendance.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+description
+Petition description for petition.create/update. Used when the operation is
+petition.create and petition.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+petitionId
+Petition UUID. Parent petition. Required for petition.get, petition.update,
+signature.create, signature.get, signature.list, and signature.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+comments
+Signature comments for signature.create. Used when the operation is signature.create and
+signature.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+triggers
+Per-operation field triggers. Never put secrets here. Used when the operation is
+signature.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+signatureId
+Signature UUID. Required for signature.get and signature.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+name
+Tag name for tag.create (deduped by name). Example: volunteer. Required for tag.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+tagId
+Tag UUID. Tag to attach. Required for tag.get and personTag.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+taggingId
+Tagging UUID for personTag.remove. Tagging UUID to delete. Required for
+personTag.remove.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+HTTP status (typically 200).
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON body. Minimize retained PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: person.create (Person Create), person.get (Person Get), person.list
+(Person List), person.update (Person Update), event.create (Event Create), event.get
+(Event Get), event.list (Event List), attendance.create (Attendance Create),
+attendance.get (Attendance Get), attendance.list (Attendance List), petition.create
+(Petition Create), petition.get (Petition Get), petition.list (Petition List),
+petition.update (Petition Update), signature.create (Signature Create), signature.get
+(Signature Get), signature.list (Signature List), signature.update (Signature Update),
+tag.create (Tag Create), tag.get (Tag Get), tag.list (Tag List), personTag.add
+(PersonTag Add), personTag.remove (PersonTag Remove), trigger.listen (Listen
+(Incoming)). Default is person.create.
+
+Api Key
+Stored as api_key. Partner API key from Start Organizing to API & Sync. Header
+OSDI-API-Token. Scopes one list (personal or group). This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout Seconds
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

@@ -1,141 +1,148 @@
-# Printify
+PRINTIFY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/printify/`
-- **Researched:** 2026-08-20
-- **Official API:** Printify REST API v1
-- **Docs:** https://developers.printify.com/
-- **Auth:** api_key — secret binding: `api_token`
+What this node is for
+This node lists shops, creates a product, publishes a product, submits an order, and reads one order in a Printify shop. Use it when you own the merchant account and you have the right to the artwork.
 
-## Scope
+How it works
+Set a personal access token and a shop id. This node calls https://api.printify.com and sends the token as Authorization Bearer, which is what Printify documents. The shop id goes in the path. If the shop id setting is empty, the input shop id is used instead.
 
-One node for the merchant’s own Printify account. It calls `https://api.printify.com/v1/` with a **Personal Access Token** (`Authorization: Bearer`) plus a required `User-Agent`. The customer owns the Printify merchant account and shops. Official webhooks exist (`/v1/shops/{shop_id}/webhooks.json`); this spec adds catalog `trigger` so inbound shop/order/product events land on the **same** node. OAuth 2.0 exists for multi-merchant platforms; this node binds a merchant PAT, not a StudioQuack public app. **Do not build:** HTML scrapers of printify.com; AfterShip/Printful mashups; sending `contents` (base64 artwork) in logs. Artwork upload is not a starting catalog verb — `product_create` references Printify image ids or HTTPS URLs.
+Shop list is GET /v1/shops.json. Create product is POST /v1/shops/ and the shop id /products.json. Publish is POST to that product plus /publish.json. Submit order is POST /v1/shops/ and the shop id /orders.json. Read order is GET that orders path plus the order id and .json.
 
-## Operations (`operation` config values)
+Publish does not push the product by itself unless the shop is connected to a sales channel. For a custom shop, Printify locks the product until publishing succeeds or fails. The body is a set of true or false flags for the fields you want included.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `shop_list` | GET | `/v1/shops.json` | List shops on the token’s account; pick `shop_id`. |
-| `product_create` | POST | `/v1/shops/{shop_id}/products.json` | Create a shop product from a catalog blueprint + print provider + print areas. |
-| `product_publish` | POST | `/v1/shops/{shop_id}/products/{product_id}/publish.json` | Start publishing selected fields to the connected sales channel. |
-| `order_submit` | POST | `/v1/shops/{shop_id}/orders.json` | Submit an order (existing product, SKU, or on-the-fly print areas). |
-| `order_get` | GET | `/v1/shops/{shop_id}/orders/{order_id}.json` | Fetch one order (status, tracking, costs). |
-| `trigger` | POST | `/v1/shops/{shop_id}/webhooks.json` | Subscribe the shop to an official topic (`order:created`, `order:updated`, `product:publish:started`, …). Incoming POSTs use StudioQuack message-event ingress. GET lists; PUT updates URL; DELETE removes. |
+If you choose trigger, the node does not call Printify. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-Retired / unofficial verbs are omitted, not listed as "later".
+If the input leaves operation blank, the operation setting is used.
 
-## Configuration parameters
+Input port: input
+This port is required for the HTTP calls. Send one object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `shop_list` | no | Chooses the row above |
-| `api_token` | password | yes | | yes | Personal Access Token (Bearer). Never log. |
-| `shop_id` | string | no | | no | Shop id from `shop_list`. Required except `shop_list`. |
-| `user_agent` | string | no | `StudioQuack-Printify-Node` | no | Printify requires `User-Agent` on every request. |
-| `webhook_url` | string | no | | no | HTTPS ingress URL for `trigger`. |
-| `webhook_secret` | password | no | | yes | HMAC secret for `x-pfy-signature` (if the shop webhook is signed). |
-| `timeout_ms` | number | no | `60000` | no | JDK HTTP timeout (publish/order can be slow). |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: shop_list, product_create, product_publish, order_submit, order_get, trigger.
 
-File payloads (upload, download, convert) use type `file` (platform ref-id),
-never inline bytes, on both this table and the ports below.
+product_id
+The product to publish. Optional on the port. Required for product_publish.
+Allowed values: a number, the Printify product id.
 
-## Ports
+order_id
+The order to read. Optional on the port. Required for order_get.
+Allowed values: text, the Printify order id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Artwork as `file` or Printify image id / HTTPS URL — never raw bytes. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include secrets |
+title
+On product_create, the product title. On product_publish, send true to include the title in the publish. Optional.
+Allowed values: text for a create, or true when publishing.
 
-FUNCTION ports: none unless this node must invoke another node N times.
+description
+On product_create, the product description, which may contain HTML. On product_publish, send true to include the description. Optional.
+Allowed values: text for a create, or true when publishing.
 
-## Input fields (by operation)
+blueprint_id
+The catalog blueprint. Optional on the port. Required for product_create. The stored default is 0, which is not a real blueprint.
+Allowed values: a number, such as 384.
 
-### `operation = shop_list`
+print_provider_id
+Who prints the product. Optional on the port. Required for product_create. The stored default is 0.
+Allowed values: a number, such as 1.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| _(none)_ | | | Uses `api_token` only. |
+variants
+On product_create, the variants to sell. Required for that call. On product_publish, this is a publish flag.
+Allowed values: for a create, a list of objects with id, price, and is_enabled. Price is in cents. For a publish, send true to include variants.
 
-### `operation = product_create`
+print_areas
+Where the artwork sits on the product. Optional. Sent on product_create.
+Allowed values: a list. Each area can include variant_ids and placeholders. A placeholder has a position, such as front, and images.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | Product title. |
-| `description` | string | yes | Product description (may include legally required safety/GPSR text). |
-| `blueprint_id` | number | yes | Catalog blueprint id. |
-| `print_provider_id` | number | yes | Print provider id. |
-| `variants` | object[] | yes | `{ id, price, is_enabled }` catalog variant rows. |
-| `print_areas` | object[] | yes | Placeholders/images. Images: Printify upload id and/or HTTPS `src`. Optional `file` (ref-id) per placeholder — handler must not log bytes; prefer URL ingest (`POST /v1/uploads/images.json` with `url`, not `contents`). |
-| `safety_information` | string | no | GPSR / safety copy where required. |
-| `tags` | string[] | no | Tags. |
+tags
+Tags on a new product, or a publish flag. Optional.
+Allowed values: a list of text for a create, such as one tag summer. For a publish, send true to include tags.
 
-### `operation = product_publish`
+images
+A publish flag. Optional. Sent on product_publish.
+Allowed values: text. Send true to publish images.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `product_id` | string | yes | Printify product id. |
-| `title` | boolean | no | Publish title (default true). |
-| `description` | boolean | no | Publish description. |
-| `images` | boolean | no | Publish images. |
-| `variants` | boolean | no | Publish variants. |
-| `tags` | boolean | no | Publish tags. |
-| `keyFeatures` | boolean | no | Publish key features. |
-| `shipping_template` | boolean | no | Publish shipping template. |
+keyFeatures
+A publish flag. Optional. Sent on product_publish.
+Allowed values: text. Send true to publish key features.
 
-### `operation = order_submit`
+shipping_template
+A publish flag. Optional. Sent on product_publish.
+Allowed values: text. Send true to publish the shipping template.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `external_id` | string | yes | Merchant order id (idempotency). |
-| `line_items` | object[] | yes | `product_id`+`variant_id`, or `sku`, or `blueprint_id`+`print_provider_id`+`print_areas`. `quantity` required. |
-| `address_to` | object | yes | `first_name`, `last_name`, `address1`, `city`, `zip`, `country`, `email`; optional `phone`, `region`. |
-| `shipping_method` | number | yes | Printify shipping method id. |
-| `label` | string | no | Human order label. |
-| `send_shipping_notification` | boolean | no | Let Printify email the buyer. Default false (minimize PII fan-out). |
-| `is_printify_express` | boolean | no | Express production. |
-| `is_economy_shipping` | boolean | no | Economy shipping. |
+external_id
+Your own order id. Optional. Sent on order_submit.
+Allowed values: text, such as ORD-1001.
 
-### `operation = order_get`
+label
+A label stored on the order. Optional. Sent on order_submit.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `order_id` | string | yes | Printify order id. |
+line_items
+What the order contains. Optional on the port. Required for order_submit.
+Allowed values: a list. Each item needs product_id, variant_id, and quantity.
 
-### `operation = trigger`
+shipping_method
+How the order ships. Optional on the port. Required by this node for order_submit. The stored default is 0. Printify treats 1 as the default when a caller omits it. This node still requires you to send it.
+Allowed values: a number. Printify uses 1 for standard, 2 for express priority, 3 for Printify Express, and 4 for economy. Express and economy only work for products that are eligible, and economy ships only to the US.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | select | no | `subscribe` (default), `list`, `unsubscribe`. |
-| `topic` | string | no | Required on subscribe. Official topics include `order:created`, `order:updated`, `order:sent-to-production`, `order:shipment:created`, `order:shipment:delivered`, `product:publish:started`. |
-| `url` | string | no | HTTPS callback; defaults to `webhook_url`. |
-| `webhook_id` | string | no | Required for `unsubscribe`. |
+send_shipping_notification
+Whether Printify emails the customer. Optional. Sent on order_submit. Default false.
+Allowed values: true or false.
 
-## Output fields (by operation)
+address_to
+Where the order ships. Optional on the port. Required for order_submit.
+Allowed values: an object with first_name, last_name, email, phone, country, region, address1, city, and zip.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `shops` | object[] | `shop_list` | `{ id, title, sales_channel }`. |
-| `product_id` | string | `product_create` / `product_publish` | Printify product id. |
-| `order_id` | string | `order_submit` / `order_get` | Printify order id. |
-| `order` | object | `order_get` | Status, line costs, shipments/tracking — strip extra buyer PII from logs. |
-| `webhook` | object | `trigger` | `{ id, topic, url }`. |
-| `webhooks` | object[] | `trigger` list | Installed hooks (ids/topics/urls only). |
-| `error` | object | failure | `{ message, http_status, code }` — no token, no artwork bytes. |
+shop_id
+A shop id used only when the shop id setting is empty. Optional.
+Allowed values: text, the shop id.
 
-## Legal
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-- ToS / developer policy URL: [Printify Terms of Service](https://printify.com/terms-of-service/); developer docs https://developers.printify.com/
-- Rate limits / quota notes (as published): **600 requests / minute** per integration (account, not per token). Catalog endpoints: additional **100 / minute**. Product publish: **200 / 30 minutes**. Product creation as a result of order creation is not under that publish cap. HTTP **429** = too many requests.
-- PII / residency / prohibited uses: Customer warrants **artwork / IP rights** for all print files. Never log print-file bytes or Printify `contents` base64. Minimize `address_to` in logs (ids only). PCI: Printify is not a card-capture PSP. Cross-ref `docs/catalog/finance-accounting.md` only if the workflow charges a card elsewhere.
-- Official-API-first: no scrape, no unofficial Discord/web wrapper
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Printify returns a status from 200 to 299.
 
-## Implementation notes
+http_status
+The status code from Printify.
+Allowed values: a number. The stored default before a call is 0.
 
-- JDK HTTP only (no vendor SDK) unless a reason is stated.
-- Timeouts, size caps, retry posture. Default 60s. Cap request JSON (suggest 2 MiB). If an implementer later adds uploads, use URL ingest only; never log `contents`. Retry 429/5xx with backoff; do not retry `order_submit` without the same `external_id`.
-- Error mapping: HTTP 4xx/5xx → `{ error }` on OUTPUT, never throw past dispatch. Printify error bodies use `{ status, code, message, errors }`.
-- Headers: `Authorization: Bearer {api_token}`, `User-Agent: {user_agent}`, `Content-Type: application/json`.
-- `trigger`: verify `x-pfy-signature` (HMAC-SHA256) when a secret is configured. Do not log full webhook bodies (buyer PII). Return 2xx to ingress quickly.
-- Publishing is asynchronous: `product_publish` starts the handshake; sales-channel push is the merchant’s (or webhook `product:publish:started`) concern. Optional follow-up endpoints `publishing.json` succeeded/failed exist on the API but are not starting catalog verbs.
+data
+The parsed body, or the webhook event. Orders contain a delivery address. Do not write those values to a log.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. The call used when input operation is blank. Default shop_list.
+Allowed values: shop_list, product_create, product_publish, order_submit, order_get, trigger.
+
+Api Token
+Required. The personal access token. Sent as a bearer token. Never log it.
+Allowed values: the token from the Printify account. The token needs the scopes for shops, products, or orders, depending on the call.
+
+Shop Id
+Required. The shop whose products and orders you are changing. Printify lists shops from GET /v1/shops.json.
+Allowed values: the shop id.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means a required field is missing. A product needs title, blueprint_id, print_provider_id, and variants. Publish needs product_id. An order needs line_items, shipping_method, and address_to. A read needs order_id.
+
+AUTH_FAILED means the token was rejected or the token cannot access that shop.
+
+RATE_LIMITED means Printify asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Printify returned an error status. Publish returns 400 when the shop is not connected to a channel, 404 when the product is missing, and 409 when the product is still syncing.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

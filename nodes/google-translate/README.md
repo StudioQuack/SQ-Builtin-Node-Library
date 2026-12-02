@@ -1,61 +1,122 @@
-# Google Translate
+GOOGLE TRANSLATE
 
-Official Cloud Translation Advanced (v3) node (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_GOOGLE_TRANSLATE`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
 
-## Official API
+This node translates text, detects a language, and lists supported languages with Cloud Translation v3. v3 wants a bearer access token. An API key is not accepted on these calls. Auth is StudioQuack secret access_token sent as Authorization Bearer (v3 does not accept API keys).
 
-- **Name / version:** Cloud Translation API v3 (Advanced). Researched 2026-08-20.
-- **Origin:** `https://translate.googleapis.com`
-- **Docs:** [REST](https://cloud.google.com/translate/docs/reference/rest) · [translateText](https://cloud.google.com/translate/docs/reference/rest/v3/projects/translateText) · [detectLanguage](https://cloud.google.com/translate/docs/reference/rest/v3/projects/detectLanguage) · [getSupportedLanguages](https://cloud.google.com/translate/docs/reference/rest/v3/projects/getSupportedLanguages) · [Authenticate](https://cloud.google.com/translate/docs/authentication)
-- **Auth:** StudioQuack secret `access_token` → `Authorization: Bearer {access_token}`. OAuth scopes: `https://www.googleapis.com/auth/cloud-translation` or `https://www.googleapis.com/auth/cloud-platform`. Never on INPUT. Never logged.
+How it works
 
-v3 **does not support API keys**. Cloud Translation Basic (v2) accepts `?key=` / API keys; this node is v3 only. Bind a short-lived OAuth access token (service account JWT grant or user OAuth), not a Google API key.
+The node calls https://translate.googleapis.com. The access token in settings is sent as a Bearer authorization header. Set the operation on the node, or send operation on the input to override it. A blank field is left out of the request. The reply is on the output port.
 
-## Scope
+translate
+Sends POST https://translate.googleapis.com/v3/projects/{project}:translateText. You must send project, contents, and targetLanguageCode.
 
-One node for Cloud Translation v3 text translate, language detect, and supported-language list. Path parent is `projects/{project}` (global). For a regional call, set `project` to `{project-id}/locations/{location-id}` so the path becomes `/v3/projects/{id}/locations/{loc}:translateText`.
+detect
+Sends POST https://translate.googleapis.com/v3/projects/{project}:detectLanguage. You must send project.
 
-Dropped: v2 Basic (`/language/translate/v2`), document translation, batch translate, romanizeText, glossary CRUD (glossary *application* on translate is `glossaryConfig` on `translate`).
+languages
+Sends GET https://translate.googleapis.com/v3/projects/{project}/supportedLanguages. You must send project.
 
-## Operations
+Input port: input
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `translate` | POST | `/v3/projects/{project}:translateText` | Translate `contents[]` |
-| `detect` | POST | `/v3/projects/{project}:detectLanguage` | Detect language of `content` |
-| `languages` | GET | `/v3/projects/{project}/supportedLanguages` | List supported languages |
+This port is required. Send one object. Per-operation fields. translate requires contents + targetLanguageCode. detect uses content. project overrides config. Regional parent: set project to '{id}/locations/{location}'. Do not put access_token here. Example: {"contents":["Hello"],"targetLanguageCode":"es"}.
 
-## Ports
+project
+GCP project id or number for path {project}. Overrides config. For a region use '{project}/locations/{location}'.
+Optional. Text. Required when you run translate, detect, or languages.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation fields. No secrets. |
-| `output` | OUTPUT | object | `{status, http_status, data}` . Secrets redacted. |
+contents
+translate body contents[] of UTF-8 strings. Required for translate. Keep under 30 000 codepoints per request.
+Optional. List. Required when you run translate.
+Allowed values: A list. Leave it empty to omit it.
 
-FUNCTION ports: none.
+content
+detect body content (source text).
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## Configuration parameters
+targetLanguageCode
+translate target ISO-639 code, e.g. es, zh-CN, sr-Latn.
+Optional. Text. Required when you run translate.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Verb above. Default `translate`. |
-| `access_token` | password | **yes** | OAuth bearer. |
-| `project` | string | no | GCP project id or number (path `{project}`). |
-| `timeout_seconds` | number | no | Default `30`. Floor 1. |
+sourceLanguageCode
+Optional source ISO-639. Omit to auto-detect.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## Legal
+mimeType
+text/plain or text/html. Default per API is text/html if omitted.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-- [Google Cloud Terms of Service](https://cloud.google.com/terms)
-- [Cloud Translation service](https://cloud.google.com/terms/services)
-- [Data Processing Addendum](https://cloud.google.com/terms/data-processing-addendum)
-- Operator is the GCP customer. Translated text leaves the daemon toward Google. Attribution / Cloud ToS apply. DPIA if the workflow handles identifiable content.
+model
+Optional model resource name, e.g. projects/{id}/locations/global/models/general/nmt.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## Implementation notes
+displayLanguageCode
+languages query: ISO code for language names in the response.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-- JDK HTTP via `OfficialApiNode`. Auth type `bearer` / `access_token`.
-- OfficialApiNode does not send `x-goog-user-project`. If quota/billing requires it, a later handler revision must add that header (do not invent a second node).
-- HTTP 4xx/5xx Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted.  Never log `access_token`.
+glossaryConfig
+The node sends it in the JSON body for translate. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-## Unverified
+labels
+The node sends it in the JSON body for translate. Leave it blank to omit it.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-- Whether a regional `translate.googleapis.com` vs `translation.googleapis.com` host difference matters for v3 (both appear in Google docs; this node uses `translate.googleapis.com` from the method reference).
+transliterationConfig
+TranslateTextRequest.transliterationConfig {enableTransliteration}. translate.
+Optional. Object.
+Allowed values: One object. Leave it empty to omit it.
+
+Output port: output
+
+This port is required. You receive one object. Success: status=ok, http_status, data (TranslateTextResponse / DetectLanguageResponse / languages). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx. Absent on failure.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
+
+http_status
+Upstream status code.
+Present when the result includes it. Number.
+Allowed values: A number.
+
+data
+Parsed Cloud Translation JSON.
+Present when the result includes it. Object.
+Allowed values: One object.
+
+Settings
+
+Operation
+Stored as operation. Official v3 verb. EXACT: translate or detect or languages. Default translate = POST /v3/projects/{project}:translateText.
+Required. Choice. Default is translate.
+Allowed values: translate, detect, or languages.
+
+Access Token
+Stored as access_token. OAuth 2.0 access token (scope cloud-translation or cloud-platform). Sent as Authorization: Bearer. v3 does not accept API keys. StudioQuack secret only. Never logged.
+Required. Secret text.
+Allowed values: Secret text. Keep it in settings.
+
+GCP Project
+Default path {project} (project id or number). Override per invoke on input.
+Required. Text.
+Allowed values: Text this field accepts.
+
+Timeout (seconds)
+Stored as timeout_seconds. HTTP timeout. Default 30. Floor 1.
+Optional. Number. Default is 30.
+Allowed values: A number. Leave it empty to omit it.
+
+When the call fails
+
+Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted. Check the credential in settings, the operation you chose, and every field that operation requires. A 401 or 403 means the credential is missing or not permitted. A 404 means an id or address does not match. A 429 means the provider rate limit was hit. A timeout means the provider did not answer inside the timeout setting. The error text leaves secrets out.

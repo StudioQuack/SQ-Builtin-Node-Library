@@ -894,7 +894,7 @@
     "matchBy": "name",
     "matchValue": "Local LLM",
     "slug": "local-llm",
-    "iconId": "builtin-local-llm",
+    "iconId": "builtin-local-llm-v2",
     "iconPath": "assets/icons/local-llm.png",
     "documents": [
       {

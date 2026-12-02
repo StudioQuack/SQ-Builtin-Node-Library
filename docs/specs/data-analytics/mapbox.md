@@ -1,123 +1,176 @@
-# Mapbox
+MAPBOX
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md`
-- **Folder when built:** `nodes/mapbox/`
-- **Researched:** 2026-08-20
-- **Official API:** Mapbox Geocoding **v6** + Directions + Isochrone + Tilequery
-- **Docs:** https://docs.mapbox.com/api/search/geocoding/ · https://docs.mapbox.com/api/navigation/directions/ · https://docs.mapbox.com/api/navigation/isochrone/ · https://docs.mapbox.com/api/maps/tilequery/
-- **Auth:** access token — secret binding: `access_token` (query `access_token`). Prefer a **secret** token for server-side; public tokens are URL-visible.
+What this node is for
 
-## Scope
+This node is for Mapbox. Mapbox.
+Operations: geocode, reverse, directions, isochrone, tilequery.
+Docs: https://docs.mapbox.com/api/search/geocoding/.
+Mapbox ToS.
+Geocoding v6 (https://docs.mapbox.com/api/search/geocoding/).
+Directions v5.
 
-Current Geocoding is **v6**:
+How it works
 
-- Forward: `GET https://api.mapbox.com/search/geocode/v6/forward?q=`
-- Reverse: `GET https://api.mapbox.com/search/geocode/v6/reverse?longitude=&latitude=`
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is added on the query string. It is not a header.
+The base address is https://api.mapbox.com.
 
-Do **not** implement Geocoding v5. v6 has **no POI** — POI/search-box is a different SKU (`Search Box API`); omit in v1 unless catalog expands. Temporary geocoding is default (`permanent` param). Attribution required when displaying map results. Do not scrape mapbox.com.
+Operations
 
-## Operations (`operation` config values)
+geocode
+GET https://api.mapbox.com/search/geocode/v6/forward
+Required fields: q.
+Query fields: q, limit, country, proximity, types, language.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `geocode` | GET | `/search/geocode/v6/forward` | Address/place → coords |
-| `reverse` | GET | `/search/geocode/v6/reverse` | Coords → address |
-| `directions` | GET | `/directions/v5/mapbox/{profile}/{coords}` | Routing (confirm v5 Directions still current in Mapbox docs) |
-| `isochrone` | GET | `/isochrone/v1/mapbox/{profile}/{lon},{lat}` | Travel-time polygons |
-| `tilequery` | GET | `/v4/{tileset}/{lon},{lat}.json` | Vector tile features at a point |
+reverse
+GET https://api.mapbox.com/search/geocode/v6/reverse
+Required fields: longitude, latitude.
+Query fields: longitude, latitude, types, language.
 
-Confirm Directions path version on https://docs.mapbox.com/api/navigation/directions/ at implement time.
+directions
+GET https://api.mapbox.com/directions/v5/mapbox/{profile}/{coordinates}
+Required fields: profile, coordinates.
+Query fields: geometries, overview.
 
-## Configuration parameters
+isochrone
+GET https://api.mapbox.com/isochrone/v1/mapbox/{profile}/{coordinates}
+Required fields: profile, coordinates, contours_minutes.
+Query fields: contours_minutes.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `geocode` | no | |
-| `access_token` | password | yes | empty | yes | Mapbox token. Never on INPUT. |
-| `permanent` | boolean | no | `false` | no | Geocoding storage mode (`permanent=true` is billed/account-gated) |
-| `timeout_seconds` | number | no | `20` | no | |
+tilequery
+GET https://api.mapbox.com/v4/{tileset}/tilequery/{coordinates}.json
+Required fields: tileset, coordinates.
+Query fields: radius, limit.
 
-## Ports
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No token |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Do not put secrets on this port.
+One Mapbox request.
+Set operation plus the fields that operation requires.
 
-## Input fields (by operation)
+operation
+Optional. Text. Which official HTTP operation to run. Default: first listed or instance operation. Example: 'geocode'.
+Allowed values: geocode, reverse, directions, isochrone, or tilequery.
+Leave this blank to use the Operation setting.
 
-### `operation = geocode`
+contours_minutes
+Optional. Text. Isochrone minutes, comma-separated. Official contours_minutes. Example: 5,10,15.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is isochrone.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | `q` |
-| `limit` | number | no | |
-| `country` | string | no | |
-| `proximity` | string | no | `lon,lat` or `ip` |
-| `types` | string | no | Feature types |
-| `language` | string | no | |
+coordinates
+Optional. Text. lng,lat or polyline for directions / isochrone / tilequery. Example: -122.42,37.78;-122.45,37.91.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is directions, isochrone, or tilequery.
 
-### `operation = reverse`
+country
+Optional. Text. ISO country filter for geocode. Example: US.
+Allowed values: text. Leave it empty to omit it.
+Also sent on geocode as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `longitude` | number | yes | |
-| `latitude` | number | yes | |
-| `types` | string | no | |
-| `language` | string | no | |
+geometries
+Optional. Text. directions geometries.
+Allowed values: geojson, polyline, or polyline6.
+Also sent on directions as query.
 
-### `operation = directions`
+language
+Optional. Text. IETF language for geocode / reverse. Example: en.
+Allowed values: text. Leave it empty to omit it.
+Also sent on geocode as query, reverse as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `coordinates` | string | yes | `lon,lat;lon,lat;…` |
-| `profile` | string | no | `driving` \| `walking` \| `cycling` \| `driving-traffic` |
+latitude
+Optional. A number. Latitude for reverse. Official latitude. Example: 38.8977.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Required when the operation is reverse.
 
-### `operation = isochrone`
+limit
+Optional. A number. Max results for geocode / tilequery.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on geocode as query, tilequery as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `longitude` | number | yes | |
-| `latitude` | number | yes | |
-| `profile` | string | no | |
-| `contours_minutes` | string | yes | e.g. `5,10,15` |
+longitude
+Optional. A number. Longitude for reverse. Official longitude. Example: -77.0365.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Required when the operation is reverse.
 
-### `operation = tilequery`
+overview
+Optional. Text. directions overview.
+Allowed values: full, simplified, or false.
+Also sent on directions as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `tileset` | string | yes | Mapbox tileset id |
-| `longitude` | number | yes | |
-| `latitude` | number | yes | |
-| `radius` | number | no | Meters |
+profile
+Optional. Text. Routing profile.
+Allowed values: mapbox/driving, mapbox/walking, mapbox/cycling, or mapbox/driving-traffic.
+Required when the operation is directions or isochrone.
 
-## Output fields (by operation)
+proximity
+Optional. Text. Bias lng,lat for geocode.
+Allowed values: text. Leave it empty to omit it.
+Also sent on geocode as query.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `features` | array | geocode/reverse/tilequery/isochrone | GeoJSON features (cap) |
-| `routes` | array | directions | Distance, duration, geometry |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 (~1000 rpm default) | |
+q
+Optional. Text. Forward-geocode search text for geocode. Official q. Example: 1600 Pennsylvania Ave.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is geocode.
 
-Do not persist geocodes unless `permanent=true` and the operator’s Mapbox contract allows it.
+radius
+Optional. A number. tilequery radius meters.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on tilequery as query.
 
-## Legal
+tileset
+Optional. Text. Tileset id for tilequery. Example: mapbox.mapbox-streets-v8.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is tilequery.
 
-- https://docs.mapbox.com/api/search/geocoding/
-- https://www.mapbox.com/legal/tos
-- Attribution: https://docs.mapbox.com/help/getting-started/attribution/
-- Temporary vs permanent geocoding: default temporary — **do not cache** coords unless `permanent=true`.
-- Rate limit typically 1000 req/min; HTTP 429.
+types
+Optional. Text. Feature types for geocode / reverse. Example: address,poi.
+Allowed values: text. Leave it empty to omit it.
+Also sent on geocode as query, reverse as query.
 
-## Implementation notes
+Output port: output
 
-- Always pass `access_token` as query. Prefer secret token. Never log it (query strings appear in URLs — redact in error messages).
-- JDK HTTP. TLS verified. Body cap 1 MiB. Timeout 20 s.
-- Empty token → error, no HTTP.
-- No vendor SDK.
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', http_status, data}.
+Secrets never echoed.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok on HTTP 2xx.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. Default operation when input.operation is omitted.
+Allowed values: geocode, reverse, directions, isochrone, or tilequery.
+Default: geocode.
+
+Access Token
+Required. Secret text. Provider secret. Bind a StudioQuack secret. Never log, never put on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Connect+read timeout seconds. Default 20. Keep under the daemon sandbox request budget.
+Allowed values: a number.
+Default: 20.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

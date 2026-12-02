@@ -1,146 +1,124 @@
-# NewsAPI Search
+NewsAPI Search
 
-## Overview
+What this node is for
+This node searches news articles on NewsAPI.org. Use everything for a full-text search across a large set of sources. Use top-headlines for breaking headlines by country, category, or source.
 
-In-process StudioQuack builtin (`templateId` `6c601741-a3ce-4a08-86c8-a684cfda7b58`, override `SQ_TEMPLATE_ID_NEWSAPI`). Handler: `NewsapiNode`. It searches news articles through the official [NewsAPI.org](https://newsapi.org) REST API (`https://newsapi.org/v2`).
+How it works
+The node sends a GET to the base address, by default https://newsapi.org/v2, then /everything or /top-headlines. The API key is sent only as the header X-Api-Key. NewsAPI also allows the key as a query parameter. This node never does that, and it never puts the key on the output. The User-Agent is StudioQuack/1.0.
 
-Use it for market / competitor monitoring: full-text search across NewsAPI’s source index, or breaking headlines by category and country. Authentication is a **required** instance password `api_key`, sent only as `X-Api-Key`. Failures raise a BPMN error.
+Send one search on the input. At runtime the call is accepted when at least one of query, a field named q, a field named q_in_title, sources, or domains is present. query itself is optional. q and q_in_title are names the handler reads. They are not separate fields on this port. q is used only when query is blank. q_in_title applies only to everything.
 
-Provider docs: [NewsAPI documentation](https://newsapi.org/docs), [everything](https://newsapi.org/docs/endpoints/everything), [top-headlines](https://newsapi.org/docs/endpoints/top-headlines), [terms](https://newsapi.org/terms) (attribution + developer-plan limits), [register](https://newsapi.org/register).
+Any endpoint value other than the exact word top-headlines is treated as everything.
 
-## Ports
+On everything, the node can send from, to, domains, and sort_by. On top-headlines it can send category and country. sources can be sent on both. NewsAPI rejects sources together with country or category on top-headlines.
 
-| Port | Direction | Type | Required | Schema / flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | `inputVariables.input` (list-of-one unwraps). Fields below. **At least one** of `query` (or `q`), `q_in_title`, `sources`, or `domains` is required at runtime even if the designer marks `query` required. Do not put `api_key` here. |
-| `output` | OUTPUT | object | yes | Success: `{status, total_results, articles_returned, articles}`. Failures raise a BPMN error. |
+NewsAPI also has searchIn and excludeDomains. This node does not send them. NewsAPI's default sort for everything is publishedAt, its default page size is 100, and its default language is every language. This node uses relevancy, a page size of 20, and language en unless you change them. NewsAPI lists a language code ud. This node does not.
 
-### Input fields
+A free Developer key is for development and testing, not production. That plan is about 100 requests a day, articles delayed by about 24 hours, about one month of archive, and content cut to about 200 characters. NewsAPI asks you to attribute the source. The keyword q is limited to 500 characters.
 
-Incoming data chooses the path (`endpoint`) and the search window. `from` / `to` / `q_in_title` / `domains` / `sort_by` apply only to `everything`. `category` / `country` apply only to `top-headlines`.
+On success the output is status, total_results, articles_returned, and articles. Each article has title, description, url, source, author, published_at, and content. source is the publisher name. published_at is the publish time. content is the article text NewsAPI returned, often truncated.
 
-| Field | Type | Required | Default | Accepted values | How it is used |
-|---|---|---|---|---|---|
-| `query` | string | at-least-one-of | — | NewsAPI `q` syntax (`AND`/`OR`/`NOT`, quoted phrases) | Sent as `q` when non-blank. Alias `q` when `query` is blank. |
-| `q_in_title` | string | at-least-one-of | — | same operators | Sent as `qInTitle` on **everything** only. Title-only; does not search body. |
-| `sources` | string | at-least-one-of | — | comma-separated NewsAPI source IDs (max 20) | Sent as `sources` on both paths. Cannot combine with `country` or `category` on top-headlines (NewsAPI HTTP 400). Use the `/top-headlines/sources` catalogue — arbitrary publisher names are rejected. |
-| `domains` | string | at-least-one-of | — | comma-separated hosts, no scheme | Sent as `domains` on **everything** only. |
-| `endpoint` | string | no | `everything` | `everything` \| `top-headlines` (case-sensitive) | Only the exact token `top-headlines` switches path; any other string is `everything`. |
-| `from` | string | no | omitted | ISO 8601 date or datetime | NewsAPI `from` on everything only. Free tier typically allows about one month of history. |
-| `to` | string | no | omitted | same formats | NewsAPI `to` on everything only. `to` before `from` → HTTP 4xx. |
-| `language` | string | no | config `default_language` (`en`) | `ar` \| `de` \| `en` \| `es` \| `fr` \| `he` \| `it` \| `nl` \| `no` \| `pt` \| `ru` \| `sv` \| `zh` | Always sent on everything (including the default). On top-headlines sent when non-blank after defaulting. Unknown codes typically 400. |
-| `sort_by` | string | no | config `default_sort_by` (`relevancy`) | `relevancy` \| `publishedAt` \| `popularity` | Wire name `sortBy`. Everything only. |
-| `page_size` | number | no | config `default_page_size` (20) | 1–100 (NewsAPI max 100) | Wire name `pageSize`. Both endpoints. Values above 100 typically 400. |
-| `page` | number | no | `1` | 1-based integer | Both endpoints. Out-of-range pages typically 400. No cursor. |
-| `category` | string | no | omitted | `business` \| `entertainment` \| `general` \| `health` \| `science` \| `sports` \| `technology` | Top-headlines only. Cannot combine with `sources`. |
-| `country` | string | no | omitted | ISO 3166-1 alpha-2 lowercase (`us`, `gb`, …) | Top-headlines edition country (not language). Cannot combine with `sources`. |
+Input port: input
+This port is required. Send one object. Do not put the API key here. A list with one object is unwrapped.
 
-**At-least-one-of rule:** if `query`/`q`, `q_in_title`, `sources`, and `domains` are all blank, the handler raises `INVALID_INPUT` `At least one of query, q_in_title, sources, or domains is required.` and does not call NewsAPI. A sources-only or domains-only request is valid at runtime.
+query
+Keywords sent to NewsAPI as q. Text. Optional by itself. Supports AND, OR, NOT, quoted phrases, a plus before a word that must appear, and a minus before a word that must not appear. Example: a quoted phrase combined with OR. If this is blank, the handler reads a field named q instead. If query, q, q_in_title, sources, and domains are all blank, the call fails. An empty string is not sent.
 
-### Output fields
+endpoint
+Which NewsAPI path to call. Text. Optional.
+Allowed values: everything, top-headlines. The match is case sensitive.
+Default when blank: everything.
+Any other text is treated as everything. from, to, domains, and sort_by are used only for everything. category and country are used only for top-headlines.
 
-| Field | Type | When present | Meaning |
-|---|---|---|---|
-| `status` | string | success | Exact `ok`. Absent on failure. |
-| `total_results` | number | success | NewsAPI `totalResults` (index size, may exceed this page). |
-| `articles_returned` | number | success | `articles.length` on this page. |
-| `articles` | array | success | Mapped hits. Each object has trimmed strings: `title`, `description`, `url`, `source` (from `source.name`), `author`, `published_at` (from `publishedAt`), `content`. Missing JSON → `""`. Free-tier `content` is often truncated. |
+from
+Oldest article to include. Text. Optional. Used only for everything. An ISO date or date and time, such as YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS. A free plan usually allows about one month of history.
 
-## Configuration parameters
+to
+Newest article to include. Text. Optional. Used only for everything. Same date formats as from. If to is before from, NewsAPI rejects the call.
 
-| Name | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `api_key` | password | **yes** | `""` | NewsAPI key | Sent only as header `X-Api-Key`. Blank → `INVALID_INPUT` `Missing NewsAPI API key. Provide it in node parameters (api_key).` (no outbound call). Never a query param. |
-| `base_url` | string | no | `https://newsapi.org/v2` | origin including `/v2`; trailing slashes stripped | Change only for a documented proxy that speaks the same REST shape. Do not put the key in this URL. |
-| `default_language` | string | no | `en` | same ISO 639-1 tokens as `language` | Used when input `language` is blank. |
-| `default_page_size` | number | no | `20` | 1–100 | Used when input `page_size` is omitted or not positive. |
-| `default_sort_by` | select | no | `relevancy` | `relevancy` \| `publishedAt` \| `popularity` | Used when input `sort_by` is blank. Ignored for top-headlines. |
-| `timeout_seconds` | number | no | `25` | positive int; `<= 0` → 25 | Connect+read timeout. On expiry: `NewsAPI request timed out after {n}s.` |
+sources
+Comma-separated source ids. Text. Optional. Example: techcrunch,the-verge,wired. Sent on both endpoints when it is not blank. At most 20 sources. Use NewsAPI source ids, not publisher display names. On top-headlines, do not combine this with country or category.
 
-## How it works
+domains
+Comma-separated publisher hosts. Text. Optional. Used only for everything. Example: techcrunch.com,wired.com. Host only, with no http:// prefix. A domains-only search is valid.
 
-1. The catalog registers `NewsapiNode` under `6c601741-a3ce-4a08-86c8-a684cfda7b58` (or `SQ_TEMPLATE_ID_NEWSAPI`).
-2. `handle` reads config, then refuses a blank `api_key`, then applies the at-least-one-of rule.
-3. Exact `endpoint=top-headlines` → `GET {base_url}/top-headlines`; otherwise `GET {base_url}/everything`.
-4. Shared JDK `HttpClient` via `DataNodeSupport.get` (HTTP/1.1, redirects, request timeout, 8 MiB body cap).
-5. Headers: `X-Api-Key: <key>`, `User-Agent: StudioQuack/1.0`. The key is never a query parameter.
-6. Pagination is 1-based `page` + `pageSize` (NewsAPI max 100). There is no cursor.
-7. Error mapping (BPMN codes):
-   - missing key / missing query → `INVALID_INPUT`
-   - HTTP 401 → `AUTH_FAILED` (`Invalid NewsAPI API key. HTTP 401.`)
-   - HTTP 429 → `RATE_LIMITED` (`NewsAPI free tier daily limit exceeded. HTTP 429. Resume tomorrow.`)
-   - other 4xx/5xx → `HTTP_<status>` `NewsAPI HTTP Error: HTTP {status} for url: {url}`
-   - timeout → `REQUEST_FAILED` `NewsAPI request timed out after {n}s.`
-   - other transport → `REQUEST_FAILED` `NewsAPI HTTP Error: {message}` (key redacted to `***` if present)
-   - unexpected → `REQUEST_FAILED` `Error: {simpleName}: {message}` (key redacted)
+language
+Article language, as a two-letter code. Text. Optional. When this is blank, Default Language is used, which itself defaults to en. On everything the language is always sent. On top-headlines it is sent only when it is not blank after that default.
+Allowed values: ar, de, en, es, fr, he, it, nl, no, pt, ru, sv, zh.
+This is the language of the article. Use country for the headline edition.
 
-## Security & legal
+sort_by
+Sort order for everything, sent as sortBy. Text. Optional. Ignored for top-headlines. When blank, Default Sort By is used.
+Allowed values: relevancy, publishedAt, popularity.
+relevancy puts the best match first. publishedAt puts the newest first. popularity puts the most shared first.
+Default from the setting: relevancy. NewsAPI's own default is publishedAt. This node uses relevancy.
 
-- The API key is read only from `configurationParameters.api_key`. It is never logged, never returned on `output`, never placed in the URL, and is stripped from error text if a transport message contains it.
-- [NewsAPI Terms](https://newsapi.org/terms) require **attribution** when you display articles (credit NewsAPI / the publisher) and restrict commercial redistribution. The [Developer plan](https://newsapi.org/pricing) is **100 requests per day**, **24-hour article delay**, about one month of archive, truncated `content`, and **development/testing only** (not production). Official rate-limit status is HTTP **429**. Paid plans raise those caps; this node does not change behaviour by plan except for the HTTP statuses NewsAPI returns.
-- The customer owns the NewsAPI account and is responsible for plan limits and attribution in downstream UI.
-- This node uses the official REST API, not HTML scraping.
+page_size
+How many articles to return, sent as pageSize. Number. Optional. When it is omitted or not a positive number, Default Page Size is used.
+Default from the setting: 20.
+NewsAPI allows at most 100. A larger number is still sent and NewsAPI usually answers with HTTP 400. Applies to both endpoints.
 
-## Examples
+page
+The page to read, starting at 1. Number. Optional.
+Default when omitted or not positive: 1.
+Applies to both endpoints. There is no cursor. A page past the end of the results is rejected by NewsAPI.
 
-### Everything (full-text)
+category
+Headline category. Text. Optional. Used only for top-headlines.
+Allowed values: business, entertainment, general, health, science, sports, technology.
+Do not combine this with sources.
 
-Config: `api_key` set; other config at defaults.
+country
+Headline edition, as a two-letter country code in lowercase. Text. Optional. Used only for top-headlines. Examples: us, gb, de. Do not combine this with sources. This is not the article language.
 
-Input:
+Output port: output
+You receive this object when the search succeeds. On failure the node raises an error instead. status is not set to the word error.
 
-```json
-{
-  "query": "\"workflow automation\" OR \"low-code\"",
-  "endpoint": "everything",
-  "language": "en",
-  "sort_by": "publishedAt",
-  "page_size": 20,
-  "from": "2026-08-01"
-}
-```
+status
+Text. Required on success. Always the word ok. Absent when the call fails.
 
-Output (shape):
+total_results
+Number. How many matches NewsAPI estimates, not how many are on this page. Present on success. Example: 1280. It may be larger than articles_returned.
 
-```json
-{
-  "status": "ok",
-  "total_results": 1280,
-  "articles_returned": 20,
-  "articles": [
-    {
-      "title": "…",
-      "description": "…",
-      "url": "https://…",
-      "source": "TechCrunch",
-      "author": "…",
-      "published_at": "2026-08-20T12:00:00Z",
-      "content": "…"
-    }
-  ]
-}
-```
+articles_returned
+Number. How many articles are in this page's list. Present on success.
 
-### Top headlines
+articles
+List. One object per article on this page. Present on success. Each object has title, description, url, source, author, published_at, and content, all text. A missing value becomes an empty string. The list is empty when there are no hits. On a free plan, content is often cut short.
 
-Sources only (do not also set `country` or `category`):
+status_code
+Number. Present only when NewsAPI returns 401 or 429. Absent on success and on other errors. Do not treat a missing status_code as success. A failure raises an error.
 
-```json
-{
-  "endpoint": "top-headlines",
-  "sources": "techcrunch,the-verge",
-  "page_size": 10
-}
-```
+Settings
 
-Query + category + country (valid because `query` satisfies the at-least-one-of rule):
+API Key
+Required. Stored as api_key. Your NewsAPI.org key, sent only as the header X-Api-Key. Store it as a secret. A blank key fails before any call is made. A free Developer key is for development and testing: about 100 requests a day, a delay of about 24 hours, and about one month of archive.
 
-```json
-{
-  "query": "AI",
-  "endpoint": "top-headlines",
-  "category": "technology",
-  "country": "us",
-  "page_size": 10
-}
-```
+Base URL
+Optional. Stored as base_url. The NewsAPI origin, including /v2. A trailing slash is removed before /everything or /top-headlines is added.
+Default: https://newsapi.org/v2.
+Change this only for a proxy or an enterprise address that speaks the same API. Do not put the key in the address. A blank value uses the default.
+
+Default Language
+Optional. Stored as default_language. The language used when the input leaves language blank.
+Default: en.
+Allowed values: ar, de, en, es, fr, he, it, nl, no, pt, ru, sv, zh.
+A blank setting also uses en.
+
+Default Page Size
+Optional. Stored as default_page_size. The page size used when the input leaves page_size blank or not positive.
+Default: 20.
+Allowed values: a number from 1 to 100. NewsAPI's maximum is 100. A larger number is forwarded and typically comes back as HTTP 400.
+
+Default Sort By
+Optional. Stored as default_sort_by. The everything sort used when the input leaves sort_by blank. Ignored for top-headlines.
+Default: relevancy.
+Allowed values: relevancy, publishedAt, popularity.
+
+Timeout (seconds)
+Optional. Stored as timeout_seconds. How long to wait for the connection and the response.
+Default: 25 seconds. Zero or a negative number also uses 25.
+Allowed values: a positive number of seconds. Keep it inside the engine request budget.
+
+When the call fails
+Check the error on the error boundary event. INVALID_INPUT means the key is missing, or query, q, q_in_title, sources, and domains are all blank. AUTH_FAILED means NewsAPI returned 401. status_code is 401 in that case. RATE_LIMITED means NewsAPI returned 429, which on a free key is usually the daily limit. status_code is 429 in that case. An error named HTTP_ and a status code means NewsAPI returned that status. That includes a bad language, a bad sort, a page size above 100, a page past the results, to before from, or sources combined with country or category. REQUEST_FAILED means the call did not finish, including a timeout. The error text names the timeout. A free key will not return fresh production articles. Content longer than about 200 characters is cut on that plan.

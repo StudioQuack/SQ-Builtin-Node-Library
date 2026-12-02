@@ -1,137 +1,80 @@
-# API Ninjas
+API NINJAS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/api-ninjas/`
-- **Researched:** 2026-08-20
-- **Official API:** API Ninjas REST (`api.api-ninjas.com`) — **reference subset only**
-- **Docs:** https://api-ninjas.com/api (directory); per-op pages under https://api-ninjas.com/api/{quotes|trivia|facts|jokes|riddles|bucketlist}
-- **Auth:** api_key — secret binding: `api_key` (header `X-Api-Key`)
+What this node is for
+This node gets quotes, trivia, facts, jokes, riddles, and one bucket-list item from API Ninjas. It is a small slice of that catalog, not every API Ninjas product. Quotes can be someone else's copyright. Do not treat them as text you own.
 
-## Scope
+How it works
+Calls go to https://api.api-ninjas.com. The key is sent in the header X-Api-Key, which the quotes page requires. Quotes are GET /v2/quotes. Trivia, facts, jokes, and riddles are GET /v1/ and that name. Bucket list is GET /v1/bucketlist with no query on this node.
 
-One node for API Ninjas **reference / entertainment** endpoints only: quotes, trivia, facts, jokes, riddles, and bucket list. Do **not** wrap the rest of the ~140-API catalog (finance, geo, nutrition, etc.).
+The quotes page also offers exclude categories, a work filter, and other paging. This node sends categories, author, and limit only.
 
-Call documented HTTPS JSON on `https://api.api-ninjas.com`. Quotes currently live on **`/v2/…`**; the other five ops use **`/v1/…`**. Do not scrape api-ninjas.com HTML. Do not register additional verbs from the directory.
+Commercial use needs a paid API Ninjas plan. Limit is often a premium feature on the quotes page.
 
-Quote text may still be third-party copyright; this node is a transport, not a licence grant.
+There is no webhook listener.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `quotes` | GET | `/v2/quotes` (default); `/v2/randomquotes`; `/v2/quoteoftheday` | Aphoristic quotes. `variant` selects the documented path. |
-| `trivia` | GET | `/v1/trivia` (default); `/v1/triviaoftheday` | Trivia Q&A. |
-| `facts` | GET | `/v1/facts` (default); `/v1/factoftheday` | Random facts. |
-| `jokes` | GET | `/v1/jokes` (default); `/v1/jokeoftheday` | Jokes. |
-| `riddles` | GET | `/v1/riddles` | Riddles (no of-the-day path documented). |
-| `bucketlist` | GET | `/v1/bucketlist` | One random bucket-list idea. No query params. |
+Input port: input
+This port is required. Send one object. Do not put the key on this port.
 
-Base origin: `https://api.api-ninjas.com`.
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: quotes, trivia, facts, jokes, riddles, bucketlist.
 
-Omit `/v2/quoteauthors` (premium author list) — not in the catalog ops. Omit Dad Jokes / Chuck Norris / Advice / Historical Figures.
+categories
+Which quote categories to include. Optional. Sent on quotes. The quotes page treats a comma-separated list as categories the quote must match.
+Allowed values: text, such as wisdom,success. Leave it empty for no category filter.
 
-## Configuration parameters
+author
+A quote author filter. Optional. Sent on quotes. The quotes page says this is a partial match.
+Allowed values: text, such as Einstein.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `quotes` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Header `X-Api-Key` only. Never on INPUT, never logged. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. |
-| `default_limit` | number | no | `1` | no | Default `limit` when input omits it (premium-gated on several endpoints). |
+category
+A trivia category. Optional. Sent on trivia.
+Allowed values: text, such as general.
 
-## Ports
+limit
+How many results to ask for. Optional. Sent on quotes, trivia, facts, jokes, and riddles. The stored default is 0. The quotes page marks limit as optional and premium.
+Allowed values: a number, such as 1. Leave 0 only if you mean not to send a useful count.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
+Output port: output
+You receive this object when the call succeeds. The key is never included.
 
-FUNCTION ports: none.
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when API Ninjas returns a status from 200 to 299. It is absent when the call fails.
 
-## Input fields (by operation)
+http_status
+The status code from API Ninjas.
+Allowed values: a number. The stored default before a call is 0.
 
-### `operation = quotes`
+data
+The parsed body, or the raw text when it is not JSON.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `variant` | string | no | `list` (default) → `/v2/quotes`; `random` → `/v2/randomquotes`; `of_the_day` → `/v2/quoteoftheday`. Unknown → `{ error }` no HTTP. |
-| `categories` | string | no | Comma-separated include tags (`wisdom`, `philosophy`, `life`, `truth`, `inspirational`, `relationships`, `love`, `faith`, `humor`, `success`, `courage`, `happiness`, `art`, `writing`, `fear`, `nature`, `time`, `freedom`, `death`, `leadership`). Ignored for `of_the_day`. |
-| `exclude_categories` | string | no | Comma-separated exclude tags. Ignored for `of_the_day`. |
-| `author` | string | no | Partial author match. Ignored for `of_the_day`. |
-| `work` | string | no | Partial work/title match. Ignored for `of_the_day`. |
-| `limit` | number | no | 1–100. Premium-only on `/v2/quotes` and `/v2/randomquotes`. Default 1. |
-| `offset` | number | no | Pagination skip. Premium-only on `/v2/quotes`. |
+Settings
 
-### `operation = trivia`
+Operation
+Required. The call used when input operation is blank. Default quotes.
+Allowed values: quotes, trivia, facts, jokes, riddles, bucketlist.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `of_the_day` | boolean | no | `true` → `/v1/triviaoftheday` (no filters). |
-| `category` | string | no | Premium. One of: `artliterature`, `language`, `sciencenature`, `general`, `fooddrink`, `peopleplaces`, `geography`, `historyholidays`, `entertainment`, `toysgames`, `music`, `mathematics`, `religionmythology`, `sportsleisure`. |
-| `limit` | number | no | 1–30. Premium. Default 1. |
+Api Key
+Required. Sent as X-Api-Key. Never log it.
+Allowed values: the key from API Ninjas. A free key may reject commercial use or a limit.
 
-### `operation = facts`
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `of_the_day` | boolean | no | `true` → `/v1/factoftheday`. |
-| `limit` | number | no | 1–100. Premium-only. Default 1. |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
 
-### `operation = jokes`
+INVALID_INPUT means a category or limit is not in the form that call accepts.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `of_the_day` | boolean | no | `true` → `/v1/jokeoftheday`. |
-| `limit` | number | no | 1–100. Premium-only. Default 1. |
+AUTH_FAILED means the key was rejected or the plan does not include that call.
 
-### `operation = riddles`
+RATE_LIMITED means API Ninjas asked you to slow down.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `limit` | number | no | 1–20. Premium-only. Default 1. |
+A name that starts with HTTP_ and a status number means API Ninjas returned an error status. Read http_status. A premium limit on a free key is a common cause.
 
-### `operation = bucketlist`
-
-No input fields. Empty object is valid.
-
-## Output fields (by operation)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `items` | array | success | Normalized rows (see below). Always an array, even when the provider returns one object (`bucketlist`). |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx/timeout |
-
-Normalize each item:
-
-- `quotes`: `quote`, `author`, `work`, `categories`
-- `trivia`: `category`, `question`, `answer`
-- `facts`: `fact`
-- `jokes`: `joke`
-- `riddles`: `title`, `question`, `answer`
-- `bucketlist`: `item` (from provider object `{ item }`)
-
-## Legal
-
-- Terms: https://api-ninjas.com/tos (Last Updated: April 27, 2026)
-- Pricing / commercial: https://api-ninjas.com/pricing — **Free plan: no commercial use**, 3 000 calls/month, 100 calls/hour, **attribution required**, caching/storing not allowed. Paid plans: commercial use while the subscription is active.
-- Do not scrape the website. Call only `api.api-ninjas.com` with a key.
-- Do not redistribute or resell raw Output except as permitted display/analysis on an **active paid** plan. Free plan must not share Output with third parties.
-- Quote/joke/riddle text may still be third-party copyright; operator is responsible for display and redistribution.
-- Do not build a competing API from Output (ToS §3.3 / §7.3).
-- Secrets: key in config only. Logs: operation, status, item count, sizes — never `api_key` or full quote/joke bodies.
-
-## Implementation notes
-
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Headers: `X-Api-Key: {api_key}`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`.
-- Empty `api_key` → `{ error: "Missing API Ninjas key. Bind api_key in node parameters." }` — no HTTP.
-- Response body cap **1_000_000** bytes. Timeout default 25 s (floor 1).
-- 401/403 → `{ error }` truncated body (240 chars), key redacted to `***`.
-- 429 → `{ error, http_status: 429, retry_after_seconds: 60 }` (honor `Retry-After` if present). 5xx / timeout → `retry_after_seconds: 30`.
-- Do not auto-retry inside the handler.
-- Premium-only query params (`limit`, `offset`, `category` on trivia): send them when the operator set them; if the provider returns a plan error, map to `{ error }` with the truncated body. Do not probe plan tier.
-- `bucketlist` returns a JSON **object**; wrap as `items: [ { item } ]`.
+REQUEST_FAILED means the call did not finish, such as a timeout.

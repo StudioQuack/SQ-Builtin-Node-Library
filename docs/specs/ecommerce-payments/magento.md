@@ -1,236 +1,305 @@
-# Magento
+MAGENTO
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/magento/`
-- **Researched:** 2026-08-20
-- **Official API:** Magento Open Source / Adobe Commerce (PaaS) REST, resource path **`/V1`**. Same framework on Adobe Commerce cloud, on-premises, and Magento Open Source 2.4.x.
-- **Docs:** https://developer.adobe.com/commerce/webapi/rest/ — authentication: https://developer.adobe.com/commerce/webapi/get-started/authentication/gs-authentication-token — tutorials: https://developer.adobe.com/commerce/webapi/rest/tutorials/ — invoice example: https://developer.adobe.com/commerce/webapi/rest/tutorials/orders/order-create-invoice/
-- **Auth:** Integration OAuth 1.0a (preferred) or standalone Bearer `access_token` when the merchant enables that Admin setting — secret binding: `access_token` plus OAuth secrets when `auth_mode=oauth`
+What this node is for
 
-## Scope
+This node is for Magento. Magento 2 / Adobe Commerce REST V1.
+Magento Open Source / Adobe Commerce REST /rest/V1.
+Customer create/update take email, firstname, lastname (nested under customer) plus optional password.
+Product create/update take sku, name, price, status, type_id.
+Docs: https://developer.adobe.com/commerce/webapi/rest/.
 
-One node for a merchant-owned Magento 2 / Adobe Commerce **PaaS** store. The customer owns the shop URL and the integration. All Admin calls go to `{url}/rest/{store_code}/V1/…` on the merchant’s egress (daemon SSRF/egress policy). Default `store_code` is `default`.
+How it works
 
-This node targets self-hosted / Adobe Commerce on Cloud **PaaS** (catalog note: “Self-host URL on customer egress”). **Adobe Commerce as a Cloud Service (SaaS)** uses IMS OAuth 2, omits `/rest` from the path, and is **out of scope** for the starting build.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The host comes from the settings. The spec does not fix a full host.
 
-There is **no** first-class Magento Open Source webhook REST comparable to Shopify/WooCommerce. Catalog has no `trigger` verb — do not invent one. Adobe I/O Events (Adobe Commerce only) is a different product and is omitted.
+Operations
 
-Card capture is **not** this node. Cross-ref Finance PSP nodes in `docs/catalog/finance-accounting.md`.
+customer_create
+POST https:{store_host}/rest/V1/customers
+Required fields: email, firstname, lastname.
+Body fields: email, firstname, lastname, password, store_id, website_id, addresses.
+email is sent as customer.email.
+firstname is sent as customer.firstname.
+lastname is sent as customer.lastname.
+store_id is sent as customer.store_id.
+website_id is sent as customer.website_id.
+addresses is sent as customer.addresses.
 
-## Operations (`operation` config values)
+customer_get
+GET https:{store_host}/rest/V1/customers/{id}
+Required fields: id.
 
-Base: `{url}/rest/{store_code}/V1`.
+customer_list
+GET https:{store_host}/rest/V1/customers/search
+Required fields: none.
+Query fields: searchCriteria[pageSize].
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `customer_create` | POST | `/customers` | Create a customer (`customer.email` required) |
-| `customer_get` | GET | `/customers/{id}` | Load one customer |
-| `customer_list` | GET | `/customers/search` | SearchCriteria list |
-| `customer_update` | PUT | `/customers/{id}` | Update customer (body wraps `customer`) |
-| `customer_delete` | DELETE | `/customers/{id}` | Delete customer |
-| `invoice_create` | POST | `/order/{orderId}/invoice` | Capture/invoice a paid order |
-| `order_cancel` | POST | `/orders/{id}/cancel` | Cancel an order |
-| `order_get` | GET | `/orders/{id}` | Load one order |
-| `order_list` | GET | `/orders` | SearchCriteria list |
-| `order_ship` | POST | `/order/{orderId}/ship` | Create a shipment (preferred over `POST /shipment`) |
-| `product_create` | POST | `/products` | Create a product (`product.sku` required) |
-| `product_get` | GET | `/products/{sku}` | Load by SKU (SKU is the path key, not entity id) |
-| `product_list` | GET | `/products` | SearchCriteria list |
-| `product_update` | PUT | `/products/{sku}` | Update by SKU |
-| `product_delete` | DELETE | `/products/{sku}` | Delete by SKU |
+customer_update
+PUT https:{store_host}/rest/V1/customers/{id}
+Required fields: id.
+Body fields: customer, email, firstname, lastname, password, store_id, website_id, addresses.
+email is sent as customer.email.
+firstname is sent as customer.firstname.
+lastname is sent as customer.lastname.
+store_id is sent as customer.store_id.
+website_id is sent as customer.website_id.
+addresses is sent as customer.addresses.
 
-## Configuration parameters
+customer_delete
+DELETE https:{store_host}/rest/V1/customers/{id}
+Required fields: id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `order_get` | no | Chooses the row above |
-| `url` | string | yes | | no | Store origin `https://magento.example.com` (no `/rest`). HTTPS required. Daemon SSRF/egress |
-| `store_code` | string | no | `default` | no | Store view in the REST path |
-| `auth_mode` | select | yes | `bearer` | no | `bearer` (standalone integration token) or `oauth` (OAuth 1.0a HMAC-SHA256) |
-| `access_token` | password | yes | | yes | Integration access token. Bearer header when `auth_mode=bearer` |
-| `consumer_key` | string | when oauth | | no | Integration consumer key |
-| `consumer_secret` | password | when oauth | | yes | Integration consumer secret |
-| `access_token_secret` | password | when oauth | | yes | Integration token secret (OAuth 1.0a signing) |
-| `timeout_seconds` | number | no | `30` | no | Per-request timeout (invoices/shipments can be slower) |
+invoice_create
+POST https:{store_host}/rest/V1/order/{orderId}/invoice
+Required fields: orderId.
 
-Adobe documents that using the integration access token as a **standalone Bearer** is disabled by default (`oauth/consumer/enable_integration_as_bearer`). Merchants who choose `auth_mode=bearer` must have enabled that setting. Prefer `oauth`.
+order_cancel
+POST https:{store_host}/rest/V1/orders/{id}/cancel
+Required fields: id.
 
-Do **not** collect Admin username/password (Admin token expires in 4h and requires 2FA). Do not use customer tokens (self-scoped).
+order_get
+GET https:{store_host}/rest/V1/orders/{id}
+Required fields: id.
 
-## Ports
+order_list
+GET https:{store_host}/rest/V1/orders
+Required fields: none.
+Query fields: searchCriteria[pageSize].
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Secrets never on this port |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+order_ship
+POST https:{store_host}/rest/V1/order/{orderId}/ship
+Required fields: orderId.
 
-FUNCTION ports: none.
+product_create
+POST https:{store_host}/rest/V1/products
+Required fields: sku, name.
+Body fields: sku, name, price, status, type_id, attribute_set_id, weight.
+sku is sent as product.sku.
+name is sent as product.name.
+price is sent as product.price.
+status is sent as product.status.
+type_id is sent as product.type_id.
+attribute_set_id is sent as product.attribute_set_id.
+weight is sent as product.weight.
 
-## Input fields (by operation)
+product_get
+GET https:{store_host}/rest/V1/products/{sku}
+Required fields: sku.
 
-SearchCriteria (list ops) uses Magento’s query encoding: `searchCriteria[pageSize]`, `searchCriteria[currentPage]`, `searchCriteria[filterGroups][0][filters][0][field|value|conditionType]`.
+product_list
+GET https:{store_host}/rest/V1/products
+Required fields: none.
+Query fields: searchCriteria[pageSize].
 
-### `operation = customer_create`
+product_update
+PUT https:{store_host}/rest/V1/products/{sku}
+Required fields: sku.
+Body fields: product, sku, name, price, status, type_id, attribute_set_id, weight.
+sku is sent as product.sku.
+name is sent as product.name.
+price is sent as product.price.
+status is sent as product.status.
+type_id is sent as product.type_id.
+attribute_set_id is sent as product.attribute_set_id.
+weight is sent as product.weight.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Customer email |
-| `firstname` | string | yes | First name |
-| `lastname` | string | yes | Last name |
-| `website_id` | number | no | Website id |
-| `store_id` | number | no | Store id |
-| `password` | string | no | Account password (write-only; never on output) |
-| `addresses` | array | no | Address objects (`street[]`, `city`, `region`, `postcode`, `country_id`, `telephone`) |
+product_delete
+DELETE https:{store_host}/rest/V1/products/{sku}
+Required fields: sku.
 
-Body: `{ "customer": { … }, "password": "…" }`.
 
-### `operation = customer_get`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Customer entity id |
+This port is required. Send one object. Do not put secrets on this port.
+One official API operation.
 
-### `operation = customer_list`
+operation
+Optional. Text. Official API verb.
+Allowed values:
+customer_create
+customer_get
+customer_list
+customer_update
+customer_delete
+invoice_create
+order_cancel
+order_get
+order_list
+order_ship
+product_create
+product_get
+product_list
+product_update
+product_delete
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page_size` | number | no | Default `20`, max **300** (Commerce default page cap) |
-| `current_page` | number | no | Default `1` |
-| `filter_field` | string | no | e.g. `email` |
-| `filter_value` | string | no | Filter value |
-| `filter_condition` | string | no | Default `eq` (`like`, `gt`, …) |
+id
+Optional. Text. Customer or order id for get/update/delete/cancel. Example: 3.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is customer_get, customer_update, customer_delete, order_cancel, or order_get.
 
-### `operation = customer_update`
+searchCriteria[pageSize]
+Optional. Text. Magento searchCriteria[pageSize] query for customer_list, order_list, product_list. Example: 20.
+Allowed values: text. Leave it empty to omit it.
+Also sent on customer_list as query, order_list as query, product_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Customer id (must also be inside `customer.id`) |
-| Same optional fields as create (no password unless resetting) | | | Body `{ "customer": { "id", … } }` |
+orderId
+Optional. Text. Order id for invoice_create and order_ship. Example: 12.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is invoice_create or order_ship.
 
-### `operation = customer_delete`
+sku
+Optional. Text. Product SKU. Path for product_get/update/delete; also product.sku on create/update. Example: 24-MB01.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is product_create, product_get, product_update, or product_delete.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Customer id |
+email
+Optional. Text. Customer email. Wired to customer.email on customer_create / customer_update. Example: jane@example.com.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is customer_create.
+Also sent on customer_update as body.
 
-### `operation = invoice_create`
+firstname
+Optional. Text. Customer first name. Wired to customer.firstname. Example: Jane.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is customer_create.
+Also sent on customer_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `order_id` | number | yes | Order entity id |
-| `capture` | boolean | no | `true` to capture payment (offline/bank) |
-| `notify` | boolean | no | Email the customer |
-| `items` | array | no | Partial invoice: `{ order_item_id, qty }`. Omit for full invoice |
+lastname
+Optional. Text. Customer last name. Wired to customer.lastname. Example: Doe.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is customer_create.
+Also sent on customer_update as body.
 
-### `operation = order_cancel`
+password
+Optional. Text. New customer password (customer_create only). Official top-level password. Never log.
+Allowed values: text. Leave it empty to omit it.
+Also sent on customer_create as body, customer_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Order entity id |
+store_id
+Optional. A number. Store view id. Wired to customer.store_id. Example: 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on customer_create as body, customer_update as body.
 
-### `operation = order_get`
+website_id
+Optional. A number. Website id. Wired to customer.website_id. Example: 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on customer_create as body, customer_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Order entity id |
+addresses
+Optional. A list. Customer addresses array. Wired to customer.addresses. Official Magento address objects.
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on customer_create as body, customer_update as body.
 
-### `operation = order_list`
+customer
+Optional. An object. Customer envelope escape hatch for customer_create/update. Purpose fields email/firstname/lastname/store_id/website_id/addresses merge as fields under customer via bodyMap. password stays at the JSON root.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on customer_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page_size` | number | no | Default `20`, max 300 |
-| `current_page` | number | no | Default `1` |
-| `filter_field` | string | no | e.g. `status`, `increment_id`, `customer_email` |
-| `filter_value` | string | no | Filter value |
-| `filter_condition` | string | no | Default `eq` |
+name
+Optional. Text. Product name. Wired to product.name on product_create / product_update. Example: Watch.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is product_create.
+Also sent on product_update as body.
 
-### `operation = order_ship`
+price
+Optional. A number. Product price. Wired to product.price. Example: 19.99.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_create as body, product_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `order_id` | number | yes | Order entity id |
-| `items` | array | no | `{ order_item_id, qty }` — omit to ship all remaining |
-| `notify` | boolean | no | Email the customer |
-| `tracks` | array | no | `{ track_number, title, carrier_code }` |
-| `comment` | object | no | `{ comment, is_visible_on_front }` |
-| `source_code` | string | no | MSI source (extension attribute) |
+status
+Optional. A number. Product status. Wired to product.status.
+Allowed values: 1 enabled or 2 disabled.
+Stored default: 0.
+Also sent on product_create as body, product_update as body.
 
-### `operation = product_create`
+type_id
+Optional. Text. Product type. Wired to product.type_id. Typical: simple or configurable or virtual or downloadable.
+Allowed values: text. Leave it empty to omit it.
+Also sent on product_create as body, product_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sku` | string | yes | Unique SKU (path key later) |
-| `name` | string | yes | Name |
-| `attribute_set_id` | number | yes | Attribute set |
-| `price` | number | no | Price |
-| `status` | number | no | `1` enabled / `2` disabled |
-| `visibility` | number | no | Catalog visibility |
-| `type_id` | string | no | Default `simple` |
-| `weight` | number | no | Weight |
-| `extension_attributes` | object | no | e.g. `stock_item` `{ qty, is_in_stock }` |
+attribute_set_id
+Optional. A number. Attribute set id. Wired to product.attribute_set_id. Example: 4.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_create as body, product_update as body.
 
-Body: `{ "product": { … } }`.
+weight
+Optional. A number. Product weight. Wired to product.weight.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on product_create as body, product_update as body.
 
-### `operation = product_get`
+product
+Optional. An object. Product envelope escape hatch for product_create/update. Purpose fields sku/name/price/status/type_id/attribute_set_id/weight merge as fields under product via bodyMap.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on product_update as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sku` | string | yes | URL-encoded SKU |
+Output port: output
 
-### `operation = product_list`
+This port is required. You receive one object when the call succeeds.
+status=ok + data on 2xx.
+Secrets never present.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page_size` | number | no | Default `20`, max 300 |
-| `current_page` | number | no | Default `1` |
-| `filter_field` | string | no | e.g. `sku`, `name`, `status` |
-| `filter_value` | string | no | Filter value |
-| `filter_condition` | string | no | Default `eq` |
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-### `operation = product_update`
+http_status
+Returned when the call succeeds. A number. Provider HTTP status. Never includes secrets.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sku` | string | yes | Path SKU |
-| Same optional product fields as create | | | Body `{ "product": { … } }` |
+data
+Returned when the call succeeds. An object. Parsed JSON body. May contain order PII, do not log values.
+Allowed values: an object.
 
-### `operation = product_delete`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sku` | string | yes | SKU to delete |
+Operation
+Required. A choice. trigger does not open a socket.
+Allowed values:
+customer_create
+customer_get
+customer_list
+customer_update
+customer_delete
+invoice_create
+order_cancel
+order_get
+order_list
+order_ship
+product_create
+product_get
+product_list
+product_update
+product_delete
+Default: customer_create.
 
-## Output fields (by operation)
+Access Token
+Required. Secret text. StudioQuack secret. Auth type bearer. Never log. Customer owns the merchant account.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok` |
-| `customer` | object | customer write/get | `id`, `email`, `firstname`, `lastname`, `created_at` (no password) |
-| `customers` | array | `customer_list` | `items` from search result |
-| `order` | object | `order_get` | `entity_id`, `increment_id`, `status`, `grand_total`, `customer_email`, `items[]` (`item_id`, `sku`, `qty_ordered`) |
-| `orders` | array | `order_list` | `items` from search result |
-| `invoice_id` | string/number | `invoice_create` | New invoice id (Commerce returns the id) |
-| `canceled` | boolean | `order_cancel` | `true` when the API returns success |
-| `shipment_id` | string/number | `order_ship` | New shipment id |
-| `product` | object | product write/get | `id`, `sku`, `name`, `price`, `status`, `type_id` |
-| `products` | array | `product_list` | `items` from search result |
-| `total_count` | number | list ops | Search `total_count` |
-| `error` | string | failure | Mapped error. Never tokens |
+Store Host
+Required. Text. Store hostname only (magento.example.com), no scheme.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-## Legal
+Timeout Seconds
+Optional. A number. Per-request HTTP timeout seconds (connect + read).
+Allowed values: a number.
+Default: 25.
 
-- Adobe General Terms of Use: https://www.adobe.com/legal/terms.html — Magento Open Source is under its Open Source license on the merchant’s install. API use must stay within the merchant’s own store.
-- Rate limits (published for 2.4.3+): REST list inputs default max **20** entities; paginated results default max **300** per page. Optional backpressure returns HTTP **429**. Exact buckets are store-configured (`devdocs` API security / rate limiting). Honor `Retry-After`.
-- PII: customer emails, phones, and addresses; order `customer_email` and shipping/billing. Minimize SearchCriteria fields. Never log tokens or PII.
-- PCI: invoicing marks Magento payment capture — still not PAN capture. Cross-ref `docs/catalog/finance-accounting.md`.
-- Official-API-first: `/rest/…/V1` only. No Adminhtml scrape.
+When the call fails
 
-## Implementation notes
-
-- JDK HTTP only. No Magento SDK.
-- `auth_mode=bearer`: `Authorization: Bearer {access_token}`. `auth_mode=oauth`: sign with HMAC-SHA256 OAuth 1.0a using all four integration credentials (Adobe’s documented standalone-OAuth pattern). Implement signing in-process; do not add a vendor library unless JDK crypto is insufficient (state the reason if you do).
-- HTTPS only. Timeout 30s default. Body cap 8 MiB. URL-encode SKUs (`/` in SKU is `%2F`).
-- HTTP 4xx/5xx → `{ error }` on OUTPUT (`401` token, `403` ACL, `400` validation, `404`, `429`, `5xx`). Commerce error bodies often `{ "message", "parameters" }` — surface `message` only. Never throw past dispatch.
-- Retry 429 once after `Retry-After` or 1s. Do not retry 401/403/404.
-- Never log tokens, OAuth signatures, passwords, emails, or addresses. Log method, `/V1/…` path without query PII, status, and entity ids / SKUs.
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

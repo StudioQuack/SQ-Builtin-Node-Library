@@ -1,49 +1,142 @@
-# Docling Document Converter
+DOCLING DOCUMENT CONVERTER
 
-## Overview
+What this node is for
+Docling Document Converter turns uploaded documents into text on the engine's own
+Docling server. Category: tool. Version 1.0.0. Use it between DuckBot Start and an AI
+Agent when the model should read a PDF, a DOCX, an image, or another document the
+converter accepts.
 
-Docling Document Converter turns uploaded documents into text on the engine's own Docling server. Category: `tool`. Version 1.0.0. BPMN type: `docling.converter`. Node type: `serviceTask`. Job type: `docling-converter`.
+How it works
+You pick the engine that converts the file, and the output format. The conversion runs
+on that engine's local Docling service. Document bytes are not sent to the control
+plane. The engine is the one the workflow is deployed to, or another engine you own when
+you pick one under Docling Engine. Docling is installed with the engine and turned on
+per environment from Engine Settings, General. The public Docling project can also
+export HTML, JSON, and other forms. This node accepts markdown or text, because those
+are the choices the product stores.
 
-The conversion runs on the daemon. Document bytes are not sent to the control plane. Drop it between DuckBot Start (files) and an AI Agent when the model should read a PDF, a DOCX, or an image. The engine is the one the workflow is deployed to, or another engine you own when you pick one under Docling Engine.
+Input port: docling_input
+This port is required. Send the files to convert.
 
-Docling is installed with the engine and turned on per environment from Engine Settings → General. When it is off, the node fails with `DOCLING_DISABLED` and names that setting. A conversion that breaks fails with `DOCLING_FAILED`. Those are different outcomes: one means the feature is switched off, the other means the converter did not finish.
+files
+One file item per document. The shape matches an AI Agent file.
+This field is required. It is a file.
+Allowed values: one or more files.
 
-## Ports
+kind
+Part of files. The kind of file.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-| Name | Direction | Value | Required | Meaning |
-| --- | --- | --- | --- | --- |
-| Files | INPUT | `docling_input` | yes | Files to convert. |
-| Texts | OUTPUT | `docling_output` | yes | Converted text, and the same content as a file. |
+mime_type
+Part of files. The media type, such as application/pdf or image/png.
+This field is optional.
+Allowed values: any text.
 
-### Files
+source
+Part of files. How the bytes are carried.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-| Field | Label | Type | Required | Meaning |
-| --- | --- | --- | --- | --- |
-| `files` | Files | file | yes | One file item per document. The shape matches an AI Agent file: kind, mime type, source, data, and name. |
+data
+Part of files. The base64 payload when source is base64, or an absolute URL when source is url.
+This field is optional.
+Allowed values: any text.
 
-### Texts
+name
+Part of files. The original file name.
+This field is optional.
+Allowed values: any text.
 
-| Field | Label | Type | Required | Meaning |
-| --- | --- | --- | --- | --- |
-| `texts` | Texts | file | yes | One converted item per input file, in the same order. `data` is the converted text (markdown by default, plain text when Output format is text). Map this into prompts. |
-| `files` | Files | file | no | The same converted content as a `.md` or `.txt` file, for file consumers such as a sandbox input or DuckBot End attachments. |
+Output port: docling_output
+This port is required. You receive the converted text, and the same content as a file,
+in the same order as the input files.
 
-## Configuration Parameters
+texts
+One converted item per input file. The data is markdown by default, or plain text when
+Output format is text. Map this into prompts.
+This field is required. It is a file.
+Allowed values: one converted file item per input file.
 
-| Short code | Label | Type | Required | Instance-editable |
-| --- | --- | --- | --- | --- |
-| `target_env` | Docling Engine | select | no | yes |
-| `output_format` | Output format | select | no | yes |
+kind
+Part of texts. The kind of file.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-**`target_env`** — Which engine converts the document. The list is the caller's own engines that have Docling enabled (Engine Settings → General) in this workflow's context. There is no implicit host choice: pick an engine. Picking an engine other than the one the workflow runs on converts there instead. The request travels daemon-to-daemon, and that engine must allow this one on the Docling port (Engine Settings → Access & Security → Network Access Control).
+mime_type
+Part of texts. The media type, such as application/pdf or image/png.
+This field is optional.
+Allowed values: any text.
 
-**`output_format`** — `markdown` (the default) keeps headings and tables and publishes a markdown file. `text` asks for the plain-text body and publishes a `.txt` file. An AI Agent prompt expects markdown.
+source
+Part of texts. How the bytes are carried.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-The old free-text endpoint parameter is not part of this node. The server address is the engine's local Docling service.
+data
+Part of texts. The base64 payload when source is base64, or an absolute URL when source is url.
+This field is optional.
+Allowed values: any text.
 
-## Usage notes
+name
+Part of texts. The original file name.
+This field is optional.
+Allowed values: any text.
 
-- Turn Docling on for the engine before deploying a flow that converts documents.
-- Map DuckTape on the edge into this node the same way as any other node. A failed edge transform fails the node and does not convert the unmapped payload.
-- Wire `texts` into a prompt. Wire `files` into DuckBot End when the person should receive the converted file.
-- The template records the converter as a service task with job type `docling-converter`.
+files
+The same converted content as a markdown or text file, for a sandbox input or DuckBot
+End attachments.
+This field is optional. It is a file.
+Allowed values: one file item per converted document.
+
+kind
+Part of files. The kind of file.
+This field is optional.
+Allowed values: image, document, audio, or video.
+
+mime_type
+Part of files. The media type, such as application/pdf or image/png.
+This field is optional.
+Allowed values: any text.
+
+source
+Part of files. How the bytes are carried.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
+
+data
+Part of files. The base64 payload when source is base64, or an absolute URL when source is url.
+This field is optional.
+Allowed values: any text.
+
+name
+Part of files. The original file name.
+This field is optional.
+Allowed values: any text.
+
+Settings
+
+Docling Engine
+Which engine converts the document. The list is your own engines that have Docling
+enabled (Engine Settings, General) in this workflow's context. There is no implicit host
+choice: pick an engine. Picking an engine other than the one the workflow runs on
+converts there instead. The request travels from engine to engine, and that engine must
+allow this one on the Docling port (Engine Settings, Access and Security, Network Access
+Control). Stored name: target_env.
+This setting is optional. Leave it empty until you pick an engine.
+Allowed values: an engine listed for you that has Docling enabled.
+
+Output format
+markdown keeps headings and tables and publishes a markdown file. text asks for the
+plain-text body and publishes a txt file. An AI Agent prompt expects markdown. Stored
+name: output_format.
+This setting is optional. The default is markdown.
+Allowed values: markdown or text.
+
+When the call fails
+Turn Docling on for the engine before you deploy a flow that converts documents. If it
+is off, the node fails with DOCLING_DISABLED and names that setting. A conversion that
+breaks fails with DOCLING_FAILED. Those are different outcomes: one means the feature is
+switched off, the other means the converter did not finish. A failed edge mapping fails
+the node and does not convert the unmapped payload. The old free-text endpoint parameter
+is not part of this node. The server address is the engine's local Docling service.

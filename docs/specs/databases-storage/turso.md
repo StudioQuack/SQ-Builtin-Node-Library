@@ -1,106 +1,113 @@
-# Turso (libSQL HTTP)
+TURSO
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/turso/`
-- **Researched:** 2026-08-20
-- **Official API:** libSQL SQL-over-HTTP (Hrana over HTTP). Turso documents **`POST /v2/pipeline`**. GitHub libSQL also describes `/v3/pipeline` (v3 adds protocol negotiation fields); implement **v2** as documented on Turso’s site unless v3 is later published there.
-- **Docs:** https://docs.turso.tech/sdk/http/reference — protocol: https://github.com/tursodatabase/libsql/blob/main/docs/HTTP_V2_SPEC.md
-- **Auth:** bearer — secret binding: `authToken`
+What this node is for
 
-## Scope
+This node is for Turso. Turso (libSQL HTTP v2), SQL over HTTPS.
+Official libSQL SQL-over-HTTP v2.
+POST /v2/pipeline and GET /health on the database origin shown below.
+execute.sql maps sql → requests[0].stmt.sql with config type=execute.
+auth_token is never logged.
 
-Hosted SQLite dialect over **official HTTP** (JDK HTTP). Replaces local SQLite (see [`sqlite.md`](sqlite.md) — do not build). The customer owns the Turso database. Tokens are per-database (`turso db tokens create`).
+How it works
 
-Base URL: replace `libsql://` / `turso://` with `https://` — typically `https://[databaseName]-[organizationSlug].turso.io`.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting auth_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://{database_name}-{organization_slug}.turso.io.
 
-Do not implement local libSQL files, host paths, or the Turso Platform API (org/database CRUD) except SQL on this database URL.
+Operations
 
-## Operations (`operation` config values)
+execute.sql
+POST https://{database_name}-{organization_slug}.turso.io/v2/pipeline
+Required fields: none.
+Body fields: requests.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `execute.sql` | POST | `/v2/pipeline` | One SQL statement (`type: execute`) then `close` |
-| `execute.batch` | POST | `/v2/pipeline` | Several statements in one pipeline (optionally `type: batch`) |
+database.health
+GET https://{database_name}-{organization_slug}.turso.io/health
+Required fields: none.
 
-Also documented (not catalog operations — do not add extra nodes): `GET /version`, `GET /health`. Do not implement `/dump` to a host path. `/beta/listen` is plan-gated — omit unless catalog adds `trigger.listen` later.
 
-## Configuration parameters
+Input port: input
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `execute.sql` | no | Chooses the row above |
-| `url` | string | yes | | no | HTTPS database URL (no `libsql://`). Example: `https://app-org.turso.io` |
-| `authToken` | password | yes | | yes | Bearer token. Header `Authorization: Bearer …` |
-| `connectTimeoutMs` | number | no | `10000` | no | Connect timeout |
-| `queryTimeoutMs` | number | no | `30000` | no | Read timeout (Turso: idle connection ~10s, interactive tx ~5s) |
-| `maxRows` | number | no | `10000` | no | Row cap |
-| `maxBytes` | number | no | `1048576` | no | Payload cap |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+execute.sql POSTs the entire INPUT JSON (empty bodyFrom); include requests (array of pipeline operations, typically execute then close).
 
-## Ports
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: execute.sql or database.health.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo `authToken` |
+requests
+Optional. A list. libSQL v2 pipeline requests array (execute then close). Or send top-level sql only. Example: [{"type":"execute","stmt":{"sql":"SELECT 1"}},{"type":"close"}].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on execute.sql as body.
 
-FUNCTION ports: none.
+sql
+Optional. Text. execute.sql statement. Wired to requests[0].stmt.sql. requests[0].type comes from config type (default execute).
+Allowed values: text. Leave it empty to omit it.
 
-## Input fields (by operation)
+type
+Optional. Text. Pipeline request type for execute.sql. Wired to requests[0].type. Config default execute.
+Allowed values: execute or close.
+Stored default: execute.
 
-### `operation = execute.sql`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | SQL with `?` or named `:name` / `@name` / `$name` placeholders |
-| `params` | array or object | no | Positional array → `args`; object → `named_args`. Each value typed as `null` \| `integer` \| `float` \| `text` \| `blob` (blob = base64 in protocol) |
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
 
-Pipeline body:
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-```json
-{
-  "requests": [
-    { "type": "execute", "stmt": { "sql": "SELECT * FROM t WHERE id = ?", "args": [{ "type": "integer", "value": "1" }] } },
-    { "type": "close" }
-  ]
-}
-```
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-Always `close` after a one-shot workflow invocation so the server does not keep a baton.
+data
+Returned when the call succeeds. An object. Provider JSON (pipeline results, or empty health body).
+Allowed values: an object.
 
-### `operation = execute.batch`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `statements` | array | yes | List of `{ sql, params? }` executed in order on one pipeline. Always end with `close` |
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values: execute.sql or database.health.
+Default: execute.sql.
 
-If any step returns `type: error`, map to `{ error }` (include step index). Do not leave a dangling baton.
+Database URL
+Optional. Text. HTTPS libSQL database origin (from Turso dashboard). libsql:// and turso:// are normalized to https://. Required unless database_name + organization_slug are set. Example: https://mydb-myorg.turso.io.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-## Output fields (by operation)
+Database name
+Optional. Text. With organization_slug builds https://{database_name}-{organization_slug}.turso.io when database_url is blank.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `columns` | array of string | SELECT | From `cols[].name` |
-| `rows` | array | SELECT | Unwrap `{type,value}` cells to JSON |
-| `truncated` | boolean | SELECT | Cap hit |
-| `rowCount` | number | DML | `affected_row_count` |
-| `lastInsertRowid` | string | INSERT | `last_insert_rowid` as string (precision) |
-| `results` | array | `execute.batch` | Per-statement subset of the above |
-| `error` | string | failure | Server error message only |
+Organization slug
+Optional. Text. Turso organization slug paired with database_name for the database host.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-## Legal
+Auth token
+Required. Secret text. Turso per-database token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT. Create: turso db tokens create.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-- Turso Cloud terms: https://turso.tech/legal/terms (**Unverified (2026-08-20)** if that URL redirects — confirm live URL before ship: https://docs.turso.tech)
-- Rate limits: plan-based; HTTP 429 → `{ error }`, retry once with jitter only on 429/503.
-- PII: customer SQLite rows. Do not log SQL params or tokens.
-- Official-API-first: documented pipeline HTTP only. No dashboard scrape.
+type
+Optional. Text. Default requests[0].type for execute.sql. Official execute.
+Allowed values: text, unless the description above names a tighter set.
+Default: execute.
 
-## Implementation notes
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
 
-- JDK HTTP only. JSON `Content-Type: application/json`.
-- Integer `value` is a **string** in JSON (Turso: avoid float precision loss).
-- Timeouts: Turso documents 5s transaction / 10s idle connection — keep `queryTimeoutMs` ≥ that for multi-step batches; do not hold batons across workflow steps in v1.
-- Size caps: `maxRows` / `maxBytes`.
-- Retry: 429/503 max 1; never retry non-idempotent INSERT after HTTP 200 with `ok`.
-- Errors: HTTP 4xx/5xx and pipeline `type: error` → `{ error }` on OUTPUT, never throw past dispatch.
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

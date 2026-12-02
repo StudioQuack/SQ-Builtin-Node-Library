@@ -1,51 +1,87 @@
-# AWS Textract
+AWS TEXTRACT
 
-Official Amazon Textract API (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_AWS_TEXTRACT`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
+This node reads text and structure from a document with Amazon Textract. Use detect_text for lines and words, analyze_document for forms, tables, queries, signatures, and layout, analyze_expense for receipts and invoices, and analyze_id for identity documents. Identity documents and many expense fields are personal data. Keep the result only as long as the workflow needs it.
 
-## Official API
+How it works
+Pick an operation and send the document. The node signs the call with Signature Version 4 and posts JSON to https://textract.REGION.amazonaws.com. The target header is Textract.DetectDocumentText, Textract.AnalyzeDocument, Textract.AnalyzeExpense, or Textract.AnalyzeID.
 
-- **Name:** Amazon Textract (JSON 1.1). Docs last published 2026-08-20. Verified 2026-08-22.
-- **Host:** `POST https://textract.{region}.amazonaws.com/` (path `/`)
-- **Headers:** `Content-Type: application/x-amz-json-1.1`, `X-Amz-Target: Textract.{Action}` (per-op `extraHeaders`). OfficialApiNode signs AWS SigV4 (service `textract`). Optional STS `session_token` becomes `x-amz-security-token`.
-- **Docs:** [Welcome](https://docs.aws.amazon.com/textract/latest/APIReference/Welcome.html) · [DetectDocumentText](https://docs.aws.amazon.com/textract/latest/APIReference/API_DetectDocumentText.html) · [AnalyzeDocument](https://docs.aws.amazon.com/textract/latest/APIReference/API_AnalyzeDocument.html) · [AnalyzeExpense](https://docs.aws.amazon.com/textract/latest/APIReference/API_AnalyzeExpense.html) · [AnalyzeID](https://docs.aws.amazon.com/textract/latest/APIReference/API_AnalyzeID.html)
+Send the file as Bytes or as an S3 object that Textract can read. JPEG, PNG, PDF, and TIFF are the formats this node accepts. The synchronous calls on this node are the ones Amazon documents for a single request. A document that is too large for a synchronous call is rejected. Amazon's synchronous limit is 10 MB.
 
-## Scope
+A successful call returns status, http_status, and data. A failed call raises a workflow error.
 
-Synchronous ops only (catalog): `detect_text` = DetectDocumentText, plus AnalyzeDocument, AnalyzeExpense, AnalyzeID. No async `Start*` jobs in this package.
+Input port: input
+This port is required. Send one object.
 
-Official JSON is `Document` (`Bytes` or `S3Object`) or AnalyzeID `DocumentPages`. Prefer `S3Object` so OfficialApiNode does not need to inline bytes.
+operation
+Which Textract call to run. Optional here. When you set it, it overrides the Operation setting.
+Allowed values: detect_text, analyze_document, analyze_expense, analyze_id.
 
-Sync limits (AWS): typically 1 page, 10 MB. JPEG, PNG, PDF, TIFF.
+Document
+The file for detect_text, analyze_document, and analyze_expense. Amazon requires it for those calls. Leave it empty for analyze_id, which uses DocumentPages.
+Allowed values: an object with Bytes, or an object with S3Object. S3Object has Bucket, Name, and an optional Version. JPEG, PNG, PDF, or TIFF.
 
-## Operations
+DocumentPages
+The pages for analyze_id. This is the field AnalyzeID uses instead of Document.
+Allowed values: a list of page objects. Each page is Bytes or S3Object, in the same shape as Document. These pages are identity documents.
 
-| operation | HTTP | X-Amz-Target |
-|---|---|---|
-| `detect_text` | POST `https://textract.{region}.amazonaws.com/` | `Textract.DetectDocumentText` |
-| `analyze_document` | POST same | `Textract.AnalyzeDocument` |
-| `analyze_expense` | POST same | `Textract.AnalyzeExpense` |
-| `analyze_id` | POST same | `Textract.AnalyzeID` |
+FeatureTypes
+Which kinds of structure analyze_document should return. Required for analyze_document. Lines and words are always included as well.
+Allowed values: a list of TABLES, FORMS, QUERIES, SIGNATURES, LAYOUT. TABLES returns table and cell blocks. FORMS returns key and value pairs, including checkboxes. QUERIES returns answers and needs QueriesConfig. SIGNATURES returns signature locations. LAYOUT returns layout blocks.
 
-## Ports
+QueriesConfig
+The questions for analyze_document when FeatureTypes includes QUERIES. Optional for other feature lists.
+Allowed values: an object with a Queries list. Each query has Text, and can have Alias and Pages. Leave it empty when you are not asking queries.
 
-`input` / `output` only. Document fields: official `Document` / `DocumentPages`.
+AdaptersConfig
+Custom adapters for analyze_document. Optional.
+Allowed values: an object with an Adapters list. Each adapter has AdapterId, Version, and Pages. Leave it empty to use the base model only.
 
-## Configuration
+Output port: output
+You receive this object when the call succeeds.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Default `detect_text` |
-| `access_key_id` | password | **yes** | IAM access key ID (SigV4 credential) |
-| `secret_access_key` | password | **yes** | IAM secret access key (SigV4 signing key) |
-| `session_token` | password | **yes** | Optional STS session token (`x-amz-security-token`) |
-| `region` | string | no | Host and signing region |
-| `timeout_seconds` | number | no | Default 60 |
+status
+The success flag.
+Allowed values: the exact word ok.
 
-IAM: `textract:DetectDocumentText`, `AnalyzeDocument`, `AnalyzeExpense`, `AnalyzeID` only.
+http_status
+The HTTP status code from Textract.
+Allowed values: a number. Success is a code in the 200 range.
 
-## Legal
+data
+The parsed Textract response. detect_text and analyze_document put results in Blocks. analyze_expense puts results in ExpenseDocuments. analyze_id puts results in IdentityDocuments. DocumentMetadata includes the page count when Amazon sends it.
+Allowed values: an object. Expense and identity fields can contain personal data.
 
-- [AWS Customer Agreement](https://aws.amazon.com/agreement/) · [AWS Service Terms](https://aws.amazon.com/service-terms/)
-- **ID / PII — minimize retention.** `analyze_id` extracts identity-document fields (name, DOB, document numbers). Expense and form extraction often contain account numbers, addresses, and names. Treat OUTPUT as personal data. Do not copy ID images or extracted identity fields into long-lived stores, logs, or a second system.
-- Customer is controller of the AWS account. Government IDs and health forms need a covering BAA/DPA.
-- Logs: operation, region, status, sizes, page counts — never document bytes, never ID field values, never keys.
+Settings
+
+Operation
+Which Textract call this instance runs. Required. An operation on the input overrides this value.
+Default: detect_text.
+Allowed values: detect_text, analyze_document, analyze_expense, analyze_id.
+
+AWS access key ID
+The access key that signs the request. Required. Store it as a secret. It is never logged.
+Allowed values: an IAM access key id.
+
+AWS secret access key
+The secret key that signs the request. Required. Store it as a secret. It is never logged.
+Allowed values: the secret that belongs to the access key.
+
+AWS session token
+A temporary token from AWS STS. Optional. When you set it, the node adds the header x-amz-security-token. Leave it empty for a long-lived key.
+Allowed values: a session token, or empty.
+
+AWS region
+The region in the host name textract.REGION.amazonaws.com. Required.
+Default: us-east-1.
+Allowed values: an AWS region where Textract is available. Example: us-east-1.
+
+Timeout (seconds)
+How long to wait for the connection and the response. Optional.
+Default: 60.
+Allowed values: a number of seconds. The smallest useful value is 1.
+
+When the call fails
+The workflow raises an error for an error boundary event. The code is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ plus the status code, or REQUEST_FAILED.
+
+Check the access key, secret key, region, and that the key may call the Textract action you chose. Send Document for detect_text, analyze_document, and analyze_expense. Send DocumentPages for analyze_id. analyze_document also needs FeatureTypes. Add QueriesConfig when the feature list includes QUERIES. Use JPEG, PNG, PDF, or TIFF, and keep a synchronous file at or below 10 MB. If Amazon cannot read the S3 object, check the bucket name, the object key, and that Textract can read that object. A throttling error means the account throughput limit was exceeded. Retry later.

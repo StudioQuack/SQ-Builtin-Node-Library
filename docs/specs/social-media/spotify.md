@@ -1,140 +1,168 @@
-# Spotify
+Spotify
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/spotify/`
-- **Researched:** 2026-08-20
-- **Official API:** Spotify Web API (`https://api.spotify.com/v1`)
-- **Docs:** https://developer.spotify.com/documentation/web-api · [February 2026 changelog](https://developer.spotify.com/documentation/web-api/references/changes/february-2026) · [Feb 2026 migration](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide)
-- **Auth:** Bearer `access_token` minted outside StudioQuack (`refresh_token` is unused; engine has no OAuth)
+What this node is for
 
-## Scope
+Spotify Web API, search, tracks, playlists, player. Official Spotify Web API at https://api.spotify.com/v1. Feb 2026 search: limit default 5, max 10.
 
-One node for the Spotify catalog and the authenticated user’s playlists/player. **February 2026 Web API changes are in force:** search `limit` max **10** (default **5**); playlist item endpoints are `/playlists/{id}/items` (not `/tracks`); batch `GET /tracks` is gone — use `GET /tracks/{id}` per track; several user playlist list/create-by-user-id routes were removed (use current `/me/playlists` where still published). Spec **only** live endpoints.
+How it works
 
-There is **no** official Spotify webhook for player or playlist events comparable to EventSub. Catalog `trigger` is **omitted** (not “later”). Do not poll-scrape open.spotify.com. Cover image upload is type `file` (JPEG, max **256 KB** after encode).
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://api.spotify.com/v1. Customer owns the Spotify app and grant. Docs: https://developer.spotify.com/documentation/web-api.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `search` | GET | `/v1/search` | Catalog search. Clamp `limit` to 1–**10**, default **5** |
-| `track_get` | GET | `/v1/tracks/{id}` | One track (not batch `/v1/tracks`) |
-| `playlist_get` | GET | `/v1/playlists/{playlist_id}/items` | Playlist items for playlists the user **owns or collaborates on** (post-Feb 2026). Metadata: GET `/v1/playlists/{playlist_id}` if still in the live reference — if 404/410, items-only |
-| `playlist_add` | POST | `/v1/playlists/{playlist_id}/items` | Add up to 100 URIs (`playlist-modify-public` / `playlist-modify-private`) |
-| `playlist_cover` | PUT | `/v1/playlists/{playlist_id}/images` | Custom cover. Body JPEG. Input type `file`. Scopes `ugc-image-upload` + playlist modify |
-| `player_state` | GET | `/v1/me/player` | Current playback (`user-read-playback-state`). HTTP **204** = no active device |
+search
+Search. Method GET. Path /search. The call requires q and type. Query fields: q, type, limit, offset, and market.
 
-OAuth: `https://accounts.spotify.com/authorize` and `https://accounts.spotify.com/api/token`. Development Mode (from Feb/Mar 2026 platform posts): Premium owner, tight user caps, reduced endpoint set — operator must use a Client ID that still has these endpoints.
+track_get
+Track get. Method GET. Path /tracks/{track_id}. The call requires track_id.
 
-**Do not call (removed / replaced):** `POST|GET|PUT|DELETE /playlists/{id}/tracks`; `GET /tracks` (batch); `GET /users/{id}/playlists` and `POST /users/{id}/playlists` if the changelog marks them removed — use published `/me/playlists` only if still listed.
+playlist_get
+Playlist get. Method GET. Path /playlists/{playlist_id}. The call requires playlist_id.
 
-## Configuration parameters
+playlist_add
+Playlist add. Method POST. Path /playlists/{playlist_id}/items. The call requires playlist_id and uris. Body fields: uris and position.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `search` | no | Chooses the row above |
-| `refresh_token` | password | yes | empty | yes | User refresh token for user-scoped ops |
-| `access_token` | password | no | empty | yes | Optional Bearer; refresh on 401 |
-| `timeout_seconds` | number | no | `25` | no | Floor 1 s |
-| `default_market` | string | no | empty | no | ISO 3166-1 alpha-2 `market` |
+player_state
+Player state. Method GET. Path /me/player.
 
-## Ports
+trigger
+Trigger. This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. Cover image is `file`, not base64 on the port. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | 204 player → `status: ok`, `is_playing: false`, empty device |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. Per-operation fields. search needs q + type (limit, market optional). track_get needs track_id. playlist_get / playlist_add need playlist_id; playlist_add also needs uris. player_state has no extra fields. Do not put access_token here. Example: {"operation":"search","q":"radiohead","type":"track","limit":5}.
 
-## Input fields (by operation)
+operation
+When this is not empty, it overrides the setting. Accepted values: search, track_get, playlist_get, playlist_add, player_state, trigger.
+Optional.
+Allowed values: search, track_get, playlist_get, playlist_add, player_state, or trigger. Default is search.
 
-### `operation = search`
+q
+Search query for search (GET /search). Required with type. Example: 'radiohead'.
+Optional. The form shows this when the operation is search.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | `q`. Empty → `{ error }` no HTTP |
-| `type` | string | yes | Comma-separated: `album`, `artist`, `playlist`, `track`, `show`, `episode`, `audiobook` as documented |
-| `limit` | number | no | Default **5**, max **10**. Clamp; do not send 50 |
-| `offset` | number | no | 0–1000 for further pages |
-| `market` | string | no | Else config `default_market` |
+type
+Spotify search type(s) for search. Comma-separated: album, artist, playlist, track, show, episode, audiobook. Required. Example: 'track'.
+Optional. The form shows this when the operation is search.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = track_get`
+limit
+Search page size. Spotify (Feb 2026): default 5, maximum 10. This node forwards the value; Spotify 400s above 10. Example: 5.
+Optional. The form shows this when the operation is search.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | string | yes | Spotify track id (not a comma-separated batch) |
-| `market` | string | no | Market |
+market
+ISO 3166-1 alpha-2 market for search. Optional. Example: 'US'.
+Optional. The form shows this when the operation is search.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = playlist_get`
+track_id
+Spotify track id for track_get (GET /tracks/{track_id}). Example: '11dFghVXANMlKmJXsNCbNl'.
+Optional. The form shows this when the operation is track_get.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `playlist_id` | string | yes | Playlist id |
-| `limit` | number | no | Items page: default 20, max **50** (items endpoint, not search) |
-| `offset` | number | no | Items offset |
-| `market` | string | no | Market |
-| `fields` | string | no | Sparse fields if the items endpoint still documents `fields` |
+playlist_id
+Playlist id for playlist_get and playlist_add. Example: '3cEYpjA9oz9GiPac4AsH4n'.
+Optional. The form shows this when the operation is playlist_get or playlist_add.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Response field rename: playlist objects use **`items`**, not `tracks`, after February 2026. Normalize OUTPUT to `items`.
+uris
+Spotify track/episode URIs for playlist_add. Required. Example: ["spotify:track:4iV5W9uYEdYUVa79Axb7Rh"].
+Optional. The form shows this when the operation is playlist_add.
+Allowed values: a list. Default is an empty list.
 
-### `operation = playlist_add`
+offset
+Search offset (0-based).
+Optional. The form shows this when the operation is search.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `playlist_id` | string | yes | Playlist |
-| `uris` | array | yes | Spotify URIs (`spotify:track:…` / episode). Max **100**. Send JSON body `{ "uris": [...], "position": n }` — do not put a huge list on the query string |
-| `position` | number | no | Zero-based insert index |
+position
+Playlist_add insert position (0 = top).
+Optional. The form shows this when the operation is playlist_add.
+Allowed values: a number. Default is 0.
 
-### `operation = playlist_cover`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `playlist_id` | string | yes | Playlist |
-| `file` | file | yes | JPEG image ref. Handler reads bytes, enforces **≤ 256 KB**, `Content-Type: image/jpeg`, PUT raw body (Spotify expects JPEG bytes; if they still require base64, follow the live reference — the 2026-08-20 page showed raw JPEG in cURL `--data`). |
+This port is required. You receive one object. Success: status=ok, http_status, data (provider JSON). trigger returns the workflow message-event instruction, it does not open its own listener. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-Reject non-JPEG or > 256 KB with `{ error }` no HTTP.
+status
+Exact 'ok' on HTTP 2xx. player_state may be HTTP 204 with empty data when nothing is playing.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = player_state`
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `market` | string | no | Market |
-| `additional_types` | string | no | `track,episode` |
+data
+Provider JSON (search page, Track, Playlist, snapshot, or playback state).
+Optional.
+Allowed values: an object. Default is an empty object.
 
-## Output fields (by operation)
+Settings
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx or player 204 | `ok` |
-| `results` | object | `search` | Provider paging objects per `type` (capped arrays of `{ id, name, uri, type }`) |
-| `track` | object | `track_get` | `{ id, name, uri, duration_ms, artists }` |
-| `items` | array | `playlist_get` | Playlist items (`item` / track or episode) |
-| `snapshot_id` | string | `playlist_add` / `playlist_get` | Playlist version |
-| `is_playing` | boolean | `player_state` | false on 204 |
-| `device` | object | `player_state` 200 | `{ id, name, type, volume_percent }` |
-| `progress_ms` | number | `player_state` 200 | Progress |
-| `item` | object | `player_state` 200 | Current track/episode `{ id, name, uri, type }` |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Including 204 handled as success for player |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After` (required on 429). Else 60 / 30 |
+operation
+Default operation when input.operation is blank. Accepted values: search, track_get, playlist_get, playlist_add, player_state, trigger.
+Required.
+Allowed values: search, track_get, playlist_get, playlist_add, player_state, or trigger. Default is search.
 
-## Legal
+OAuth access token
+Spotify OAuth access token minted outside StudioQuack (StudioQuack secret). Sent as Authorization: Bearer. playlist_add needs playlist-modify-public or playlist-modify-private; player_state needs user-read-playback-state. Never log or place on INPUT.
+Required.
+Allowed values: the secret value.
 
-- [Web API](https://developer.spotify.com/documentation/web-api) · [Developer Policy / Terms](https://developer.spotify.com/terms) (confirm live) · [Rate limits](https://developer.spotify.com/documentation/web-api/concepts/rate-limits) · [February 2026 changes](https://developer.spotify.com/documentation/web-api/references/changes/february-2026)
-- Rate limit: rolling **30-second** window, **no published fixed QPS**. 429 + `Retry-After`. Playlist image upload may have a tighter custom limit.
-- Platform policy (player docs): no commercial streaming app, no altering audio, no A/V sync, no non-interactive broadcast. This node returns **metadata and state**, not a licensed playback stream.
-- Do not persist full catalog dumps. User listening state is PII.
-- Development Mode restrictions (Premium, user caps, reduced endpoints) from Spotify’s Feb 2026 developer-access posts apply to many Client IDs.
+q
+Search query for search (GET /search). Required with type. Example: 'radiohead'.
+Optional. The form shows this when the operation is search.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Implementation notes
+limit
+Search page size. Spotify (Feb 2026): default 5, maximum 10. This node forwards the value; Spotify 400s above 10. Example: 5.
+Optional. The form shows this when the operation is search.
+Allowed values: a number. Leave it empty when you do not need it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. No Spotify SDK.
-- `Authorization: Bearer {access_token}`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`.
-- Token URL `https://accounts.spotify.com/api/token`. One refresh on 401.
-- Empty `access_token` → `{ error }` — no HTTP. Mint the OAuth token outside StudioQuack.
-- Search: if input `limit` > 10, clamp to 10 (do not send illegal values).
-- JSON cap **1_000_000** bytes. Cover PUT cap **256_000** bytes. Timeout 25 s.
-- No in-handler retry loop; surface `Retry-After`.
-- Logs: operation, status, counts, snapshot_id — never tokens, never image bytes, never search query text beyond length.
+market
+ISO 3166-1 alpha-2 market for search. Optional. Example: 'US'.
+Optional. The form shows this when the operation is search.
+Allowed values: any text. Leave it empty when you do not need it.
+
+offset
+Search offset (0-based).
+Optional. The form shows this when the operation is search.
+Allowed values: a number. Leave it empty when you do not need it.
+
+type
+Spotify search type(s) for search. Comma-separated: album, artist, playlist, track, show, episode, audiobook. Required. Example: 'track'.
+Optional. The form shows this when the operation is search.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Track ID
+Spotify track id for track_get (GET /tracks/{track_id}). Example: '11dFghVXANMlKmJXsNCbNl'.
+Optional. The form shows this when the operation is track_get.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Playlist ID
+Playlist id for playlist_get and playlist_add. Example: '3cEYpjA9oz9GiPac4AsH4n'.
+Optional. The form shows this when the operation is playlist_get or playlist_add.
+Allowed values: any text. Leave it empty when you do not need it.
+
+position
+Playlist_add insert position (0 = top).
+Optional. The form shows this when the operation is playlist_add.
+Allowed values: a number. Leave it empty when you do not need it.
+
+uris
+Spotify track/episode URIs for playlist_add. Required. Example: ["spotify:track:4iV5W9uYEdYUVa79Axb7Rh"].
+Optional. The form shows this when the operation is playlist_add.
+Allowed values: a list. Leave it empty when you do not need it.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 25. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

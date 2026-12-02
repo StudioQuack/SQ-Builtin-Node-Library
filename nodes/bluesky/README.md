@@ -1,158 +1,108 @@
-# Bluesky Search
+BLUESKY SEARCH
 
-In-process StudioQuack builtin (`templateId` `24a7c5c6-9070-4d0b-91c4-2e386f1c8dee`, env `SQ_TEMPLATE_ID_BLUESKY`) that searches Bluesky through the official **AT Protocol** XRPC AppView. Handler: `BlueskyNode`. Auth is optional app-password session (`com.atproto.server.createSession`); the `accessJwt` is used for that invoke only and never cached, logged, or returned.
+What this node is for
+This node searches public Bluesky posts, searches people, and reads one author's feed. It is read only. It does not post, like, or reply. You own the Bluesky credentials stored for this node, and you have to follow Bluesky's terms and rate limits.
 
-This node is **read-only**. It does not post, like, follow, or reply. Those writes are not implemented (not sandbox stubs).
+How it works
+The Bluesky HTTP API reference documents these reads as app.bsky.feed.searchPosts, app.bsky.actor.searchActors, and app.bsky.feed.getAuthorFeed. Unauthenticated reads can use the public AppView at https://public.api.bsky.app. That is what this node does when both the handle and the app password are empty. The public AppView can answer HTTP 403 while Bluesky is reducing load.
 
-Provider docs: [Bluesky API](https://docs.bsky.app), [AT Protocol lexicons](https://atproto.com/specs/lexicon), HTTP XRPC: `app.bsky.feed.searchPosts`, `app.bsky.actor.searchActors`, `app.bsky.feed.getAuthorFeed`.
+When both the handle and the app password are set, the node creates a session with POST https://bsky.social/xrpc/com.atproto.server.createSession and then calls https://api.bsky.app/xrpc with Authorization Bearer and the access token. It does not fall back to the public host on that path. The official reference also describes sending authenticated reads through the account's own personal data server. This node calls https://api.bsky.app instead. The token is used for this run only. It is not cached and it is not written to the output.
 
-## 1. Overview
+Choose search_posts, search_actors, or get_author_feed. Any other action does not call Bluesky. The output error says to use one of those three names.
 
-| Action | Status | XRPC | Required input |
-|---|---|---|---|
-| `search_posts` (default) | **Implemented** | `GET app.bsky.feed.searchPosts` | `query` or alias `q` |
-| `search_actors` | **Implemented** | `GET app.bsky.actor.searchActors` | `query` or alias `q` |
-| `get_author_feed` | **Implemented** | `GET app.bsky.feed.getAuthorFeed` | `actor` (handle or DID) |
-| createPost / like / reply | **Not implemented** | — | Not a stub. |
+Pass the cursor from the previous output back as the next input cursor until the cursor is null. Do not mix cursors across actions.
 
-There is no `sandbox` mode. Calls are live XRPC (public AppView or authenticated AppView).
+A successful call returns status ok plus posts or actors, a count, and a cursor. A failed call raises a workflow error, or returns an error on the output when the action or a required field is missing before the HTTP call.
 
-| Auth | When | Base | Retry |
-|---|---|---|---|
-| Authenticated | both `bluesky_handle` and `bluesky_app_password` non-blank | `https://api.bsky.app/xrpc` after `POST https://bsky.social/xrpc/com.atproto.server.createSession` | Up to 3 GETs on HTTP **429** only (sleep 2s / 4s / 6s). **No** public fallback. |
-| Public | either credential blank | `https://public.api.bsky.app/xrpc` | Up to 3 GETs on HTTP **429** or **403**, same sleep. |
+Input port: input
+This port is required. Send one object.
 
-Unauthenticated HTTP 403 often means Bluesky load-reduction: set an app password.
+action
+Which search to run. Optional. Blank means search_posts.
+Allowed values: search_posts, search_actors, get_author_feed. The names are case sensitive. search_posts calls app.bsky.feed.searchPosts and needs query. search_actors calls app.bsky.actor.searchActors and needs query. get_author_feed calls app.bsky.feed.getAuthorFeed and needs actor.
 
-## 2. Ports
+query
+The search text for search_posts and search_actors. It is sent as the XRPC parameter q. If query is blank, the node also reads a field named q. q is not its own field in the form. get_author_feed ignores query.
+Allowed values: a search string. A phrase such as workflow automation is valid. Blank on search_posts or search_actors fails that action before the call.
 
-Two ports. No error OUTPUT port. Failures set `output.error`. No helper-channel calls.
+sort
+How search_posts ranks posts. Ignored by the other two actions. Optional.
+Allowed values: latest or top. Blank means latest, which is newest first. top ranks by engagement. Any other string is forwarded to Bluesky and the AppView may reject it.
 
-| Port | Direction | Type | Required | Data flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | Previous node → `inputVariables.input`. List unwraps to first element. |
-| `output` | OUTPUT | object | yes | Reply key `output`. Success: `status=ok` plus posts or actors, a count, and `cursor`. Failure: `{error}` only. Never contains `accessJwt` or the app password. |
+since
+The inclusive start of the search_posts time window. Ignored by the other actions. Optional. Blank omits the filter.
+Allowed values: a date YYYY-MM-DD, or an ISO-8601 datetime. A date expands to UTC midnight on that day. Bluesky rejects a bare date, which is why this node expands it. A datetime is sent in UTC with milliseconds and a Z suffix. A value with no zone is treated as UTC.
 
-### INPUT `input` schema
+until
+The end of the search_posts time window. Ignored by the other actions. Optional. Blank omits the filter.
+Allowed values: a date YYYY-MM-DD, or an ISO-8601 datetime. A date expands to UTC midnight on the next calendar day, so the named day is included. A datetime is sent as that instant, with no extra day. Use a full timestamp when the cutoff is a specific moment.
 
-| Field | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `action` | string | no | `search_posts` | Case-sensitive: `search_posts`, `search_actors`, `get_author_feed`. | Dispatch. Other values → `Unknown action: {action}. Use search_posts, search_actors, or get_author_feed.` |
-| `query` | string | search actions unless `q` | — | Keyword/hashtag text. | XRPC `q=`. |
-| `q` | string | handler alias | — | Same as `query`. **Not a bundled schema field**; read when `query` is blank. | Alias of `query`. |
-| `sort` | string | no | `latest` | `latest` (reverse-chronological) \| `top` (engagement). Other strings forwarded. | `search_posts` only. |
-| `since` | string | no | omitted | Blank → omit. Date-only `YYYY-MM-DD` → UTC midnight that day. Other ISO-8601 → UTC milliseconds + `Z` (naive = UTC). | Inclusive start for `search_posts`. Bluesky rejects bare dates; this node expands them. |
-| `until` | string | no | omitted | Same shapes. Date-only adds **one day** so that calendar day is inclusive (`2026-03-15` → `2026-03-16T00:00:00.000Z`). Full timestamps are not shifted. | End of `search_posts` window. |
-| `lang` | string | no | omitted | ISO 639-1 (`en`, `es`, `ja`). | `search_posts` language filter. |
-| `limit` | number | no | config `default_limit` (`50`) | Integer. Values `> 100` capped at 100. | Page size for all three actions. |
-| `cursor` | string | no | omitted (first page) | Opaque token from previous `output.cursor`. Do not invent or reuse across actions. | Pagination. |
-| `actor` | string | `get_author_feed` | — | Handle (`jay.bsky.team`) or DID (`did:plc:…`). | Whose feed to read. |
+lang
+A language filter for search_posts. Ignored by the other actions. Optional. Blank omits the parameter.
+Allowed values: a two-letter ISO 639-1 code that searchPosts accepts, such as en, es, or ja.
 
-Invalid ISO `since`/`until` → `Error: IllegalArgumentException: Invalid ISO datetime filter: {value}`.
+limit
+How many items to return. Optional. If you omit it, the Default Limit setting is used. That setting defaults to 50. Values above 100 are capped at 100, which is the XRPC maximum. Applies to all three actions.
+Allowed values: a whole number from 1 to 100.
 
-### OUTPUT `output` schema
+cursor
+The pagination token from the previous page of the same action. Optional. Blank on the first page.
+Allowed values: the cursor string from the previous output, unchanged. When the previous cursor is null or missing, there is no further page.
 
-| Field | Type | When present | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok`. |
-| `posts_returned` | number | `search_posts`, `get_author_feed` | Length of `posts[]`. |
-| `actors_returned` | number | `search_actors` | Length of `actors[]`. |
-| `cursor` | string \| null | success | Next-page token. Null/absent = last page. |
-| `posts` | array | post actions | Normalized posts. |
-| `actors` | array | `search_actors` | Normalized profiles. |
-| `error` | string | failure | See error prefixes below. |
+actor
+Whose feed to read for get_author_feed. Ignored by the other actions. Required for that action.
+Allowed values: a handle, including a custom-domain handle, or a DID. Example handle: user.bsky.social.
 
-**`posts[]` (`search_posts`):** `uri`, `text`, `created_at`, `like_count`, `repost_count`, `reply_count`, `author_handle`, `author_display_name`, `indexed_at`, `embed` (lexicon object or `null`).
+Output port: output
+You receive this object when the call succeeds. The access token and the app password are never on this object.
 
-**`posts[]` (`get_author_feed`):** `uri`, `text`, `created_at`, `like_count`, `repost_count`, `reply_count`, `author_handle` only (no display name / indexed_at / embed).
+status
+The success flag. Required on success.
+Allowed values: the exact word ok.
 
-**`actors[]`:** `handle`, `display_name`, `description`, `followers_count`, `follows_count`, `posts_count`, `avatar`. Counts default to `0`.
+posts_returned
+How many posts are in this page. Present for search_posts and get_author_feed.
+Allowed values: a whole number from 0 up to the limit you asked for. Absent for search_actors and on failure.
 
-## 3. Configuration parameters
+actors_returned
+How many actors are in this page. Present for search_actors only.
+Allowed values: a whole number from 0 up to the limit. Absent for the post actions and on failure.
 
-| shortCode | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `bluesky_handle` | string | with app password for auth | (empty) | Handle, custom-domain handle, or the email Bluesky accepts for login. | `createSession` `identifier`. Blank with blank password → public API. |
-| `bluesky_app_password` | password | with handle for auth | (empty) | **App password**, not the account login password. | Session `password`. Blank → public API. |
-| `timeout_seconds` | number | no | `25` | Positive integer. `≤0` / non-numeric → `25`. | Per-request HTTP timeout (session + each GET). Retry sleeps are extra. |
-| `default_limit` | number | no | `50` | Integer. Effective limit still capped at 100. | Page size when `input.limit` is omitted. |
+cursor
+The token for the next page of this same action.
+Allowed values: a non-empty opaque string, or null when this is the last page. Pass a non-empty string back as input cursor. Do not reuse it for a different action.
 
-The bundled definition does **not** include `user_agent`. If an instance adds that shortCode, the handler uses it; otherwise `StudioQuack-BlueskySearch/1.0 (+https://studioquack.com)`.
+posts
+The posts for search_posts and get_author_feed. Absent for search_actors.
+Allowed values: a list. A search_posts item has uri, text, created_at, like_count, repost_count, reply_count, author_handle, author_display_name, indexed_at, and embed. embed is the AT Protocol embed object, or null. A get_author_feed item has uri, text, created_at, like_count, repost_count, reply_count, and author_handle. Counts are whole numbers and default to 0.
 
-App password setup: [bsky.app](https://bsky.app) → Settings → App Passwords → Add App Password. Copy once.
+actors
+The profiles for search_actors. Absent for the post actions.
+Allowed values: a list. Each item has handle, display_name, description, followers_count, follows_count, posts_count, and avatar. avatar is a CDN address or an empty string. Counts are whole numbers and default to 0.
 
-## 4. How it works
+Settings
 
-1. **Dispatch.** `BlueskyNode` under `SQ_TEMPLATE_ID_BLUESKY` / `24a7c5c6-9070-4d0b-91c4-2e386f1c8dee`.
-2. **Auth.** If both credentials are set: `POST {identifier, password}` to `com.atproto.server.createSession`. HTTP 401 → `Bluesky Auth Error:` with the handle (never the password) and a link to app-password settings. Missing `accessJwt` → `Bluesky Auth Error: Bluesky session response missing accessJwt` (body not dumped). Subsequent XRPC GETs send `Authorization: Bearer {jwt}`, `Accept: application/json`, and the User-Agent.
-3. **Action.** Case-sensitive switch. Search actions require a non-empty query; author feed requires `actor`.
-4. **Date filters.** Date-only `YYYY-MM-DD` is expanded to UTC midnight; `until` adds one day. Other ISO values truncate to milliseconds with a `Z` suffix.
-5. **Pagination.** Omit `cursor` on the first page. If `output.cursor` is a string, send it back unchanged for the **same** action. Null means last page.
-6. **Errors.** `handle` never throws.
-   - Validation: no prefix (`query is required…`, `actor (handle or DID) is required…`, unknown action).
-   - Session: `Bluesky Auth Error: …`.
-   - XRPC: `Bluesky API Error: …`. Unauthenticated HTTP 403 appends the public AppView load-reduction hint.
-   - Other: `Error: {SimpleName}: {message}`.
-7. **Rate limits.** Authenticated: retry **429** only, three attempts, sleep `2*(attempt+1)` seconds. Public: retry **429 and 403**. No fallback from auth failures to the public host.
+Bluesky Handle
+The account identifier for createSession. Optional. Required together with the app password when you want the authenticated host. If both this and the app password are blank, the node uses the public AppView.
+Allowed values: a handle, a custom-domain handle, or the email Bluesky accepts for login, after trimming spaces. Example: yourname.bsky.social. Create the app password in the Bluesky app settings.
 
-## 5. Security & legal
+Bluesky App Password
+The app password exchanged for a short-lived access token. Optional. This is the app password, not the account login password. If it is blank, the node skips the session and uses the public API. Store it as a secret. It is never written to the output.
+Allowed values: the app password string from Bluesky settings. A 401 from createSession means the handle or the app password is wrong.
 
-- App password **only** from `configurationParameters.bluesky_app_password`. Never on INPUT. Never log handle+password together; never return `accessJwt`.
-- Use an app password, not the account password. Revoke it at bsky.app if leaked.
-- Customer owns the Bluesky account on their daemon. Session JWTs are not stored across invokes.
-- **Bluesky Terms of Service:** [bsky.social/about/support/tos](https://bsky.social/about/support/tos)
-- **Developer / rate-limit guidance:** [docs.bsky.app](https://docs.bsky.app/docs/advanced-guides/rate-limits)
-- Do not harvest profiles for unsolicited contact; honor AppView rate limits; this node must not be used to spam (and cannot post).
-- **GDPR:** handles, display names, post text, and avatars can identify a person. Process only what the workflow needs; do not keep a parallel user directory.
+Timeout (seconds)
+How long to wait for createSession and for each search request. Optional. A missing, 0, or non-numeric value is treated as 25. A 429 or 403 can wait 2 seconds, then 4, then 6, on top of this budget.
+Default: 25.
+Allowed values: a positive whole number of seconds.
 
-## 6. Examples
+Default Limit
+The page size when the input omits limit. Optional. The effective size is still capped at 100.
+Default: 50.
+Allowed values: a whole number. A non-numeric value is treated as 50.
 
-### `search_posts`
+When the call fails
+The workflow raises an error for an error boundary event when the HTTP call fails. The code is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ plus the status code, or REQUEST_FAILED.
 
-Input:
+Before the call, a bad action or a missing query or actor is reported on the output as an error and Bluesky is not called. search_posts and search_actors need query. get_author_feed needs actor.
 
-```json
-{
-  "action": "search_posts",
-  "query": "workflow automation",
-  "sort": "latest",
-  "since": "2026-03-01",
-  "until": "2026-03-15",
-  "lang": "en",
-  "limit": 25
-}
-```
-
-(`until` `2026-03-15` is sent as `2026-03-16T00:00:00.000Z`.)
-
-Output:
-
-```json
-{
-  "status": "ok",
-  "posts_returned": 1,
-  "cursor": null,
-  "posts": [
-    {
-      "uri": "at://did:plc:example/app.bsky.feed.post/abc",
-      "text": "…",
-      "created_at": "2026-03-02T12:00:00.000Z",
-      "like_count": 4,
-      "repost_count": 1,
-      "reply_count": 0,
-      "author_handle": "user.bsky.social",
-      "author_display_name": "User",
-      "indexed_at": "2026-03-02T12:00:01.000Z",
-      "embed": null
-    }
-  ]
-}
-```
-
-### `search_actors`
-
-Input: `{"action":"search_actors","query":"studioquack","limit":10}` → `actors_returned`, `actors[]` (`handle`, `display_name`, counts, `avatar`), `cursor`.
-
-### `get_author_feed`
-
-Input: `{"action":"get_author_feed","actor":"jay.bsky.team","limit":25}`. Next page: add `"cursor":"<previous output.cursor>"`. Author-feed rows omit `author_display_name`, `indexed_at`, and `embed`.
+A 401 on createSession means the handle or the app password is wrong. Generate an app password in the Bluesky settings and use that, not the login password. A 403 on the public host can mean Bluesky is reducing unauthenticated load. Set both credentials and retry. A 429 means you are over the rate limit. The node waits and retries a few times. Keep the cursor from the same action, and keep since and until in the shapes above.

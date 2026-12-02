@@ -1,172 +1,379 @@
-# Mailchimp
+MAILCHIMP
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/mailchimp/`
-- **Researched:** 2026-08-20
-- **Official API:** Mailchimp **Marketing API 3.0** (`https://{dc}.api.mailchimp.com/3.0/`)
-- **Docs:** https://mailchimp.com/developer/marketing/docs/fundamentals/ · Reference: https://mailchimp.com/developer/marketing/api/ · OAuth: https://mailchimp.com/developer/marketing/guides/access-user-data-oauth-2/
-- **Auth:** api_key (HTTP Basic `anystring:key`) or oauth2 Bearer — secret bindings: `api_key` or `client_secret` + access token
+What this node is for
 
-## Scope
+Official Mailchimp Marketing API 3.0 at https://{dc}.api.mailchimp.com/3.0/.
+Authorization: Bearer {api_key}. Mandrill transactional is not this node.
+subscriber_hash = MD5(lowercase email); pass the hash.
 
-One node for **Marketing API only** (audiences, tags, campaigns, templates, list webhooks). **Mandrill / Transactional Email is not this node** — it lives in the Communication catalog. Hostname **must** include the account data center (`us6`, `us21`, …): `https://us6.api.mailchimp.com/3.0/`. The suffix of the API key (`key-us6`) **is** the dc; OAuth uses the metadata endpoint for `dc`. Marketing API 2.0 is deprecated. No CORS/browser keys.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `member.create` | POST | `/lists/{list_id}/members` | Add member |
-| `member.get` | GET | `/lists/{list_id}/members/{subscriber_hash}` | Fetch member (`subscriber_hash` = MD5 of lowercase email) |
-| `member.list` | GET | `/lists/{list_id}/members` | Page members |
-| `member.update` | PATCH | `/lists/{list_id}/members/{subscriber_hash}` | Patch member |
-| `member.delete` | DELETE | `/lists/{list_id}/members/{subscriber_hash}` | Archive/delete per API |
-| `memberTag.add` | POST | `/lists/{list_id}/members/{subscriber_hash}/tags` | Tags with `status: active` |
-| `memberTag.remove` | POST | `/lists/{list_id}/members/{subscriber_hash}/tags` | Same path, `status: inactive` |
-| `list.group.list` | GET | `/lists/{list_id}/interest-categories` | Groups / interest categories |
-| `campaign.get` | GET | `/campaigns/{campaign_id}` | Fetch campaign |
-| `campaign.list` | GET | `/campaigns` | List campaigns |
-| `campaign.send` | POST | `/campaigns/{campaign_id}/actions/send` | Send now (RSS follows schedule) |
-| `campaign.replicate` | POST | `/campaigns/{campaign_id}/actions/replicate` | Duplicate |
-| `campaign.resendNonOpeners` | POST | `/campaigns/{campaign_id}/actions/create-resend` | Shortcut to replicate/resend to common segments (non-openers, new subscribers) |
-| `campaign.delete` | DELETE | `/campaigns/{campaign_id}` | Delete |
-| `campaign.create` | POST | `/campaigns` | Create campaign |
-| `template.list` | GET | `/templates` | List templates |
-| `trigger.listen` | POST | `/lists/{list_id}/webhooks` | Audience webhook |
+The node sends the API key on the Authorization header, with the prefix Bearer.
 
-PUT `/lists/{list_id}/members/{subscriber_hash}` is the official add-or-update; `member.create` may use PUT when `email` is known (upsert). Prefer PUT for create+update to avoid duplicate-email 400s.
+The vendor address starts from https://{dc}.api.mailchimp.com/3.0. Fill the braced name
+from the matching setting. Use HTTPS.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `member.get` | no | Chooses the row above |
-| `auth_mode` | select | yes | `api_key` | no | `api_key` \| `oauth2` |
-| `api_key` | password | if api_key | empty | yes | Marketing API key (`…-usX`) |
-| `dc` | string | yes | empty | no | Data center subdomain (`us1`…`usX`). Required. Derive from key suffix if omitted **only** for api_key mode. |
-| `oauth_access_token` | password | if oauth2 | empty | yes | Bearer token |
-| `timeout_seconds` | number | no | `30` | no | Floor 1. Provider socket timeout is 120 s — do not set above 120. |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include keys |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-FUNCTION ports: none.
+Operations
 
-## Input fields (by operation)
+member.create
+Add member. The node calls POST
+https://{dc}.api.mailchimp.com/3.0/lists/{list_id}/members. Text in braces is filled
+from the setting or the input field with that name. Required: dc, list_id,
+email_address, and status. The body also includes merge_fields, tags, language, and
+ip_signup when those values are set.
 
-### `operation = member.create` | `member.update`
+member.get
+Fetch member (subscriber_hash = MD5 of lowercase email). The node calls GET
+https://{dc}.api.mailchimp.com/3.0/lists/{list_id}/members/{subscriber_hash}. Text in
+braces is filled from the setting or the input field with that name. Required: dc,
+list_id, and subscriber_hash.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `list_id` | string | yes | Audience id |
-| `email_address` | string | yes | Email. Hash = MD5(lowercase) for path |
-| `status` | string | create yes | `subscribed` \| `unsubscribed` \| `cleaned` \| `pending` \| `transactional` |
-| `merge_fields` | object | no | `FNAME`, `LNAME`, … |
-| `tags` | array | no | Tag names on create |
-| `language` | string | no | Locale |
-| `ip_signup` | string | no | Consent evidence |
+member.list
+Page members. The node calls GET
+https://{dc}.api.mailchimp.com/3.0/lists/{list_id}/members. Text in braces is filled
+from the setting or the input field with that name. Required: dc and list_id. The query
+string includes count, offset, status, and fields.
 
-### `operation = member.get` | `member.delete`
+member.update
+Patch member. The node calls PATCH
+https://{dc}.api.mailchimp.com/3.0/lists/{list_id}/members/{subscriber_hash}. Text in
+braces is filled from the setting or the input field with that name. Required: dc,
+list_id, and subscriber_hash. The body also includes email_address, status,
+merge_fields, and language when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `list_id` | string | yes | Audience |
-| `email_address` | string | yes | Used to compute `subscriber_hash` |
+member.delete
+Archive/delete per API. The node calls DELETE
+https://{dc}.api.mailchimp.com/3.0/lists/{list_id}/members/{subscriber_hash}. Text in
+braces is filled from the setting or the input field with that name. Required: dc,
+list_id, and subscriber_hash.
 
-### `operation = member.list`
+memberTag.add
+Tags with status: active. The node calls POST
+https://{dc}.api.mailchimp.com/3.0/lists/{list_id}/members/{subscriber_hash}/tags. Text
+in braces is filled from the setting or the input field with that name. Required: dc,
+list_id, subscriber_hash, and tags.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `list_id` | string | yes | Audience |
-| `count` | number | no | Default 10, max 1000 |
-| `offset` | number | no | Offset |
-| `status` | string | no | Filter |
-| `fields` | string | no | Partial response |
+memberTag.remove
+Same path, status: inactive. The node calls POST
+https://{dc}.api.mailchimp.com/3.0/lists/{list_id}/members/{subscriber_hash}/tags. Text
+in braces is filled from the setting or the input field with that name. Required: dc,
+list_id, subscriber_hash, and tags.
 
-### `operation = memberTag.add` | `memberTag.remove`
+list.group.list
+Groups and interest categories. The node calls GET
+https://{dc}.api.mailchimp.com/3.0/lists/{list_id}/interest-categories. Text in braces
+is filled from the setting or the input field with that name. Required: dc and list_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `list_id` | string | yes | Audience |
-| `email_address` | string | yes | Member |
-| `tag_names` | array | yes | `{ name, status: active\|inactive }` |
+campaign.get
+Fetch campaign. The node calls GET
+https://{dc}.api.mailchimp.com/3.0/campaigns/{campaign_id}. Text in braces is filled
+from the setting or the input field with that name. Required: dc and campaign_id.
 
-### `operation = list.group.list`
+campaign.list
+List campaigns. The node calls GET https://{dc}.api.mailchimp.com/3.0/campaigns. Text in
+braces is filled from the setting or the input field with that name. Required: dc. The
+query string includes count, offset, type, and status.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `list_id` | string | yes | Audience |
+campaign.send
+Send now (RSS follows schedule). The node calls POST
+https://{dc}.api.mailchimp.com/3.0/campaigns/{campaign_id}/actions/send. Text in braces
+is filled from the setting or the input field with that name. Required: dc and
+campaign_id. The body also includes __omit when those values are set.
 
-### `operation = campaign.get` | `campaign.delete` | `campaign.send` | `campaign.replicate` | `campaign.resendNonOpeners`
+campaign.replicate
+Duplicate. The node calls POST
+https://{dc}.api.mailchimp.com/3.0/campaigns/{campaign_id}/actions/replicate. Text in
+braces is filled from the setting or the input field with that name. Required: dc and
+campaign_id. The body also includes __omit when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_id` | string | yes | Campaign id |
+campaign.resendNonOpeners
+Shortcut to replicate/resend to common segments (non-openers, new subscribers). The node
+calls POST
+https://{dc}.api.mailchimp.com/3.0/campaigns/{campaign_id}/actions/create-resend. Text
+in braces is filled from the setting or the input field with that name. Required: dc and
+campaign_id. The body also includes __omit when those values are set.
 
-### `operation = campaign.list` | `template.list`
+campaign.delete
+Delete. The node calls DELETE
+https://{dc}.api.mailchimp.com/3.0/campaigns/{campaign_id}. Text in braces is filled
+from the setting or the input field with that name. Required: dc and campaign_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `count` | number | no | Page size |
-| `offset` | number | no | Offset |
-| `type` | string | no | Campaign type filter |
-| `status` | string | no | Campaign status |
+campaign.create
+Create campaign. The node calls POST https://{dc}.api.mailchimp.com/3.0/campaigns. Text
+in braces is filled from the setting or the input field with that name. Required: dc and
+type. The body also includes settings, recipients, list_id, subject_line, from_name,
+reply_to, title, and template_id when those values are set. Placement: list_id is placed
+at recipients.list_id, subject_line is placed at settings.subject_line, from_name is
+placed at settings.from_name, reply_to is placed at settings.reply_to, title is placed
+at settings.title, and template_id is placed at settings.template_id.
 
-### `operation = campaign.create`
+template.list
+List templates. The node calls GET https://{dc}.api.mailchimp.com/3.0/templates. Text in
+braces is filled from the setting or the input field with that name. Required: dc. The
+query string includes count, offset, and type.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `type` | string | yes | e.g. `regular` |
-| `list_id` | string | yes | Recipients.list_id |
-| `subject_line` | string | yes | Settings |
-| `from_name` | string | yes | From |
-| `reply_to` | string | yes | Reply |
-| `title` | string | no | Internal title |
-| `template_id` | number | no | Template |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = trigger.listen`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `list_id` | string | yes | Audience |
-| `url` | string | yes | StudioQuack message-event ingress |
-| `events` | object | yes | Subscribe/unsubscribe/profile/cleaned flags as documented |
-| `sources` | object | no | `user`, `admin`, `api` |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put api_key here. dc and list_id required for member ops.
+subscriber_hash is MD5 of lowercase email.
 
-## Output fields (by operation)
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: member.create (Member Create), member.get (Member Get), member.list
+(Member List), member.update (Member Update), member.delete (Member Delete),
+memberTag.add (MemberTag Add), memberTag.remove (MemberTag Remove), list.group.list
+(List Group List), campaign.get (Campaign Get), campaign.list (Campaign List),
+campaign.send (Campaign Send), campaign.replicate (Campaign Replicate),
+campaign.resendNonOpeners (Campaign ResendNonOpeners), campaign.delete (Campaign
+Delete), campaign.create (Campaign Create), template.list (Template List),
+trigger.listen (Listen (Incoming)). Default is member.create.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | create/get | Member id, campaign id, webhook id |
-| `resource` | object | 2xx | Provider JSON (capped). Do not log email. |
-| `items` | array | list | `members` / `campaigns` / `templates` / categories |
-| `total_items` | number | list | Mailchimp `total_items` |
-| `error` | string | failure | `detail` from JSON error object, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 403 throttle | Honor `Retry-After`; else 60 |
+dc
+Mailchimp data center from the API key suffix. Path {dc}.api.mailchimp.com. Also config.
+Example: us21. All HTTP operations. Required for member.create, member.get, member.list,
+member.update, member.delete, memberTag.add, memberTag.remove, list.group.list,
+campaign.get, campaign.list, campaign.send, campaign.replicate,
+campaign.resendNonOpeners, campaign.delete, campaign.create, and template.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+list_id
+Audience list id. Path for member operations ; campaign.create wires it to
+recipients.list_id. Example: a1b2c3d4e5. Required for member.create, member.get,
+member.list, member.update, member.delete, memberTag.add, memberTag.remove, and
+list.group.list. On campaign.create the node places it at recipients.list_id.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Fundamentals: https://mailchimp.com/developer/marketing/docs/fundamentals/
-- Limits: **10 simultaneous connections**; 429 if exceeded; at high volume 429/403 may have **no JSON body**. Stream timeout **120 s**.
-- Role of the key’s owner limits verbs (403). Mailchimp does not support CORS.
-- Caller owns CAN-SPAM / CASL / GDPR consent (`status=subscribed` only with lawful basis). Customer owns the Mailchimp account.
-- Never log API keys, OAuth tokens, or member emails.
-- Do not call Mandrill from this node.
+subscriber_hash
+MD5 of the lowercase email. Path for member.get/update/delete/tags. Required for
+member.get, member.update, member.delete, memberTag.add, and memberTag.remove.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+email_address
+Member email for member.create and member.update. Example: ada@example.com. Required for
+member.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Origin: `https://{dc}.api.mailchimp.com/3.0`. Wrong dc → errors.
-- API key: Basic `anystring:{api_key}` **or** `Authorization: Bearer {token}`.
-- `subscriber_hash`: MD5 of **lowercase** email (US-ASCII). Document that MD5 is Mailchimp’s identifier, not a security control.
-- Response cap **1_000_000** bytes. Prefer `fields` / `count` to stay small.
-- 429 → `{ error, http_status: 429, retry_after_seconds }`. Do not auto-retry inside the handler. Do not open >10 concurrent sockets to Mailchimp from one key.
-- Logs: operation, dc, list_id, http_status, sizes — never emails or keys.
+status
+Member status. member.create required; also member.list filter and member.update.
+Required for member.create.
+Optional. The value is text.
+Allowed values: subscribed, pending, unsubscribed, cleaned. Leave it empty to omit it.
 
-`create-resend` is the official “Resend campaign” action (https://mailchimp.com/developer/marketing/api/campaigns/resend-campaign/). Body may select segment type; if omitted, Mailchimp’s default common segments apply — confirm request schema on that page at implement time.
+merge_fields
+Merge-field map (FNAME, LNAME,.) for member.create and member.update. Used when the
+operation is member.create and member.update.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+tags
+Tags for member.create (strings) or memberTag.add/remove ([{name, status}]). Required
+for memberTag.add and memberTag.remove.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+language
+ISO language for member.create and member.update. Example: en. Used when the operation
+is member.create and member.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+ip_signup
+Signup IP for member.create. Official ip_signup. Used when the operation is
+member.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+count
+Page size for member.list, campaign.list, template.list. Example: 50. Used when the
+operation is member.list, campaign.list, and template.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+offset
+Offset for list operations. Example: 0. Used when the operation is member.list,
+campaign.list, and template.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+fields
+Comma-separated response fields for member.list. Used when the operation is member.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+campaign_id
+Campaign id for get/send/replicate/resend/delete. Required for campaign.get,
+campaign.send, campaign.replicate, campaign.resendNonOpeners, and campaign.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+type
+Campaign type for campaign.create and campaign.list. Example: regular. Required for
+campaign.create.
+Optional. The value is text.
+Allowed values: regular, plaintext, absplit, rss, variate. Leave it empty to omit it.
+
+recipients
+Campaign recipients envelope escape hatch for campaign.create. Purpose field list_id
+merges as recipients.list_id via bodyMap. Example:
+{"segment_opts":{"saved_segment_id":1}}. Used when the operation is campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+settings
+Campaign settings envelope escape hatch for campaign.create. Purpose fields
+subject_line/from_name/reply_to/title/template_id merge as settings operations via
+bodyMap. Example: {"auto_footer":true}. Used when the operation is campaign.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
+
+subject_line
+Campaign subject. Wired to settings.subject_line on campaign.create. Used when the
+operation is campaign.create. On campaign.create the node places it at
+settings.subject_line.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+from_name
+From name. Wired to settings.from_name on campaign.create. Used when the operation is
+campaign.create. On campaign.create the node places it at settings.from_name.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+reply_to
+Reply-To address. Wired to settings.reply_to on campaign.create. Used when the operation
+is campaign.create. On campaign.create the node places it at settings.reply_to.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+title
+Internal campaign title. Wired to settings.title on campaign.create. Used when the
+operation is campaign.create. On campaign.create the node places it at settings.title.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+template_id
+Template id. Wired to settings.template_id on campaign.create. Used when the operation
+is campaign.create. On campaign.create the node places it at settings.template_id.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+__omit
+Placeholder so action POSTs (campaign.send and replicate and resendNonOpeners) send an
+empty JSON object. Leave blank. Used when the operation is campaign.send,
+campaign.replicate, and campaign.resendNonOpeners.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+transactional. Filter. Campaign status. ok.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code. Provider status.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Do not log emails, phones, or secrets.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: member.create (Member Create), member.get (Member Get), member.list
+(Member List), member.update (Member Update), member.delete (Member Delete),
+memberTag.add (MemberTag Add), memberTag.remove (MemberTag Remove), list.group.list
+(List Group List), campaign.get (Campaign Get), campaign.list (Campaign List),
+campaign.send (Campaign Send), campaign.replicate (Campaign Replicate),
+campaign.resendNonOpeners (Campaign ResendNonOpeners), campaign.delete (Campaign
+Delete), campaign.create (Campaign Create), template.list (Template List),
+trigger.listen (Listen (Incoming)). Default is member.get.
+
+API key
+Stored as api_key. Marketing API key, form key-usX. Sent as Authorization: Bearer
+{api_key}. Do not put it on the input. Not a Mandrill key. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Data center
+Stored as dc. Host prefix us1.usX matching the API key suffix. Required for every call.
+Required. The value is text.
+Allowed values: text. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 30.
+Provider cap 120 s.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

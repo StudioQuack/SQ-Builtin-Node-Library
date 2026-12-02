@@ -1,168 +1,140 @@
-# Dropbox Sign
+DROPBOX SIGN
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/files-documents.md`
-- **Folder when built:** `nodes/dropbox-sign/`
-- **Researched:** 2026-08-20
-- **Official API:** Dropbox Sign API **v3** (`https://api.hellosign.com/v3`). HelloSign **product brand retired**; legal/ToS are **Dropbox Sign**. Developer reference still hosted at developers.hellosign.com.
-- **Docs:** https://developers.hellosign.com/api/reference/overview/
-- **Index:** https://developers.hellosign.com/llms.txt
-- **OpenAPI (canonical):** https://raw.githubusercontent.com/hellosign/hellosign-openapi/main/openapi.yaml
-- **Auth:** HTTP Basic via `api_key` (username, empty password). Engine does not run OAuth.
+What this node is for
+This node sends a signature request, reads and lists requests, cancels a request, downloads the files, and reads, lists, and deletes templates in Dropbox Sign API v3. The older product name was HelloSign. The API host is still api.hellosign.com. You are the sender.
 
-## Scope
+How it works
+Calls go to https://api.hellosign.com/v3. The API key is sent as HTTP Basic: the key is the username and the password is empty. The send page shows the same pattern, a user name with nothing after the colon.
 
-One node for the customer’s Dropbox Sign account. The operator is the **e-sign sender**. StudioQuack is not the sender.
+Send is POST /signature_request/send as a form. This node sends file addresses in file_urls. The send page example also uploads a local file as files. This node has no files field, so use file_urls. Signers are required. Each signer has email_address, name, and order.
 
-`signature_request_send` uploads documents as type `file` (multipart `files[]` or JSON `files` as documented). Template ids are strings (`template_ids`). `signature_request_files` **downloads** signed/current PDFs as type `file` on OUTPUT.
+Get is GET /signature_request/ and the id. List is GET /signature_request/list. Cancel is POST /signature_request/cancel/ and the id. Files are GET /signature_request/files/ and the id. The file can come back on the file field. Template get is GET /template/ and the id. Template list is GET /template/list. Template delete is POST /template/delete/ and the id.
 
-**Do not build:** HelloSign-branded ToS copy, SOAP, HTML scrape, `files_as_data_uri` (base64 as stored type), or vendor SDK.
+If you choose listen, the node does not call Dropbox Sign. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `signature_request_send` | POST | `/v3/signature_request/send` | Send files for signature. Requires `files` **or** `file_urls`, not both. Catalog file path uses type `file`. |
-| `signature_request_get` | GET | `/v3/signature_request/{signature_request_id}` | Status / metadata. |
-| `signature_request_list` | GET | `/v3/signature_request/list` | List/search. |
-| `signature_request_cancel` | POST | `/v3/signature_request/cancel/{signature_request_id}` | Cancel incomplete request (irreversible). |
-| `signature_request_files` | GET | `/v3/signature_request/files/{signature_request_id}` | PDF or ZIP. **OUTPUT `file`.** HTTP 409 while files are preparing. |
-| `template_get` | GET | `/v3/template/{template_id}` | Template metadata (id, not bytes). |
-| `template_list` | GET | `/v3/template/list` | List templates. |
-| `template_delete` | POST | `/v3/template/delete/{template_id}` | Delete template. |
-| `listen` | PUT | `/v3/api_app/{client_id}` | Set official **API App** `callback_url` to StudioQuack ingress (Dropbox Sign Events). |
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the API key on this port.
 
-Send-with-template is **not** a catalog verb; if a later catalog add is needed, it is `POST /v3/signature_request/send_with_template` with `template_ids` strings — do not invent it in the handler until the catalog row lists it.
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: signature_request_send, signature_request_get, signature_request_list, signature_request_cancel, signature_request_files, template_get, template_list, template_delete, listen.
 
-## Configuration parameters
+title
+The document title. Optional. Sent on signature_request_send.
+Allowed values: text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `signature_request_send` | no | Verb above. |
-| `api_key` | password | yes | | **yes** | API key from Dropbox Sign API settings (HTTP Basic username). |
-| `timeout_seconds` | number | no | `60` | no | JDK timeouts. |
+subject
+The email subject. Optional. Sent on signature_request_send.
+Allowed values: text.
 
-## Ports
+signers
+Who must sign. Optional on the port. Required for signature_request_send.
+Allowed values: a list. Each item has email_address, name, and order. Order is a number. The first signer is often 0.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Per-operation fields. No secrets. |
-| `output` | OUTPUT | object | `signature_request_files` → `file`. |
+signature_request_id
+The request id. Optional on the port. Required for signature_request_get, signature_request_cancel, and signature_request_files.
+Allowed values: the signature request id.
 
-FUNCTION ports: **none**.
+page
+Which page to read. Optional. Sent on signature_request_list and template_list.
+Allowed values: a number.
 
-## Input fields (by operation)
+page_size
+How many rows on a page. Optional. Sent on signature_request_list and template_list.
+Allowed values: a number.
 
-### `operation = signature_request_send`
+file_type
+Which kind of file to download. Optional. Sent on signature_request_files.
+Allowed values: text the files call accepts. Leave it empty for the default file.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `files` | **file**[] | yes* | Platform ref-ids. Stream as `files[]`. *Required unless `file_urls` is used. |
-| `file_urls` | string[] | yes* | HTTPS URLs Dropbox Sign fetches. Do not use for daemon-local bytes — prefer `files`. Mutually exclusive with `files`. |
-| `signers` | object[] | yes* | `{ name, email_address, order, pin, … }`. *Or `grouped_signers`, not both. |
-| `grouped_signers` | object[] | no | Group signing. |
-| `title` | string | no | Request title. |
-| `subject` | string | no | Email subject. |
-| `message` | string | no | Email message. |
-| `cc_email_addresses` | string[] | no | CC list. |
-| `test_mode` | boolean | no | Overrides config for this call. |
-| `form_fields_per_document` | object[] | no | Programmatic fields. If omitted, a signature page is affixed. |
-| `metadata` | object | no | Non-secret metadata. |
-| `client_id` | string | no | API App id (branding + app callback). |
+template_id
+The template id. Optional on the port. Required for template_get and template_delete.
+Allowed values: the template id.
 
-`pin` and SMS numbers are signer secrets in transit to Dropbox Sign — never log; do not persist on OUTPUT.
+message
+The email body. Optional. Sent on signature_request_send.
+Allowed values: text.
 
-### `operation = signature_request_get`
+file_urls
+Addresses of the files to send. Optional. Sent on signature_request_send. This is the way this node attaches documents. It does not upload a local file part.
+Allowed values: a list of addresses Dropbox Sign can fetch.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `signature_request_id` | string | yes | Request id. |
+cc_email_addresses
+People who are copied on the request email. Optional. Sent on signature_request_send.
+Allowed values: a list of email addresses.
 
-### `operation = signature_request_list`
+test_mode
+Whether this send is a test. Optional. Sent on signature_request_send. Default false. The send page uses test_mode 1 for a test. This node sends a boolean.
+Allowed values: true or false. True does not use signature credits.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page. |
-| `page_size` | number | no | Page size. |
-| `query` | string | no | Search syntax per official search docs. |
+signing_redirect_url
+Where to send the signer after they sign. Optional. Sent on signature_request_send.
+Allowed values: an address.
 
-### `operation = signature_request_cancel`
+metadata
+Your own keys stored on the request. Optional. Sent on signature_request_send.
+Allowed values: an object. The send page shows keys such as custom_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `signature_request_id` | string | yes | Incomplete request only. |
+client_id
+The OAuth app client id when you send on behalf of a user. Optional. Sent on signature_request_send.
+Allowed values: the client id, or empty.
 
-### `operation = signature_request_files`
+use_text_tags
+Whether to read text tags in the document. Optional. Sent on signature_request_send. Default false.
+Allowed values: true or false.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `signature_request_id` | string | yes | Request id. |
-| `file_type` | string | no | `pdf` (default) or `zip`. |
+hide_text_tags
+Whether to hide those tags. Optional. Sent on signature_request_send. Use it with use_text_tags. Default false.
+Allowed values: true or false.
 
-### `operation = template_get`
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `template_id` | string | yes | Template id (string). |
+status
+Whether the call succeeded. This field is required on the port.
+Allowed values: the exact word ok.
 
-### `operation = template_list`
+http_status
+The status code from Dropbox Sign.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page. |
-| `page_size` | number | no | Page size. |
-| `query` | string | no | Search. |
+data
+The parsed body, or the webhook event. Requests contain signer email addresses. Do not write those values to a log.
+Allowed values: an object.
 
-### `operation = template_delete`
+file
+The downloaded signature files, when the call returns a file. Optional.
+Allowed values: a file reference. The bytes are not stored inline in this field.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `template_id` | string | yes | Template to delete. |
+Settings
 
-### `operation = listen`
+Operation
+Required. The call used when input operation is blank. Default signature_request_send.
+Allowed values: signature_request_send, signature_request_get, signature_request_list, signature_request_cancel, signature_request_files, template_get, template_list, template_delete, listen.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `callback_url` | string | yes | HTTPS StudioQuack ingress. Written to API App `callback_url`. |
-| `client_id` | string | no | API App client id for the listen callback update. |
+Api Key
+Required. The API key. Sent as the HTTP Basic username with an empty password. Never log it.
+Allowed values: the API key from the Dropbox Sign account.
 
-Account-level callbacks (dashboard) are out of band; this operation uses the official API App update.
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 60.
+Allowed values: a number of seconds.
 
-## Output fields (by operation)
+Webhook Key
+Optional. Required when operation is listen. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` or provider request status. |
-| `signature_request_id` | string | send / get / cancel | Id. |
-| `signature_request` | object | send / get | Metadata JSON (no file bytes). |
-| `signature_requests` | object[] | list | Page of requests. |
-| `template` | object | template_get | Template JSON. |
-| `templates` | object[] | template_list | List page. |
-| `file` | **file** | signature_request_files | PDF/ZIP ref-id. **Not** data-URI. |
-| `filename` | string | signature_request_files | Suggested name. |
-| `content_type` | string | signature_request_files | `application/pdf` or `application/zip`. |
-| `callback_url` | string | listen | Echo of registered URL (no secrets). |
-| `error` | string | failure | Non-secret. Map 409 on files to a retryable “preparing” error. |
+When the call fails
+Success sets status to ok. A file download can also fill file. A failure raises an error the workflow can catch, and the key is removed from the message.
 
-## Legal
+INVALID_INPUT means signers are missing on a send, or the request id or template id is missing. A send with no file_urls has nothing for the signer to sign.
 
-- Terms: https://sign.dropbox.com/about/terms (also https://www.dropboxsign.com/about/terms)
-- API / service-specific terms: https://sign.dropbox.com/about/terms/service-specific-terms
-- Privacy: https://sign.dropbox.com/about/privacy
-- **Customer is the sender.** API key or OAuth user sends the signature request. StudioQuack is not the Dropbox Sign customer of record.
-- **ESIGN / eIDAS / eID:** operator + Dropbox Sign. SMS add-on requires signer consent (provider ToS).
-- **PHI / DPA:** documents go to Dropbox Sign. Require the customer’s DPA/BAA with Dropbox before PHI. StudioQuack is not that BA.
-- **Demo vs prod:** `test_mode=true` is non-binding test signatures. Embedded/OAuth apps may need [app approval](https://developers.hellosign.com/docs/guides/app-approval/overview.md) before production.
-- **Rate limits** (service-specific terms): up to **100** standard API requests/minute, **25**/minute higher-tier endpoints, **10**/minute in test mode. Dropbox may suspend for abuse. Honor 429.
-- Events: respond `200` with body exactly `Hello API Event Received` (text/plain) from **ingress**; verify HMAC-SHA256 `event_hash` with the **primary** API key. 6 retries / 10 consecutive-failure backoff (https://developers.hellosign.com/docs/guides/events-and-callbacks/walkthrough.md).
-- Official-API-first: no scrape.
+AUTH_FAILED means the API key was rejected. The password side of Basic authentication stays empty.
 
-## Implementation notes
+RATE_LIMITED means Dropbox Sign asked you to slow down.
 
-- JDK `HttpClient` only. No Dropbox Sign / HelloSign SDK.
-- API key: `Authorization: Basic base64(api_key + ":")`. Never put the key in the URL.
-- Uploads: multipart from `file` refs. Downloads: stream to file store; OUTPUT type `file` only (do not implement `files_as_data_uri` as a stored type).
-- Timeouts: 60s default; files download up to 120s; cap buffer (verify current max file size in OpenAPI — **UNVERIFIED** numeric cap at write time; fail closed if Content-Length exceeds the node cap).
-- Retry: 429 and 409-preparing with backoff. Do not retry cancel/delete.
-- Errors: 4xx/5xx → `{ error }`. Never log API keys or PDF bytes.
-- `listen` only updates `callback_url`. Event handling is ingress, not a FUNCTION port.
+A name that starts with HTTP_ and a status number means Dropbox Sign returned an error status. Read http_status. Cancel fails when the request is already complete.
+
+REQUEST_FAILED means the call did not finish, such as a timeout, or a file address that Dropbox Sign could not fetch.

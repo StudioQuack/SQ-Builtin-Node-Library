@@ -1,121 +1,117 @@
-# Buffer
+Buffer
 
-- **Status:** done
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/buffer/`
-- **Researched:** 2026-08-20
-- **Official API:** Buffer **GraphQL** API (single endpoint `https://api.buffer.com`)
-- **Docs:** https://developers.buffer.com/guides/getting-started.html — Introduction https://developers.buffer.com/guides/introduction.html — Auth https://developers.buffer.com/guides/authentication.html — Data model https://developers.buffer.com/guides/data-model.html — Posts https://developers.buffer.com/guides/posts-and-scheduling.html — REST migration https://developers.buffer.com/guides/rest-migration.html
-- **Auth:** api_key **or** oauth2 — secret binding: `access_token` (Bearer). Personal key from Settings → API, **or** OAuth 2.0 Authorization Code + PKCE (`https://auth.buffer.com/auth`, token `https://auth.buffer.com/token`).
+What this node is for
 
-## Scope
+Buffer GraphQL, organizations, channels, posts. Official Buffer GraphQL API at https://api.buffer.com. Docs: https://developers.buffer.com/guides/posts-and-scheduling.html.
 
-Current Buffer integrations use **GraphQL at `https://api.buffer.com`**, not the legacy REST host `api.bufferapp.com` (closed to new apps; do not register or spec `/1/updates/create.json`). Model: **Account → Organizations → Channels → Posts**. Catalog verbs `update_create` / `update_list` / `profile_list` are **retired**; replace with `post_create`, `post_list`, `channel_list` (plus `organization_list` to obtain org ids). Catalog `trigger` is omitted — no webhook API on the GraphQL docs fetched 2026-08-20. **No file-upload endpoint**: media is a public HTTPS URL on `createPost` (`assets`). Underlying destination-network ToS still apply.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://api.buffer.com. POST / with {query, variables}. post_create takes text, channelId, schedulingType, mode, dueAt (nested into variables.input). Bearer access_token. Buffer's posts and scheduling guide is a GraphQL API. Every call is a POST to the Buffer GraphQL endpoint. A successful HTTP status can still carry errors in the body.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `organization_list` | POST | `https://api.buffer.com` query `account { organizations { id name } }` | Resolve org ids |
-| `channel_list` | POST | query `channels(input: { organizationId })` | List connected profiles |
-| `post_create` | POST | mutation `createPost` | Queue, custom-schedule, or share-now |
-| `post_list` | POST | query `posts(first, after, input: { organizationId, filter })` | Scheduled / sent / draft posts |
+The calls you can run
 
-`deletePost` exists officially but is not a catalog row — omit from v1 unless product adds it.
+organization_list
+Organization list. Method POST. Path /. Body fields: query, organizationId, channelId, text, schedulingType, mode, dueAt, first, and after. The body is sent as application/json.
 
-## Configuration parameters
+channel_list
+Channel list. Method POST. Path /. The call requires organizationId. Body fields: query, organizationId, channelId, text, schedulingType, mode, dueAt, first, and after. The body is sent as application/json.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `channel_list` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | Personal API key **or** OAuth access token. Header `Authorization: Bearer`. Never on INPUT. |
-| `client_id` | string | no | empty | no | OAuth app (confidential or public) |
-| `client_secret` | password | no | empty | yes | Confidential OAuth clients only |
-| `refresh_token` | password | no | empty | yes | Refresh grant; **single-use** — store the new refresh token |
-| `organization_id` | string | no | empty | no | Default org for channel/post queries |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. |
+post_create
+Post create. Method POST. Path /. The call requires text and channelId. Body fields: query, organizationId, channelId, text, schedulingType, mode, dueAt, first, and after. The body is sent as application/json.
 
-## Ports
+post_list
+Post list. Method POST. Path /. Body fields: query, organizationId, channelId, text, schedulingType, mode, dueAt, first, and after. The body is sent as application/json.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include the Bearer |
+Input port: input
 
-FUNCTION ports: none.
+This port is required. Send one object. GraphQL query plus purpose-oriented variables. post_create: text, channelId, schedulingType, mode. Do not put access_token here.
 
-## Input fields (by operation)
+operation
+Which GraphQL call this invoke represents. Accepted values: organization_list, channel_list, post_create, post_list. The HTTP path is always POST /. Example: post_create.
+Optional.
+Allowed values: organization_list, channel_list, post_create, or post_list. Leave it empty when you do not need it.
 
-### `operation = organization_list`
+query
+Official GraphQL document (body query). When empty, send a document that matches the operation (see README). Example: mutation($input: CreatePostInput!) { createPost(input: $input) {... on PostActionSuccess { post { id } }... on MutationError { message } } }.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-No required fields. Empty input is valid.
+organizationId
+Buffer organization id. channel_list / post_list: variables.input.organizationId. Example: org_123.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = channel_list`
+channelId
+Buffer channel id (connected social profile). post_create required variables.input.channelId. Example: channel_456.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `organization_id` | string | no | Else config `organization_id` |
+text
+Post_create required post text (variables.input.text). Example: Hello from Buffer.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Missing org → `{ error }` no HTTP.
+schedulingType
+Post_create variables.input.schedulingType. Official: automatic. Example: automatic.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = post_create`
+mode
+Post_create variables.input.mode. Official examples: addToQueue, shareNow, customScheduled. Example: addToQueue.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `channel_id` | string | yes | GraphQL `channelId` |
-| `text` | string | yes | Post body |
-| `mode` | string | yes | `addToQueue` \| `customScheduled` \| `shareNow` |
-| `scheduling_type` | string | no | Default `automatic` |
-| `due_at` | string | no | ISO-8601 UTC; **required** when `mode=customScheduled` |
-| `media_url` | string | no | Public **HTTPS** URL for `assets: [{ image: { url } }]` or video. Buffer **does not accept uploads**. Do not PUT bytes to `api.buffer.com`. URL must stay live until publish (no expiring signed URLs) |
-| `media_kind` | string | no | `image` (default) \| `video` |
+dueAt
+Post_create variables.input.dueAt (ISO-8601 UTC) when mode is customScheduled. Example: 2026-11-01T15:00:00.000Z.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-A StudioQuack `file` ref **cannot** be sent as bytes; if only `file` is provided with no `media_url`, return `{ error }` explaining Buffer requires a public URL.
+first
+Post_list variables.first (page size). Example: 20.
+Optional.
+Allowed values: a number. Default is 0.
 
-### `operation = post_list`
+after
+Post_list variables.after (cursor).
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `organization_id` | string | no | Else config |
-| `channel_ids` | array | no | Filter |
-| `status` | array | no | e.g. `scheduled`, `sent`, `draft` as schema allows |
-| `first` | number | no | Page size; default 20; clamp 1–50 |
-| `after` | string | no | Cursor |
+Output port: output
 
-## Output fields (by operation)
+This port is required. You receive one object. Success: status=ok, http_status, data (GraphQL JSON). HTTP 200 may still contain errors[]. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | GraphQL `data` without top-level errors / MutationError | `ok` |
-| `organizations` | array | `organization_list` | `{ id, name }` |
-| `channels` | array | `channel_list` | `{ id, name, service }` |
-| `post` | object | `post_create` | `{ id, text, due_at }` from `PostActionSuccess` |
-| `posts` | array | `post_list` | Nodes from `posts.edges` |
-| `page_info` | object | `post_list` | `hasNextPage`, `endCursor` |
-| `error` | string | failure | Actionable, no token. Include `MutationError.message` when present |
-| `http_status` | number | HTTP error | Provider status (GraphQL often **200** with errors in body) |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx |
+status
+Exact 'ok' on HTTP 2xx. Inspect data.errors and MutationError unions.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Map HTTP 200 + `errors[]` or `createPost { ... on MutationError }` to `{ error }`.
+http_status
+Upstream status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-## Legal
+data
+Provider GraphQL JSON (data and/or errors).
+Optional.
+Allowed values: an object. Default is an empty object.
 
-- Product / FAQ (plans, key counts, rate windows): https://buffer.com/api
-- GraphQL intro: https://developers.buffer.com/guides/graphql-intro.html
-- Hosting media: https://developers.buffer.com/guides/hosting-media.html
-- Operator must be an organization **owner** to create API keys. API is on all current Buffer plans (Free included) with plan-specific key counts and quotas.
-- **Rate limits (published per API key):** 100 requests / 15 minutes (all plans); 24-hour: 100 Free / 250 Essentials / 500 Team; 30-day: 3,000 / 7,500 / 15,000. Exceeding returns an error — backoff; do not tight-loop.
-- OAuth scopes: `posts:read`, `posts:write`, `ideas:read`, `ideas:write`, `account:read`, `account:write`, `offline_access`.
-- Personal API keys act on **all** orgs the account can access. Posts and channel names are customer content; destination networks’ terms still apply. No scrape of buffer.com UI.
+Settings
 
-## Implementation notes
+operation
+Default operation when input.operation is blank. Accepted values: organization_list, channel_list, post_create, post_list. All four POST https://api.buffer.com with the INPUT JSON as the body.
+Required.
+Allowed values: organization_list, channel_list, post_create, or post_list. Default is channel_list.
 
-- JDK `HttpClient` only. Always `POST https://api.buffer.com` with `Content-Type: application/json`. Body `{ "query": "...", "variables": { } }`.
-- Header `Authorization: Bearer {access_token}`. Empty token → `{ error }` no HTTP.
-- OAuth authorize `GET https://auth.buffer.com/auth` (PKCE `S256` required). Token/refresh `POST https://auth.buffer.com/token`. Refresh tokens are **single-use**; persist the replacement.
-- GraphQL typically HTTP 200 even on business errors. Inspect top-level `errors[]` and unions (`PostActionSuccess` vs `MutationError`). Do not treat 200 as success blindly.
-- `createPost` requires `text`, `channelId`, `schedulingType`, `mode`. One channel per mutation (legacy REST `profile_ids[]` is gone).
-- Response body cap **1_000_000** bytes. Timeout default 25 s.
-- 401 → `{ error }` prompt re-auth. 429 → `retry_after_seconds: 60`. Do not auto-retry inside the handler.
-- Logs: operation, HTTP status, GraphQL error count, post/channel ids — never Bearer, never media URL query-secrets.
-- Do **not** call `https://api.bufferapp.com`.
+Access token
+Buffer personal API key or OAuth access token (StudioQuack secret). Sent as Authorization: Bearer. Never log or place on INPUT. Empty to no HTTP.
+Required.
+Allowed values: the secret value.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; <=0 to 25. Keep below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error. Also read data, because an HTTP success can still carry an error inside the body.

@@ -1,120 +1,143 @@
-# Docker Hub
+DOCKER HUB
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/docker-hub/`
-- **Researched:** 2026-08-20
-- **Official API:** Docker Hub HTTP API **v2** (`https://hub.docker.com/v2`)
-- **Docs:** https://docs.docker.com/docker-hub/api/latest/ · OpenAPI https://docs.docker.com/reference/api/hub/latest.yaml
-- **Auth:** PAT exchanged for JWT — secret binding: `pat`
+What this node is for
 
-## Scope
+This node is for Docker Hub. Docker Hub HTTP API.
+Docs: https://docs.docker.com/reference/api/hub/latest/.
+Operations: repo_get, repo_list, tag_list, tag_delete, webhook_set, listen.
+Auth: exchange username+PAT at POST /v2/auth/token and send the JWT as Authorization: Bearer (PAT is not a bearer; /v2/users/login is deprecated).
+Auth secret access_token is instance config only (never on INPUT, never logged).
 
-One node for **Docker Hub** (the hosted registry **management** API). Authenticate with a Personal Access Token, exchange it for a short-lived JWT, then call Hub REST.
+How it works
 
-**This is not Docker Engine.** Never connect to `unix:///var/run/docker.sock`, `localhost:2375`, or the Engine/Moby API. Never call `index.docker.io` Registry HTTP API unless a future catalog row is explicitly Registry — this node is Hub `hub.docker.com/v2` only. No Hub HTML scrape.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://hub.docker.com/v2.
+Choosing listen waits for an incoming webhook and does not use the input port.
 
-### Re-verified drops (2026-08-20)
+Operations
 
-| Catalog verb | Finding | Action |
-|---|---|---|
-| `tag_delete` | Official Hub OpenAPI lists **GET/HEAD** on `/v2/namespaces/{ns}/repositories/{repo}/tags/{tag}` only. Advanced Image Management delete routes were **retired** (`/images`, `/delete-images`). Tag delete in product docs is **Hub UI**. | **Dropped.** Do not call undocumented DELETE. |
-| `webhook_set` | Official Hub OpenAPI has **no** webhook CRUD. Webhooks are created in the Hub **Webhooks** tab. | **Dropped.** |
-| `listen` | Hub POSTs push events to a URL the operator pastes in the UI. | Keep as **ingress documentation + optional poll** of `tag_list` (limitation). |
+repo_get
+GET https://hub.docker.com/v2/namespaces/{namespace}/repositories/{name}
+Required fields: namespace, name.
 
-File payloads: N/A (image **metadata** only; no image blob upload/download).
+repo_list
+GET https://hub.docker.com/v2/namespaces/{namespace}/repositories
+Required fields: namespace.
+Query fields: page, page_size.
 
-## Operations (`operation` config values)
+tag_list
+GET https://hub.docker.com/v2/namespaces/{namespace}/repositories/{name}/tags
+Required fields: namespace, name.
+Query fields: page, page_size, name.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| *(auth, internal)* | POST | `/v2/auth/token` | Exchange `identifier`+`secret` (username+PAT) for JWT. Prefer this over deprecated `POST /v2/users/login`. |
-| `repo_get` | GET | `/v2/namespaces/{namespace}/repositories/{repository}` | One repository |
-| `repo_list` | GET | `/v2/namespaces/{namespace}/repositories` | List repos in a namespace (`page`, `page_size` max 100) |
-| `tag_list` | GET | `/v2/namespaces/{namespace}/repositories/{repository}/tags` | List tags |
-| `listen` | GET (poll) or none | same as `tag_list`, or no Hub call | Poll tags for new names **or** instruct operator to point Hub webhook at StudioQuack message-event ingress |
+tag_delete
+DELETE https://hub.docker.com/v2/repositories/{namespace}/{name}/tags/{tag}
+Required fields: namespace, name, tag.
 
-Deprecated login: `POST /v2/users/login` — **do not use** (OpenAPI marks deprecated; PAT-in-body to `/v2/auth/token` is current).
+webhook_set
+POST https://hub.docker.com/v2/webhooks/{namespace}/{name}/
+Required fields: namespace, name, webhook_url.
+Body fields: name, webhook_url, expect_final_callback.
 
-## Configuration parameters
+listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `repo_get` | no | Chooses a public operation |
-| `username` | string | yes | empty | no | Hub username (`identifier` on token exchange) |
-| `pat` | password | yes | empty | yes | Personal Access Token (`secret` on token exchange). Never on INPUT. Never log. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout |
 
-Do not store the JWT in configuration. Cache JWT **in-memory for the current invoke only**; on 401, re-exchange once.
+Input port: input
 
-## Ports
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | namespace/repo/tag fields |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No PAT/JWT |
+operation
+Optional. Text. Which official API call to run. Prefer the instance config operation select. Example: 'repo_get'.
+Allowed values: repo_get (Repo Get), repo_list (Repo List), tag_list (Tag List), tag_delete (Tag Delete), webhook_set (Webhook Set), or listen (Listen (Incoming)).
 
-FUNCTION ports: none.
+namespace
+Optional. Text. Hub namespace / org.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is repo_get, repo_list, tag_list, tag_delete, or webhook_set.
 
-## Input fields (by operation)
+name
+Optional. Text. Repository name.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is repo_get, tag_list, tag_delete, or webhook_set.
 
-### `operation = repo_get`
+tag
+Optional. Text. Tag name.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is tag_delete.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `namespace` | string | yes | Hub namespace (user or org) |
-| `repository` | string | yes | Repo name (not `ns/repo` in one field) |
+page
+Optional. A number. Query-string parameter page for operations: repo_list, tag_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on repo_list as query, tag_list as query.
 
-### `operation = repo_list`
+page_size
+Optional. A number. Query-string parameter page_size for operations: repo_list, tag_list.
+Allowed values: a number. Leave it empty when you are not setting it.
+Also sent on repo_list as query, tag_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `namespace` | string | yes | Namespace to list |
-| `page` | number | no | Default 1 |
-| `page_size` | number | no | Default 10, max 100 |
+webhook_url
+Optional. Text. Request-body parameter webhook_url for operation: webhook_set.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is webhook_set.
 
-### `operation = tag_list` | `listen` (poll mode)
+expect_final_callback
+Optional. Yes or no. webhook_set expect_final_callback.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on webhook_set as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `namespace` | string | yes | Namespace |
-| `repository` | string | yes | Repository |
-| `page` | number | no | Default 1 |
-| `page_size` | number | no | Default 10, max 100 |
-| `since_tag` | string | no | `listen` poll: return tags newer than this name if Hub provides last_updated sort; else return page and let the workflow diff |
+Output port: output
 
-### `operation = listen` (webhook mode)
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
+Inbound webhook events (:listen) emit normalized event data on output.
 
-No Hub HTTP. Output documents the expected push payload (`push_data.tag`, `repository.repo_name`) from https://docs.docker.com/docker-hub/repos/manage/webhooks/ . Operator creates the webhook **in Hub UI** targeting StudioQuack message-event ingress. Hub does not HMAC-sign deliveries (`callback_url` is legacy/unsupported).
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-## Output fields (by operation)
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `repository` | object | `repo_get` | name, namespace, description, is_private, star_count, pull_count |
-| `repositories` | array | `repo_list` | Summaries + pagination `count`/`next` |
-| `tags` | array | `tag_list`, poll `listen` | name, last_updated, digest if present |
-| `webhook_setup` | object | webhook `listen` | `{ "configure_in": "Docker Hub UI Webhooks tab", "payload_fields": ["push_data.tag", "repository.repo_name"] }` |
-| `error` | string | failure | No PAT/JWT |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After`; else 30–60 + jitter |
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
 
-## Legal
+Settings
 
-- Hub API: https://docs.docker.com/docker-hub/api/latest/
-- Token exchange example: https://docs.docker.com/docker-hub/repos/manage/export/
-- Webhooks (UI): https://docs.docker.com/docker-hub/repos/manage/webhooks/
-- Deprecated v1 Hub routes return 410: https://docs.docker.com/reference/api/hub/deprecated/
-- Docker Subscription / Hub terms apply to the operator’s account. Do not redistribute private image metadata.
-- Rate limits: not a single published number on the OpenAPI; honor 429.
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: repo_get (Repo Get), repo_list (Repo List), tag_list (Tag List), tag_delete (Tag Delete), webhook_set (Webhook Set), or listen (Listen (Incoming)).
+Default: repo_get.
+Choosing listen waits for an incoming webhook and does not use the input port.
 
-## Implementation notes
+Access Token
+Required. Secret text. Docker Hub JWT from POST https://hub.docker.com/v2/auth/token (identifier + PAT/OAT secret). Do not send a PAT as Bearer. /v2/users/login is deprecated. Never logged.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-- JDK HTTP only. TLS on. Base `https://hub.docker.com`.
-- Auth flow: POST `/v2/auth/token` JSON `{ "identifier": username, "secret": pat }` → `access_token` → `Authorization: Bearer {jwt}` on subsequent calls. Do not send PAT as Bearer. Do not use account password.
-- Headers: `Accept: application/json`, `User-Agent: StudioQuack/1.0`.
-- Body cap **8 MiB**. 429 retry with jitter (max 3).
-- **Never** open a Unix socket. **Never** call Engine `/v1.41/` APIs.
-- Logs: operation, namespace, repo, HTTP status — never PAT, JWT, or webhook callback secrets.
-- Errors → `{ error }` on OUTPUT.
+namespace
+Optional. Text. Default Docker Hub namespace / org when INPUT namespace is empty.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

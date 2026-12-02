@@ -1,54 +1,91 @@
-# Aggregate
+Aggregate
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/aggregate/`
-- **Researched:** 2026-08-20
-- **Official API:** RFC 8259 JSON (in-process — no third-party network API)
-- **Docs:** https://www.rfc-editor.org/rfc/rfc8259
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `OfficialApiNode` via `api_spec.json` (`SQ_TEMPLATE_ID_AGGREGATE`)
+What this node is for
 
-## Scope
+Group JSON items. In-process group-by over a JSON array.
 
-Groups `items` by `field` (`fields`) or wraps the whole array (`all_items`). Optional rename, list merge, keep-null.
+How it works
 
+Set the operation, then send the input object. This node does the work inside the engine. It does not call an outside service. Read the result on the output.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `fields` | in-process | RFC 8259 | Group by key |
-| `all_items` | in-process | RFC 8259 | One bucket |
+fields
+Fields.
 
-## Configuration parameters
+all_items
+All items.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | fields | no | Which capability to run. EXACT accepted values: fields / all_items. Required. Example: 'fields'. |
-| `field` | string | no |  | no | Group-by key for operation=fields. Example: 'status'. |
-| `rename` | string | no |  | no | Optional output key name. |
-| `merge_lists` | select | no | false | no | Concat array values in a group. Default false. |
-| `keep_null` | select | no | false | no | Keep groups whose key is null. Default false. |
-| `items` | list | no |  | no | JSON array to group. INPUT items wins when set. |
-| `timeout_seconds` | number | no | 25 | no | Connect+read / run budget in seconds. Positive integer. Blank/0/negative → 25. Keep at or below the sandbox request budget. Example: 25. |
+Input port: input
 
-## Ports
+This port is required. Send one object. One Aggregate operation. Set operation (or rely on config). Secrets stay in settings. Example operation: 'fields'.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+items
+Array to group. Required.
+Required.
+Allowed values: a list. Default is an empty list.
 
-FUNCTION ports: none.
+field
+Group-by key. Required for fields.
+Optional. The form shows this when the operation is fields.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Legal
+Output port: output
 
-- No third-party API.
+This port is required. You receive one object. Result as JSON (status/data). Secrets redacted. File-producing ops also set file (type file). A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-## Implementation notes
+status
+Present on success.
+Optional.
+Allowed values: ok. Leave it empty when you do not need it.
 
-- Cap group count. No eval.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional.
+Allowed values: an object. Default is an empty object.
+
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional.
+Allowed values: a number. Default is 0.
+
+Settings
+
+operation
+Which capability to run. Accepted values: fields, all_items. Required. Example: 'fields'.
+Required.
+Allowed values: fields or all_items. Default is fields.
+
+field
+Group-by key for operation=fields. Example: 'status'.
+Optional. The form shows this when the operation is fields.
+Allowed values: any text. Leave it empty when you do not need it.
+
+rename
+Optional output key name.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Merge Lists
+Concat array values in a group. Default false.
+Optional. The form shows this when the operation is fields.
+Allowed values: false or true. Default is no.
+
+Keep Null
+Keep groups whose key is null. Default false.
+Optional. The form shows this when the operation is fields.
+Allowed values: false or true. Default is no.
+
+items
+JSON array to group. INPUT items wins when set.
+Optional.
+Allowed values: a list. Leave it empty when you do not need it.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative to 25. Keep at or below the sandbox request budget. Example: 25.
+Optional.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+If status is not ok, the input was rejected or the work did not finish. Check the error text on the failure. http_status is absent because this node does not make an HTTP call. Secrets are left out of the error.

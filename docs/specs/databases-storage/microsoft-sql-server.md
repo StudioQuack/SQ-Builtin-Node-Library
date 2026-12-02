@@ -1,108 +1,154 @@
-# Microsoft SQL Server
+MICROSOFT SQL SERVER
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/microsoft-sql-server/`
-- **Researched:** 2026-08-20
-- **Official API:** Tabular Data Stream (TDS) over TCP (default **1433**)
-- **Docs:** https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/ · https://learn.microsoft.com/en-us/sql/connect/jdbc/microsoft-jdbc-driver-for-sql-server
-- **Auth:** userPass / azureAd — secret binding: `password` or `azure_ad_token`
+What this node is for
 
-## Scope
+This node is for Microsoft SQL Server. Microsoft SQL Server, query and write.
+Run SQL against a customer-owned Microsoft SQL Server database.
+It uses the Microsoft JDBC Driver for SQL Server.
+Operations: query (rows), execute (affected_rows), insert (batch insert in one transaction).
+Values bind as ?
+parameters; the connection URL is built from validated host/port/database so driver options cannot be injected.
 
-One node for **customer-owned** SQL Server / Azure SQL. Operations are parameterized T-SQL via the official TDS driver. Azure AD token auth is optional (`auth=azureAd`).
+How it works
 
-Encrypt in transit (`encrypt=true`). No host filesystem paths. `instanceName` is a SQL Browser name, not a file path.
+Set the server, the database, and the login in the settings. Choose the operation. Send the statement and its placeholder values on the input, or the rows to insert. You can also store the statement and the rows in the settings. Put values in the parameters list instead of pasting them into the statement text. The node opens a connection, runs that work, and returns the rows or the affected row count.
+The operations this node accepts are the Operation setting values.
 
-## Operations (`operation` config values)
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `execute.query` | TDS | prepared / `sp_executesql` | Parameterized T-SQL |
-| `row.insert` | TDS | parameterized INSERT | Insert |
-| `row.update` | TDS | parameterized UPDATE | Update with WHERE |
-| `row.delete` | TDS | parameterized DELETE | Delete with WHERE |
-| `procedure.call` | TDS | RPC call | Stored procedure |
+Input port: input
 
-## Configuration parameters
+This port is required. Send one object. Do not put secrets on this port.
+One SQL call.
+Non-blank fields override the node configuration.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `execute.query` | no | |
-| `auth` | select | no | `userPass` | no | `userPass` \| `azureAd` |
-| `host` | string | yes | empty | no | Hostname |
-| `port` | number | no | `1433` | no | |
-| `database` | string | yes | empty | no | |
-| `user` | string | if userPass | empty | no | |
-| `password` | password | if userPass | empty | yes | |
-| `azure_ad_token` | password | if azureAd | empty | yes | Access token |
-| `encrypt` | boolean | no | `true` | no | TLS |
-| `trust_server_certificate` | boolean | no | `false` | no | Dev-only; production false |
-| `instance_name` | string | no | empty | no | Named instance |
-| `timeout_ms` | number | no | `30000` | no | |
-| `row_limit` | number | no | `10000` | no | |
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: query, execute, or insert.
+Leave this blank to use the Operation setting.
 
-## Ports
+query
+Optional. Text. SQL for query/execute with ? placeholders. Alias: sql.
+Allowed values: text. Leave it empty to omit it.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | |
+parameters
+Optional. A list. Positional values for the ? placeholders. Alias: params.
+Allowed values: a list. Leave it empty when you are not setting it.
 
-FUNCTION ports: none.
+table
+Optional. Text. Target table for insert.
+Allowed values: text. Leave it empty to omit it.
 
-## Input fields (by operation)
+rows
+Optional. A list. Array of column → value objects for insert.
+Allowed values: a list. Leave it empty when you are not setting it.
 
-### `execute.query`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | T-SQL with `@p1` / `?` binds |
-| `params` | array | no | Bind values |
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', operation, rows?, columns?, row_count?, truncated?, affected_rows?, data:{value}}.
 
-### `row.insert`
+status
+Returned when the call succeeds. Text. Present on success.
+Allowed values: ok.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Quoted identifier |
-| `row` or `rows` | object / array | yes | Values (batch 500) |
+operation
+Returned when the call succeeds. Text. The operation that ran.
+Allowed values: query, execute, or insert.
 
-### `row.update` | `row.delete`
+rows
+Returned when the call succeeds. A list. Result rows as column → value objects (query, or execute with a result set). Binary values are base64; LOBs are capped at 1 MiB.
+Allowed values: a list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | |
-| `row` | object | update | SET map |
-| `where` | string | yes | Bound predicate; empty forbidden |
-| `params` | array | yes | |
+columns
+Returned when the call succeeds. A list. Column labels in result order (insert: the inserted columns).
+Allowed values: a list.
 
-### `procedure.call`
+row_count
+Returned when the call succeeds. A number. Number of rows returned.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `procedure` | string | yes | Proc name |
-| `params` | object | no | Named params |
+truncated
+Returned when the call succeeds. Yes or no. true when max_rows cut the result set.
+Allowed values: yes or no.
 
-## Output fields (by operation)
+affected_rows
+Returned when the call succeeds. A number. Rows changed by execute or insert.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `columns` | array | queries | |
-| `rows` | array | queries | |
-| `row_count` | number | DML | |
-| `truncated` | boolean | queries | |
-| `error` | string | failure | No secrets |
+data
+Returned when the call succeeds. An object. data.value = rows for queries, affected_rows otherwise. Never includes secrets.
+Allowed values: an object.
 
-## Legal
+Settings
 
-- Microsoft software license / Azure SQL ToS: https://www.microsoft.com/licensing/
-- Customer-owned database. Results may be PII
-- Official TDS / JDBC only
+Operation
+Required. A choice. What to run. EXACT: query (SELECT, returns rows) or execute (INSERT/UPDATE/DELETE/DDL or a call; returns affected_rows, plus rows when the statement returns a result set) or insert (batch-insert input rows into one table in one transaction). Input operation overrides this when non-blank.
+Allowed values: query, execute, or insert.
+Default: query.
 
-## Implementation notes
+Host
+Required. Text. Database server hostname or IP. Purpose: TCP target. Accepted: hostname, IPv4 or [IPv6]; no scheme, port, path or ?options. Example: 'db.internal.example.com'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-- Binary TDS — not JDK HTTP. Microsoft JDBC driver.
-- TLS on. Timeouts 30 s. Row cap 10_000. SQL text ≤ 1 MiB.
-- Retry connect only.
-- Errors → `{ error }` on OUTPUT.
+Port
+Optional. A number. TCP port. Default 1433. Accepted: 1-65535.
+Allowed values: a number.
+Default: 1433.
+
+Database
+Optional. Text. Initial database (databaseName). Purpose: unqualified table names resolve here. Accepted: letters, digits, underscore, dollar sign, number sign, dot, or hyphen (max 128); blank = the login's default database. Example: 'Sales'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+User
+Required. Text. Database login name. Purpose: authenticates the session. Use a least-privilege account.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Password
+Required. Secret text. Database password. Stored as a secret; never logged or returned. Redacted from error messages.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+SSL Mode
+Optional. A choice. Transport encryption. EXACT: disable (plain TCP, loopback or private network only) or require (TLS, server certificate not verified) or verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default require.
+Allowed values: disable, require, or verify-full.
+Default: require.
+
+SQL
+Optional. Long text. Stored name: query. SQL statement for query and execute. Purpose: one statement; use ? placeholders for values and put them in parameters, never concatenate input into SQL. Example: SELECT id, total FROM [orders] WHERE customer_id = ?
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Parameters
+Optional. A list. Positional values for the ? placeholders, in order. Accepted: JSON array of strings, numbers, booleans or null; objects/arrays are sent as JSON text. Example: [42, 100.5].
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Max Rows
+Optional. A number. Row cap for returned result sets. Purpose: bound memory and output size. Default 1000, max 10000. truncated=true when more rows existed.
+Allowed values: a number.
+Default: 1000.
+
+Table
+Optional. Text. Target table for insert: table, schema.table or database.schema.table. Accepted: identifiers an identifier that starts with a letter or underscore, then letters, digits, underscore, dollar sign, or a number sign; each part is quoted. Example: 'sales.orders'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Rows
+Optional. A list. Rows for insert. Accepted: JSON array of objects (column → value), up to 10000. Columns are the union of all keys; a missing key inserts NULL. All rows commit together or roll back together.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect, login and statement timeout. Default 30, max 300.
+Allowed values: a number.
+Default: 30.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

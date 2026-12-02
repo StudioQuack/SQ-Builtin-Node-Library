@@ -1,67 +1,143 @@
-# FTP
+FTP
 
-- **Status:** done
-- **Catalog:** `docs/catalog/utilities-core.md` · `docs/catalog/files-documents.md`
-- **Folder:** `nodes/ftp/`
-- **Handler:** `com.studioquack.nodelibrary.nodes.protocol.FtpNode` (SFTP via JSch; FTP/FTPS via JDK sockets)
-- **Official API:** FTP (RFC 959), explicit FTPS (RFC 4217 AUTH TLS + PROT P), SFTP (SSH File Transfer Protocol)
-- **Docs:** https://www.rfc-editor.org/rfc/rfc959 · https://www.rfc-editor.org/rfc/rfc4217
-- **Auth:** password | key (SFTP) — password-typed config only (`password` / `private_key` / `passphrase`)
+What this node is for
+List/download/upload/delete/rename on SFTP (preferred), explicit FTPS (AUTH TLS + PROT P), or
+plain FTP (only when allow_plain_ftp=true). Handler FtpNode. FTP / SFTP file transfer.
 
-## Scope
+How it works
+List, download, upload, delete, or rename a remote file. SFTP is the default. FTPS is explicit
+TLS. Plain FTP stays closed until Allow Plain FTP is true. SFTP requires Known Hosts and refuses
+a host key that does not match. The default port is 22 for SFTP and 21 for FTP and FTPS.
+Downloads and uploads use a file reference. A path that contains a parent segment is refused.
 
-Talks to a customer FTP, explicit-FTPS, or SFTP server. **Prefer SFTP.** Cleartext FTP is refused unless `allow_plain_ftp=true`. Explicit FTPS wraps the control channel after `AUTH TLS`, then `PBSZ 0` / `PROT P` (data channel TLS) with JDK certificate + hostname verification.
+Operations
 
-`file` on ports is type `file`. Download returns the ContentBlock on `file` and `outputFiles`. Upload reads a platform file ref from input (`FilesSupport.readFileValue`).
+list
+Lists a remote directory.
 
-SFTP requires `known_hosts` (content or fingerprint). Unknown or mismatched host keys are refused (no TOFU).
+download
+Downloads a remote file into a file reference.
 
-## Operations (`operation` config / input values)
+upload
+Uploads a file reference to the remote path.
 
-| operation | Kind | When to use |
-|---|---|---|
-| `list` | FTP LIST / SFTP readdir | Directory listing in `data.entries` |
-| `download` | RETR / SFTP get | → platform file |
-| `upload` | STOR / SFTP put | platform file → |
-| `delete` | DELE / SFTP rm | Remove |
-| `rename` | RNFR/RNTO / SFTP rename | Rename (`new_path`) |
+delete
+Deletes a remote path.
 
-Input wins over config when both are set (`operation`, `host`).
+rename
+Renames a remote path to the new path.
 
-## Configuration parameters
+Input port: input
+This port is required. Send one object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | list | no | Verb |
-| `protocol` | select | no | sftp | no | `sftp` \| `ftps` \| `ftp` |
-| `host` | string | yes | | no | Server (input `host` overrides) |
-| `port` | number | no | 22 | no | Default 22 SFTP / 21 FTP and FTPS |
-| `user` | string | yes | | no | Username |
-| `password` | password | no | | yes | Password |
-| `private_key` | password | no | | yes | SFTP key PEM |
-| `passphrase` | password | no | | yes | Encrypted SFTP key |
-| `known_hosts` | string | SFTP | | no | SFTP host-key pin |
-| `allow_plain_ftp` | boolean | no | false | no | Permit cleartext `protocol=ftp` |
-| `passive` | select | no | true | no | Passive only (PORT is rejected) |
-| `timeout_seconds` | number | no | 25 | no | Connect+read budget (cap 60) |
+operation
+list, download, upload, delete, rename. Overrides config operation when set.
+Optional. Text.
+Allowed values: list, download, upload, delete, rename.
 
-## Ports
+host
+Server hostname or IP for this invoke. Overrides config host when set. If you set this, it
+overrides the setting with the same name.
+Optional. Text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | `operation`, `host`, `remote_path`, `new_path`, `file` | Secrets never on input |
-| `output` | OUTPUT | `{ status, data, file?, outputFiles? }` | Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_\<status\>, REQUEST_FAILED); secrets are redacted. |
+remote_path
+Remote path. Path segment '..' is rejected.
+Optional. Text.
 
-FUNCTION ports: none.
+new_path
+Destination for rename.
+Optional. Text.
 
-## Legal
+file
+Platform file ref for upload (input). Type file.
+Optional. A file.
 
-- Official FTP / FTPS / SFTP. Customer owns the server and its access policy.
-- Prefer SFTP. Cleartext FTP is not for production and is opt-in (`allow_plain_ftp`).
-- Credentials are never logged or echoed. Do not scrape FTP directory HTML.
+Output port: output
+This port is required. You receive one object.
 
-## Implementation notes
+file
+Result file ref when the operation produces a file. Type file (platform ref-id). Never inline
+bytes.
+Optional. A file.
 
-- In-process `FtpNode`. Passive mode only; the data connection uses the control-channel address (PASV advertised IP is ignored).
-- Remote path segment `..` is rejected. Transfers capped at 8 MiB. Listings capped at 1000 entries.
-- Register the handler yourself — this package does not edit `NodeHandlers`.
+status
+Present on success. Accepted value: 'ok'.
+Optional. Text.
+
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional. An object.
+
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional. A number.
+
+Settings
+
+Operation
+Which capability to run. Accepted values: list, download, upload, delete, rename. Required.
+Example: 'list'.
+Required. A choice.
+Allowed values: list, download, upload, delete, rename.
+Default: list.
+
+Protocol
+sftp (preferred, default), ftps (explicit AUTH TLS + PROT P), ftp (cleartext RFC 959, requires
+allow_plain_ftp=true). Default sftp.
+Optional. A choice.
+Allowed values: sftp, ftp, ftps.
+
+Host
+Server hostname. Required. The input value overrides this when both are set.
+Required. Text.
+
+Port
+Default 22 SFTP / 21 FTP and FTPS.
+Optional. A number.
+
+User
+Username. Required.
+Required. Text.
+
+Password
+Password. Password-typed config only. Never logged. Store this as a secret. Do not send it on
+the input.
+Optional. A secret.
+
+Private Key
+SFTP private key PEM. Password-typed config only. Never logged. Store this as a secret. Do not
+send it on the input.
+Optional. A secret.
+
+Passphrase
+Passphrase for an encrypted SFTP private_key. Password-typed config only. Never logged. Store
+this as a secret. Do not send it on the input.
+Optional. A secret.
+
+Known Hosts
+SFTP only. OpenSSH known_hosts content or host-key fingerprint. Required for sftp. Unknown or
+mismatched keys are refused.
+Optional. Text.
+
+Allow Plain FTP
+Permit cleartext FTP (protocol=ftp). Default false. Required true before a non-TLS FTP
+connection is opened.
+Optional. Yes or no.
+
+Passive
+FTP passive mode. Default true. Active FTP (PORT) is not supported.
+Optional. A choice.
+Allowed values: false, true.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25, cap 60.
+Example: 25.
+Optional. A number.
+Default: 25.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required value is missing or not
+allowed. AUTH_FAILED means the server rejected the username, password, or key. REQUEST_FAILED
+means the connection did not finish, including a timeout. SFTP refuses a missing or mismatched
+host key. Plain FTP is refused unless Allow Plain FTP is true. Secrets are left out of the error
+text.

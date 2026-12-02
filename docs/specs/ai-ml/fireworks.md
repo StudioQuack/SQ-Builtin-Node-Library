@@ -1,109 +1,300 @@
-# Fireworks
+FIREWORKS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/fireworks/`
-- **Researched:** 2026-08-20
-- **Official API:** Fireworks Inference REST (OpenAI-compatible) on `https://api.fireworks.ai/inference/v1`; chat OpenAPI published as Gateway REST **5.10.0**; embeddings OpenAPI **0.0.1**
-- **Docs:** [Docs home](https://docs.fireworks.ai/), [Create chat completion](https://docs.fireworks.ai/api-reference/post-chatcompletions), [Create completion](https://docs.fireworks.ai/api-reference/post-completions), [Create embeddings](https://docs.fireworks.ai/api-reference/creates-an-embedding-vector-representing-the-input-text), [Text models guide](https://docs.fireworks.ai/guides/querying-text-models), [Embeddings guide](https://docs.fireworks.ai/guides/querying-embeddings-models), [FLUX image FAQ](https://docs.fireworks.ai/faq-new/models-inference/flux-image-generation)
-- **Auth:** api_key — secret binding: `api_key`
+What this node is for
+Official Fireworks AI Inference REST (OpenAI-compatible) on the v2 agent model contract
+(INPUT llm_input → OUTPUT llm_output). operation selects chat (POST
+/inference/v1/chat/completions), completions, embeddings, or image_gen (FLUX workflow
+text_to_image).
 
-## Scope
+How it works
+Auth is StudioQuack secret api_key sent as Bearer. File/image payloads use type file
+(platform ref-id). Docs: https://docs.fireworks.ai/. Terms:
+https://fireworks.ai/terms-of-service. Never log api_key. The host comes from the
+settings, because the definition does not fix a single address. The api_key setting is
+sent in the Authorization header as a bearer token. If timeout_seconds is empty, the
+call waits 300 seconds. Each operation does one call. The public Fireworks serverless
+quickstart sends chat completions to https://api.fireworks.ai/inference/v1 with a bearer
+key. This node uses that host unless you change the base address setting, and it also
+exposes completions, embeddings, and image generation.
 
-One node for Fireworks.ai, Inc. serverless (and dedicated) inference. JDK `HttpClient` only — no Fireworks / OpenAI SDK. Chat, completions, and embeddings use the OpenAI-shaped inference host **`https://api.fireworks.ai/inference/v1`**. Image generation is **not** `POST /v1/images/generations`; it is the Fireworks **workflow** path `POST /inference/v1/workflows/accounts/fireworks/models/{model}/text_to_image` (FLUX schnell) or model-specific workflow URLs (FLUX Kontext is async + `get_result`).
+chat
+Sends POST /chat/completions. This call needs messages.
 
-Catalog verbs `chat`, `completions`, `embeddings`, `image_gen` all exist. Do **not** add `list_models` (Gateway `GET /v1/accounts/{account_id}/models` is a different control-plane API) or `rerank` (`POST /inference/v1/rerank`) in v1. Do not scrape app.fireworks.ai.
+completions
+Sends POST /completions. This call needs prompt.
 
-## Operations (`operation` config values)
+embeddings
+Sends POST /embeddings. This call needs input.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `chat` | POST | `https://api.fireworks.ai/inference/v1/chat/completions` | Instruct / VL / tools (Agent model port) |
-| `completions` | POST | `https://api.fireworks.ai/inference/v1/completions` | Raw prompt; caller owns chat template |
-| `embeddings` | POST | `https://api.fireworks.ai/inference/v1/embeddings` | Vectors / optional logits rerank helper |
-| `image_gen` | POST | `https://api.fireworks.ai/inference/v1/workflows/accounts/fireworks/models/{model}/text_to_image` | FLUX text-to-image (one image per call) |
+image_gen
+Sends POST /workflows/accounts/fireworks/models/{model}/text_to_image. This call needs
+prompt.
 
-Kontext-style models use `POST .../workflows/accounts/fireworks/models/{model}` then `POST .../{model}/get_result` with `{id}`. Same `image_gen` operation: detect by model id (`flux-kontext-*`) and poll internally. Do not expose `get_result` as a catalog verb.
+Input port: llm_input
+This port is required. v2 LLM request so this node can sit on the AI Agent model
+FUNCTION port. Shape: {messages, tools?, stream?, model?, prompt?, input?, file?}. Image
+sources use type file (platform ref-id), never inline bytes. Do not put api_key here.
 
-## Configuration parameters
+messages
+Conversation for operation=chat. List of {role, content}. content is string or typed
+blocks (text / image_url). Image sources use type file (platform ref-id). Example:
+[{"role":"user","content":"Hello"}].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `chat` | no | Row above |
-| `api_key` | password | yes | — | **yes** | `Authorization: Bearer`. Never on INPUT. Never log. |
-| `model` | string | runtime yes | empty | no | Chat/completions: `accounts/fireworks/models/<id>` (e.g. `accounts/fireworks/models/deepseek-v3p1`). Embeddings: e.g. `nomic-ai/nomic-embed-text-v1.5` or `fireworks/qwen3-embedding-8b`. Image: workflow slug `flux-1-schnell-fp8`, `flux-kontext-pro`, `flux-kontext-max`. |
-| `base_url` | string | no | `https://api.fireworks.ai/inference/v1` | no | Inference host override (HTTPS). Image workflows stay on `api.fireworks.ai`. |
-| `temperature` | number | no | omit | no | Chat/completions 0–2 |
-| `top_p` | number | no | omit | no | Nucleus |
-| `top_k` | number | no | omit | no | 0–100 |
-| `max_tokens` | number | no | omit | no | Fireworks does **not** support `max_completion_tokens` / `seed` / `stream_options` on many models. Send `max_tokens` only. |
-| `frequency_penalty` | number | no | omit | no | Chat |
-| `presence_penalty` | number | no | omit | no | Chat |
-| `stop` | string | no | empty | no | Up to 4 sequences |
-| `response_format` | string | no | empty | no | `{type:json_object}` or `json_schema` |
-| `stream` | select | no | `true` for `chat` | no | SSE. Ignored for embeddings; images are non-stream. |
-| `timeout_seconds` | number | no | `300` | no | Per-request. Connect 15s. Image/Kontext poll budget included. |
+tools
+Optional OpenAI-shaped tool definitions for chat. Omit or [] sends no tools.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-## Ports
+prompt
+Raw prompt for operation=completions or image_gen. Completions: caller owns the chat
+template. Image: FLUX text prompt.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | object — v2 LLM contract + per-op fields | Unwrap like OpenAI Models |
-| `llm_output` | OUTPUT | `{ result: … }` | Failures never include secrets |
+input
+Embeddings input: string or string[] (max 2048 items). Empty string is invalid.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-FUNCTION ports: none. Image/audio/video parts: type `file` (ref-id). Fireworks VL also accepts `image_url` / `video_url` and `mm_file://{file_id}` for Files API uploads — v1 should send HTTPS URLs or data URIs from resolved refs, not invent Fireworks Files CRUD.
+file
+Platform file ref-id for VL chat or FLUX Kontext input_image. Never inline bytes.
+This field is optional.
+Allowed values: a file.
 
-## Input fields (by operation)
+inputFiles
+user-uploaded files and voice clips for the model
+This field is optional.
+Allowed values: a file.
 
-Shared `llm_input`: `messages`, `tools`, `stream` / `streaming`, plus `options` merge. Bare string → one user message.
+kind
+Part of inputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-### `operation = chat`
+mime_type
+Part of inputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-Required: `model`, `messages`. Optional (ChatCompletionRequest): `tools[]`, `tool_choice` (`auto`\|`none`\|`any`\|`required` or function / `allowed_tools` object), `stream` (default false on API; node default true), `response_format`, `temperature` (0–2), `top_k` (0–100), `user`, `prompt_cache_key`, `prompt_cache_isolation_key`, `raw_output`, `perf_metrics_in_response`, `stop`, `max_tokens`, `max_completion_tokens` (alias — **do not send both**), `top_p`. VL content parts: `text`, `image_url` `{url, detail?, max_long_side_pixel?}`, `video_url`. `url` may be link, data URI, or `mm_file://{file_id}`.
+source
+Part of inputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-Do not send `seed` or `stream_options` (commonly rejected).
+data
+Part of inputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
 
-### `operation = completions`
+name
+Part of inputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
 
-Required: `model`, `prompt` (string; from last user text if omitted). Optional: sampling fields as documented on [Create Completion](https://docs.fireworks.ai/api-reference/post-completions). Vision completions use image placeholder tokens in `prompt` plus image list — prefer `chat` for VL.
+tool_choice
+Request-body parameter tool_choice for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-### `operation = embeddings`
+top_p
+Request-body parameter top_p for operations: chat, completions.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-Required: `model`, `input` (string \| string[] max 2048 items \| object \| object[]). Optional: `prompt_template` (Jinja2), `dimensions` (nomic-embed-text-v1.5+), `return_logits` (int[]), `normalize` (default false). Qwen3 embeddings are **not** unit-length unless you normalize. Empty string is invalid.
+top_k
+Request-body parameter top_k for operations: chat, completions.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-### `operation = image_gen`
+max_tokens
+Request-body parameter max_tokens for operations: chat, completions.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-Required: `prompt` (from last user text). Path `{model}` from config. Optional documented FLUX fields: `seed`, `aspect_ratio` (Kontext: between 21:9 and 9:21), `output_format` (`jpeg`\|`png`), `input_image` (Kontext; URL or base64 — prefer URL from `file` ref), `prompt_upsampling`, `safety_tolerance`. Header `Accept: image/jpeg` or `image/png` for schnell (binary body + `Seed` / `Finish-Reason` headers). JSON accept returns `{request_id?, image base64?, finish reason SUCCESS\|CONTENT_FILTERED}`. Serverless FLUX: **one image per call**.
+frequency_penalty
+Request-body parameter frequency_penalty for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-## Output fields (by operation)
+presence_penalty
+Request-body parameter presence_penalty for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `role` | string | always | `"assistant"` |
-| `content` | list | success | Text blocks |
-| `tool_calls` | list | chat tools | Agent shape |
-| `output_files` | list | `image_gen` | `{type:"image", mime_type, source, data, name?}`. Persist as `file` ref. Binary JPEG/PNG from schnell. |
-| `finish_reason` | string | chat/completions | Provider value; map `CONTENT_FILTERED` → `content_filter` |
-| `usage` | object | when present | `prompt_tokens`, `completion_tokens` / embeddings `total_tokens` |
-| `perf_metrics` | object | if requested | Fireworks timing headers mirrored |
-| `embeddings` | list | embeddings | `{index, embedding}` |
-| `id` / `model` | string | success | Completion id / model |
-| `error` | string | failure | Redacted |
+stop
+Request-body parameter stop for operations: chat, completions.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-## Legal
+response_format
+Request-body parameter response_format for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-- ToS: [Fireworks Terms of Service](https://fireworks.ai/terms-of-service) (last updated 2026-07-10 on that page). Third-party **Model EULAs** bind the customer (Llama, FLUX, etc.). Fireworks is not the model owner.
-- Rate limits: plan RPM/TPM; HTTP 422 validation, 429, 5xx. No 429 retry in the handler.
-- PII: prompts and media leave the host to Fireworks. Customer is controller. FLUX safety checker / `CONTENT_FILTERED` is not a substitute for lawful use.
-- Official-API-first: `api.fireworks.ai` only.
+user
+Request-body parameter user for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-## Implementation notes
+dimensions
+Request-body parameter dimensions for operation: embeddings.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-- JDK HTTP only. Connect 15s; request 300s default. No redirects.
-- Headers: `Authorization: Bearer`, `Content-Type: application/json`. Image schnell: `Accept: image/jpeg` (or png).
-- Streaming: SSE `data:` + `[DONE]`. Fireworks may omit `stream_options`; do not send it.
-- Retry: strip unsupported parameter names (same pattern as OpenAI Models). No 429 backoff.
-- Kontext: poll `get_result` until Ready / Error / Moderated; bound polls (e.g. 60 × 2s). Map moderated → `content_filter`.
-- Empty `api_key` → `Missing api_key configuration.` Unusable input → `No input received on 'llm_input' port.`
-- Egress: `api.fireworks.ai:443`.
-- Never log `api_key`, `webhook_secret`, or image bytes.
+normalize
+Request-body parameter normalize for operation: embeddings.
+This field is optional. The default is false.
+Allowed values: yes or no.
+
+prompt_template
+Request-body parameter prompt_template for operation: embeddings.
+This field is optional.
+Allowed values: any text.
+
+seed
+Request-body parameter seed for operation: image_gen.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+aspect_ratio
+Request-body parameter aspect_ratio for operation: image_gen.
+This field is optional.
+Allowed values: any text.
+
+output_format
+Request-body parameter output_format for operation: image_gen.
+This field is optional.
+Allowed values: any text.
+
+input_image
+Request-body parameter input_image for operation: image_gen.
+This field is optional.
+Allowed values: any text.
+
+prompt_upsampling
+Request-body parameter prompt_upsampling for operation: image_gen.
+This field is optional. The default is false.
+Allowed values: yes or no.
+
+safety_tolerance
+Request-body parameter safety_tolerance for operation: image_gen.
+This field is optional.
+Allowed values: any text.
+
+operation
+Which call. EXACT: chat, completions, embeddings, image_gen. Blank uses config.
+This field is optional.
+Allowed values: any text.
+
+Output port: llm_output
+This port is required. v2 LLM response envelope. Success includes status/data from this
+node. Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx. Absent on failure.
+This field is optional.
+Allowed values: any text.
+
+data
+Parsed Fireworks JSON (chat/completion, embeddings, or image workflow body).
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+outputFiles
+files produced by the model, e.g. generated images/audio
+This field is optional.
+Allowed values: a file.
+
+kind
+Part of outputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
+
+mime_type
+Part of outputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
+
+source
+Part of outputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
+
+data
+Part of outputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
+
+name
+Part of outputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
+
+Settings
+
+Operation
+Official Fireworks verb. EXACT values: chat, completions, embeddings, image_gen. Default
+chat = POST /inference/v1/chat/completions.
+This setting is required. The default is chat.
+Allowed values: chat, completions, embeddings, or image_gen.
+
+API Key
+Stored name: api_key. Fireworks API key. Sent as Authorization: Bearer. StudioQuack
+secret binding only. Never logged. Empty → error 'api_key is required'.
+This setting is required.
+Allowed values: a secret value.
+
+Model
+Chat/completions: accounts/fireworks/models/ID (default
+accounts/fireworks/models/deepseek-v3p1, still the official querying-text-models
+example). Embeddings: e.g. nomic-ai/nomic-embed-text-v1.5. Image workflow slug:
+flux-1-schnell-fp8 (path {model}). Catalog is large, pick from
+https://fireworks.ai/models . Docs:
+https://docs.fireworks.ai/guides/querying-text-models .
+This setting is optional. The default is accounts/fireworks/models/deepseek-v3p1.
+Allowed values: accounts/fireworks/models/deepseek-v3p1, nomic-ai/nomic-embed-text-v1.5,
+or flux-1-schnell-fp8.
+
+Base URL
+Stored name: base_url. Inference origin (HTTPS). Substituted as api_spec baseUrl.
+Default https://api.fireworks.ai/inference/v1.
+This setting is optional. The default is https://api.fireworks.ai/inference/v1.
+Allowed values: any text.
+
+Temperature
+Chat/completions temperature 0 to 2. Empty → omitted.
+This setting is optional. The default is 0.
+Allowed values: a number.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 300. Floor 1. Include FLUX/Kontext
+budget.
+This setting is optional. The default is 300.
+Allowed values: a number.
+
+Stream
+Purpose: controls whether Fireworks requests a streamed completion and fans live deltas
+through helper emitPartial. Canonical flag. When true the node POSTs stream:true, parses
+SSE data: lines, emitPartial("thinking", delta) for reasoning/thinking and
+emitPartial("answer", delta) for content; thoughts also appear on
+llm_output.result.thoughts / thinking; finish_reason, usage and tool_calls are assembled
+at the end. Accepted: select true, false. Default: true. Invalid/blank → true. Example:
+true.
+This setting is optional. The default is true.
+Allowed values: true or false.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

@@ -1,156 +1,171 @@
-# Supabase
+SUPABASE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/supabase/`
-- **Researched:** 2026-08-20
-- **Official API:** PostgREST via Supabase Data REST API `https://<project_ref>.supabase.co/rest/v1/` (PostgREST 12 table verbs). Auth/API keys: publishable `sb_publishable_…` / secret `sb_secret_…` plus legacy JWT `anon` / `service_role` (legacy JWT keys **deprecated by end of 2026**).
-- **Docs:** https://supabase.com/docs/guides/api — keys: https://supabase.com/docs/guides/api/api-keys — PostgREST tables: https://postgrest.org/en/v12/references/api/tables_views.html — vectors: https://supabase.com/docs/guides/ai/vector-columns
-- **Auth:** `anonKey` \| `serviceRole` — secret binding: `anonKey`, `serviceRoleKey`. Prefer a **user JWT** on the request over `service_role`.
+What this node is for
 
-## Scope
+This node is for Supabase. Supabase PostgREST, Data API.
+Supabase PostgREST Data API at {project_url}/rest/v1.
+Docs: https://supabase.com/docs/guides/api.
+table.insert/update and rpc send INPUT record as the raw JSON body (column/arg names).
+Auth: apikey + Authorization Bearer (same api_key).
+Prefer return=representation.
 
-Calls the customer’s Supabase project **HTTP APIs** (PostgREST), not Postgres wire. Keep this node **separate** from [`postgresql.md`](postgresql.md). The customer owns the project, RLS policies, and data.
+How it works
 
-Keys (send as `apikey` header):
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the apikey header.
+The base address is {project_url}.
+Every request also sends Prefer taken from the settings or Authorization set to Bearer {api_key}.
 
-- `anonKey`: publishable or legacy `anon` — subject to RLS.
-- `serviceRole`: secret or legacy `service_role` — **bypasses RLS**. Prefer `input.userJwt` + anon key so the request runs as `authenticated`.
+Operations
 
-Do not implement Storage file CRUD in v1 (catalog ops are row/rpc/vector only). Do not use the Management API (project tokens).
+table.get
+GET {project_url}/rest/v1/{table}
+Required fields: table.
+Query fields: select, limit, offset, order, id.
 
-## Operations (`operation` config values)
+table.insert
+POST {project_url}/rest/v1/{table}
+Required fields: table, record.
+Body fields: record.
+record is sent as $.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `row.create` | POST | `/rest/v1/{table}` | Insert row(s) |
-| `row.get` | GET | `/rest/v1/{table}?{pk}=eq.{id}` | Single row by filters |
-| `row.list` | GET | `/rest/v1/{table}?…` | Filtered list |
-| `row.update` | PATCH | `/rest/v1/{table}?…` | Update matching rows |
-| `row.delete` | DELETE | `/rest/v1/{table}?…` | Delete matching rows |
-| `rpc.call` | POST | `/rest/v1/rpc/{fn}` | Postgres function |
-| `vector.query` | POST | `/rest/v1/rpc/{fn}` | Similarity search via operator-defined SQL function (PostgREST cannot express `<=>` directly) |
+table.update
+PATCH {project_url}/rest/v1/{table}
+Required fields: table, record.
+Query fields: id, select.
+Body fields: record.
+record is sent as $.
 
-Headers (all REST calls):
+table.delete
+DELETE {project_url}/rest/v1/{table}
+Required fields: table, id.
+Query fields: id.
 
-- `apikey: <anon or service key>`
-- `Authorization: Bearer <userJwt | anon | service>` — **Prefer `userJwt` when provided**
-- `Content-Type: application/json`
-- `Prefer: return=representation` on write (and `resolution=merge-duplicates` only if upsert is added later)
-- Schema: `Accept-Profile` / `Content-Profile` or `Accept: application/vnd.pgrst.object+json` as needed; config `schema` → `Accept-Profile` / `Content-Profile`
+rpc
+POST {project_url}/rest/v1/rpc/{fn}
+Required fields: fn.
+Body fields: args, record.
+args is sent as $.
+record is sent as $.
 
-## Configuration parameters
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `row.list` | no | Chooses the row above |
-| `auth` | select | no | `anonKey` | no | `anonKey` \| `serviceRole` |
-| `url` | string | yes | | no | Project URL `https://<ref>.supabase.co` (no trailing `/rest/v1`) |
-| `anonKey` | password | yes when `auth=anonKey` | | yes | Publishable or legacy anon |
-| `serviceRoleKey` | password | yes when `auth=serviceRole` | | yes | Secret or legacy service_role. Bypasses RLS — discourage in workflows |
-| `schema` | string | no | `public` | no | Exposed schema (`Accept-Profile`) |
-| `connectTimeoutMs` | number | no | `10000` | no | Connect |
-| `queryTimeoutMs` | number | no | `30000` | no | Read timeout |
-| `maxRows` | number | no | `1000` | no | Also send `Range` / `limit` |
-| `maxBytes` | number | no | `1048576` | no | Response cap |
+Input port: input
 
-## Ports
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
+Table operations require table.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | `userJwt` is a secret-like token: treat as secret (do not log) even if on input |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No keys, no JWTs |
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: table.get, table.insert, table.update, table.delete, or rpc.
 
-FUNCTION ports: none.
+table
+Optional. Text. Exposed table or view name (path /rest/v1/{table}).
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is table.get, table.insert, table.update, or table.delete.
 
-## Input fields (by operation)
+select
+Optional. Text. PostgREST select= column list.
+Allowed values: text. Leave it empty to omit it.
+Also sent on table.get as query, table.update as query.
 
-### Shared
+limit
+Optional. A number. PostgREST limit on table.get. Example: 10.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on table.get as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `userJwt` | password | no | User access token from Supabase Auth. When set, `Authorization: Bearer <userJwt>` and `apikey` stays the anon/publishable key. **Prefer this over service_role** |
+offset
+Optional. A number. PostgREST offset on table.get.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on table.get as query.
 
-### `operation = row.create`
+id
+Optional. Text. PostgREST filter on column id (operator form) for table.get / table.update / table.delete. Example: eq.42 or eq.550e8400-e29b-41d4-a716-446655440000.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is table.delete.
+Also sent on table.get as query, table.update as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Validated identifier |
-| `row` | object | yes | JSON body (single object or array per PostgREST) |
+fn
+Optional. Text. Postgres function name for POST /rest/v1/rpc/{fn}.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is rpc.
 
-### `operation = row.get`
+record
+Optional. An object. Row, row array, or RPC args merged as the JSON body for table.insert / table.update / rpc (bodyMap $). A single object is the row; an array is a bulk insert. Example: {"title":"hi","done":false}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is table.insert or table.update.
+Also sent on rpc as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table |
-| `filters` | object | yes | PostgREST query params, e.g. `{ "id": "eq.1" }` values already in `op.value` form |
+order
+Optional. Text. PostgREST order= on table.get, e.g. created_at.desc. Official query param.
+Allowed values: text. Leave it empty to omit it.
+Also sent on table.get as query.
 
-### `operation = row.list`
+prefer
+Optional. Text. Prefer header. Default return=representation so writes return the row. Also return=minimal or resolution=merge-duplicates.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table |
-| `filters` | object | no | Same as get |
-| `select` | string | no | `select=` column list |
-| `order` | string | no | `order=` |
-| `limit` | number | no | Capped by `maxRows` |
-| `offset` | number | no | Offset |
+args
+Optional. An object. RPC arguments for functions with parameters (POST /rest/v1/rpc/{fn} JSON body). Example: {"user_id":"42"}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on rpc as body.
 
-### `operation = row.update`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table |
-| `filters` | object | yes | Must not be empty (no unfiltered PATCH) |
-| `row` | object | yes | PATCH JSON |
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (rows or representation).
 
-### `operation = row.delete`
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table |
-| `filters` | object | yes | Must not be empty |
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-### `operation = rpc.call`
+data
+Returned when the call succeeds. An object. Provider JSON (row array or object).
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `function` | string | yes | RPC name |
-| `args` | object | no | JSON body |
+Settings
 
-### `operation = vector.query`
+Operation
+Required. A choice. Default operation when input.operation is blank.
+Allowed values: table.get, table.insert, table.update, table.delete, or rpc.
+Default: table.get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `function` | string | yes | Postgres function wrapping pgvector (e.g. `match_documents`) |
-| `queryEmbedding` | array of number | yes | Passed as `query_embedding` (or `args` override) |
-| `matchThreshold` | number | no | `match_threshold` |
-| `matchCount` | number | no | `match_count`, capped by `maxRows` |
-| `args` | object | no | Extra RPC arguments |
+API key
+Required. Secret text. Sent as header apikey only (StudioQuack secret). Prefer publishable (sb_publishable_) or secret (sb_secret_). Legacy JWT anon/service_role keys are deprecated by end of 2026 (https://supabase.com/docs/guides/getting-started/api-keys). Never log or place on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-## Output fields (by operation)
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Positive number; <=0 → 25. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `row` | object | get/create (single) | Representation |
-| `rows` | array | list/rpc/vector | Rows |
-| `truncated` | boolean | list | Cap / `Content-Range` |
-| `error` | string | failure | PostgREST `message` / `hint` only — no API keys |
+Project URL
+Required. Text. Project REST origin including scheme, e.g. https://abcd.supabase.co. Substituted as {project_url}.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-## Legal
+Prefer
+Optional. Text. Default Prefer header when input.prefer is blank. Official: return=representation.
+Allowed values: text, unless the description above names a tighter set.
+Default: return=representation.
 
-- Supabase Terms: https://supabase.com/terms
-- Privacy: https://supabase.com/privacy
-- Rate limits: project plan (HTTP 429). Retry 429 once with jitter.
-- PII: RLS is the operator’s duty. `service_role` bypasses RLS — treat as highly privileged. Prefer user JWT.
-- Official-API-first: PostgREST + documented keys only. No dashboard scrape. No Postgres wire on this node.
+Args
+Optional. An object. RPC arguments for functions with parameters (POST /rest/v1/rpc/{fn} JSON body). Example: {"user_id":"42"}.
+Allowed values: text, unless the description above names a tighter set.
+Default: {}.
 
-## Implementation notes
+When the call fails
 
-- JDK HTTP only.
-- Do not put keys on query strings.
-- Timeouts and size caps as configured. Honor `Content-Range`.
-- Retry: 429/503 once. Never retry POST create after 201.
-- HTTP 4xx/5xx → `{ error }` on OUTPUT. Never throw past dispatch.
-- New `sb_secret_` keys reject browser User-Agents; daemon HTTP client is fine. Do not send secret keys in `Authorization` unless identical to `apikey` (platform restriction).
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

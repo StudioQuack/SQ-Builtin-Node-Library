@@ -1,202 +1,397 @@
-# Lemlist
+LEMLIST
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/lemlist/`
-- **Researched:** 2026-08-20
-- **Official API:** lemlist REST **v2** (`https://api.lemlist.com/api`)
-- **Docs:** https://developer.lemlist.com/api-reference/getting-started/overview · Auth: https://developer.lemlist.com/api-reference/getting-started/authentication · OpenAPI: https://developer.lemlist.com/api-reference/openapi/v2.json
-- **Auth:** api_key as HTTP **Basic** (empty username, API key as password) — secret binding: `api_key`
+What this node is for
 
-## Scope
+Official lemlist REST v2 at https://api.lemlist.com/api. HTTP Basic empty-user + api_key
+password. LinkedIn profile URL fields are operator-supplied data only, this node does
+not scrape LinkedIn; operator must honor LinkedIn terms.
 
-One node for lemlist outreach. All routes live under `https://api.lemlist.com/api/{endpoint}`. **Do not use Bearer tokens.** Some list endpoints still default to deprecated **v1** unless `version=v2` is on the query string (documented at https://developer.lemlist.com/api-reference/getting-started/version). Enrichment may accept **LinkedIn profile URLs**; that use is subject to LinkedIn’s terms (operator duty) — this node must not scrape LinkedIn. Do not ship MCP/CLI as the runtime.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `lead.create` | POST | `/campaigns/{campaignId}/leads/` | Create lead in a campaign |
-| `lead.get` | GET | `/leads/{emailOrId}` (see Get Lead by Email or ID) | Fetch lead |
-| `lead.delete` | DELETE | campaign lead delete (Delete or Unsubscribe Lead) | Remove from campaign |
-| `lead.unsubscribe` | POST | unsubscribe-lead-from-campaign **or** `/unsubscribes` | Permanent unsubscribe |
-| `campaign.list` | GET | `/campaigns` | List campaigns — send **`version=v2`** |
-| `campaign.stats` | GET | `/campaigns/{campaignId}/stats` | One campaign’s stats |
-| `activity.list` | GET | `/activities` | Activity history (filter by type/campaign) |
-| `enrichment.get` | GET | `/enrich/{enrichId}` | Poll a prior enrich job (`202` = in progress) |
-| `enrichment.enrichLead` | POST | `/leads/{leadId}/enrich` | Enrich an existing lead (credits; query flags) |
-| `enrichment.enrichPerson` | POST | `/enrich` | Find email / phone / LinkedIn from inputs |
-| `team.get` | GET | `/team` | Team info |
-| `team.credits` | GET | `/team/credits` | Remaining enrichment credits |
-| `unsubscribe.add` | POST | `/unsubscribes` (Add Unsubscribe Email or Domain) | Add email or domain |
-| `unsubscribe.delete` | DELETE | unsubscribe by email | Remove from list |
-| `unsubscribe.list` | GET | `/unsubscribes` | List unsubscribes — `version=v2` if required |
-| `trigger.listen` | POST | `/hooks` (Add Webhook) | Register event webhook |
+The node sends the API key as the username for HTTP basic authentication.
 
-## Configuration parameters
+Calls go to https://api.lemlist.com/api.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `campaign.list` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Integration key from lemlist settings. Basic `:api_key`. Never on INPUT. |
-| `timeout_seconds` | number | no | `30` | no | Floor 1 s. Enrichment may need the full window. |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-## Ports
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include the key |
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-FUNCTION ports: none.
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-## Input fields (by operation)
+Operations
 
-### `operation = lead.create`
+lead.create
+Create lead in a campaign. The node calls POST
+https://api.lemlist.com/api/campaigns/{campaign_id}/leads/. Text in braces is filled
+from the setting or the input field with that name. Required: campaign_id. The body also
+includes email, firstName, lastName, companyName, jobTitle, linkedinUrl, phone,
+companyDomain, timezone, and custom_variables when those values are set. The query
+string includes deduplicate, linkedinEnrichment, findEmail, verifyEmail, and findPhone.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_id` | string | yes | Path `campaignId` (`cam_…`) |
-| `email` | string | no | Lead email |
-| `first_name` | string | no | `firstName` |
-| `last_name` | string | no | `lastName` |
-| `company_name` | string | no | `companyName` |
-| `job_title` | string | no | `jobTitle` |
-| `linkedin_url` | string | no | `linkedinUrl` — **LinkedIn ToS** on caller |
-| `phone` | string | no | Phone |
-| `company_domain` | string | no | Domain |
-| `timezone` | string | no | IANA tz |
-| `custom_variables` | object | no | Extra keys stored as campaign variables |
-| `deduplicate` | boolean | no | Query: skip if email exists in other campaigns |
-| `linkedin_enrichment` | boolean | no | Query `linkedinEnrichment` (credits) |
-| `find_email` | boolean | no | Query `findEmail` |
-| `verify_email` | boolean | no | Query `verifyEmail` |
-| `find_phone` | boolean | no | Query `findPhone` |
+lead.get
+Fetch lead. The node calls GET https://api.lemlist.com/api/leads/{email_or_id}. Text in
+braces is filled from the setting or the input field with that name. Required:
+email_or_id.
 
-### `operation = lead.get`
+lead.delete
+Remove from campaign. The node calls DELETE
+https://api.lemlist.com/api/campaigns/{campaign_id}/leads/{email_or_id}. Text in braces
+is filled from the setting or the input field with that name. Required: campaign_id and
+email_or_id. The query string includes action.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email_or_id` | string | yes | Email or lead id |
+lead.unsubscribe
+Permanent unsubscribe. The node calls DELETE
+https://api.lemlist.com/api/campaigns/{campaign_id}/leads/{email}. Text in braces is
+filled from the setting or the input field with that name. Required: campaign_id and
+email.
 
-### `operation = lead.delete` | `lead.unsubscribe`
+campaign.list
+List campaigns, send version=v2. The node calls GET
+https://api.lemlist.com/api/campaigns. The query string includes version, page, and
+limit.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_id` | string | yes unless global unsubscribe | Campaign |
-| `email_or_id` | string | yes | Lead identity |
-| `action` | string | no | Provider delete vs unsubscribe flag as documented |
+campaign.stats
+One campaign's stats. The node calls GET
+https://api.lemlist.com/api/campaigns/{campaign_id}/stats. Text in braces is filled from
+the setting or the input field with that name. Required: campaign_id.
 
-### `operation = campaign.list`
+activity.list
+Activity history (filter by type/campaign). The node calls GET
+https://api.lemlist.com/api/activities. The query string includes campaign_id, type,
+limit, and offset.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `version` | string | no | Always send `v2` |
-| `page` | number | no | Pagination as documented |
-| `limit` | number | no | Page size |
+enrichment.get
+Poll a prior enrich job (202 = in progress). The node calls GET
+https://api.lemlist.com/api/enrich/{enrichment_id}. Text in braces is filled from the
+setting or the input field with that name. Required: enrichment_id.
 
-### `operation = campaign.stats`
+enrichment.enrichLead
+Enrich an existing lead (credits; query flags). The node calls POST
+https://api.lemlist.com/api/leads/{lead_id}/enrich. Text in braces is filled from the
+setting or the input field with that name. Required: lead_id. The query string includes
+findEmail, verifyEmail, linkedinEnrichment, and findPhone.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_id` | string | yes | Campaign id |
+enrichment.enrichPerson
+Find email and phone and LinkedIn from inputs. The node calls POST
+https://api.lemlist.com/api/enrich. The query string includes findEmail, verifyEmail,
+linkedinEnrichment, findPhone, email, linkedinUrl, firstName, lastName, companyName,
+companyDomain, and jobTitle.
 
-### `operation = activity.list`
+team.get
+Team info. The node calls GET https://api.lemlist.com/api/team.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_id` | string | no | Filter |
-| `type` | string | no | Activity type |
-| `limit` | number | no | Page size |
-| `offset` | number | no | Offset if documented |
+team.credits
+Remaining enrichment credits. The node calls GET
+https://api.lemlist.com/api/team/credits.
 
-### `operation = enrichment.enrichPerson`
+unsubscribe.add
+Add email or domain. The node calls POST
+https://api.lemlist.com/api/v2/unsubscribes/variables/{value}. Text in braces is filled
+from the setting or the input field with that name. Required: value.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `linkedin_url` | string | no | Profile URL (LinkedIn ToS) |
-| `first_name` | string | no | Name |
-| `last_name` | string | no | Name |
-| `company_domain` | string | no | Domain |
-| `email` | string | no | Starting email |
-| `find_email` | boolean | no | Feature flag |
-| `find_phone` | boolean | no | Feature flag |
-| `find_linkedin` | boolean | no | Feature flag |
+unsubscribe.delete
+Remove from list. The node calls DELETE
+https://api.lemlist.com/api/v2/unsubscribes/variables/{value}. Text in braces is filled
+from the setting or the input field with that name. Required: value.
 
-### `operation = enrichment.enrichLead`
+unsubscribe.list
+List unsubscribes, version=v2 if required. The node calls GET
+https://api.lemlist.com/api/v2/unsubscribes/variables. The query string includes limit
+and offset.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `lead_id` | string | yes | Existing lead |
-| `find_email` | boolean | no | Credits |
-| `find_phone` | boolean | no | Credits |
-| `linkedin_enrichment` | boolean | no | Credits |
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-### `operation = enrichment.get`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `enrichment_id` | string | yes | Job id from enrich response |
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put api_key here.
 
-### `operation = unsubscribe.add`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: lead.create (Lead Create), lead.get (Lead Get), lead.delete (Lead
+Delete), lead.unsubscribe (Lead Unsubscribe), campaign.list (Campaign List),
+campaign.stats (Campaign Stats), activity.list (Activity List), enrichment.get
+(Enrichment Get), enrichment.enrichLead (Enrichment EnrichLead), enrichment.enrichPerson
+(Enrichment EnrichPerson), team.get (Team Get), team.credits (Team Credits),
+unsubscribe.add (Unsubscribe Add), unsubscribe.delete (Unsubscribe Delete),
+unsubscribe.list (Unsubscribe List), trigger.listen (Listen (Incoming)). Default is
+lead.create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes unless `domain` | Address |
-| `domain` | string | yes unless `email` | Domain |
+campaign_id
+Campaign id for lead.create and lead.delete and lead.unsubscribe and campaign.stats and
+activity.list. Required for lead.create, lead.delete, lead.unsubscribe, and
+campaign.stats.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = unsubscribe.delete`
+email
+Lead email. lead.create and lead.unsubscribe (with campaign_id) and enrichPerson.
+unsubscribe.add and unsubscribe.delete also accept this when value is blank. Required
+for lead.unsubscribe.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Address to remove |
+email_or_id
+Lead email or id for lead.get and lead.delete. Email or lead id. Lead identity. Required
+for lead.get and lead.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = unsubscribe.list`
+firstName
+Official firstName for lead.create and enrichPerson. Used when the operation is
+lead.create and enrichment.enrichPerson.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `version` | string | no | Send `v2` |
-| `limit` | number | no | Page size |
-| `offset` | number | no | Offset |
+lastName
+Official lastName for lead.create and enrichPerson. Used when the operation is
+lead.create and enrichment.enrichPerson.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+companyName
+Official companyName for lead.create. Used when the operation is lead.create and
+enrichment.enrichPerson.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target_url` | string | yes | StudioQuack message-event ingress |
-| `events` | array | yes | lemlist webhook event names as documented |
+jobTitle
+Official jobTitle for lead.create. Used when the operation is lead.create and
+enrichment.enrichPerson.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-`team.get` / `team.credits`: no input fields.
+linkedinUrl
+Official linkedinUrl for lead.create and enrichPerson. Used when the operation is
+lead.create and enrichment.enrichPerson.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+phone
+Official phone for lead.create. Used when the operation is lead.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `id` | string | create/get | Lead `_id`, campaign id, enrichment id, webhook id |
-| `resource` | object | 2xx | Provider JSON (capped). Do not log emails or LinkedIn URLs. |
-| `items` | array | list | Campaigns, activities, unsubscribes |
-| `credits` | object | `team.credits` | Remaining credit balance |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 | Header `Retry-After` (often 2) |
+companyDomain
+Official companyDomain for lead.create and enrichPerson. Used when the operation is
+lead.create and enrichment.enrichPerson.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+timezone
+Official timezone for lead.create. Example: America/New_York. Used when the operation is
+lead.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Docs: https://developer.lemlist.com/
-- Rate limit (documented): **20 requests per 2 seconds** per API key. Headers: `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`.
-- Enrichment consumes **credits**. LinkedIn URL inputs must comply with LinkedIn’s user agreement / developer terms — this node does not scrape LinkedIn.
-- Cold email: caller owns CAN-SPAM / CASL / GDPR consent and sender reputation. Customer owns the lemlist account.
-- Never log API keys, emails, phones, or LinkedIn URLs.
+custom_variables
+Extra lead variables for lead.create. Extra keys stored as campaign variables. Used when
+the operation is lead.create.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-## Implementation notes
+deduplicate
+lead.create query deduplicate. Query: skip if email exists in other campaigns. Used when
+the operation is lead.create.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Auth: `Authorization: Basic` of UTF-8 `: + api_key` Base64. Empty key → `{ error }` no HTTP.
-- Always add `version=v2` on endpoints the version page flags (campaigns list at minimum).
-- Response cap **1_000_000** bytes. Timeout default 30 s.
-- 401/403/404 often return **plain text**, not JSON — map body (240 chars) to `{ error }`.
-- 429 → `{ error, http_status: 429, retry_after_seconds }` from `Retry-After`. Do not auto-retry inside the handler.
-- Logs: operation, http_status, campaign id, sizes — never emails, URLs, or keys.
+linkedinEnrichment
+Query/body: credits. LinkedIn ToS on caller. Used when the operation is lead.create,
+enrichment.enrichLead, and enrichment.enrichPerson.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-Verified: `POST /leads/{leadId}/enrich`, `GET /enrich/{enrichId}`, `GET /team/credits`, `POST /hooks`. **UNVERIFIED:** which list GETs still require `version=v2` besides campaigns — check the version page per endpoint at implement time. Do not put competitor webhook examples from lemlist docs into this node.
+findEmail
+Enrich flag. Used when the operation is lead.create, enrichment.enrichLead, and
+enrichment.enrichPerson.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+verifyEmail
+Enrich flag. Used when the operation is lead.create, enrichment.enrichLead, and
+enrichment.enrichPerson.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+findPhone
+Enrich flag. Used when the operation is lead.create, enrichment.enrichLead, and
+enrichment.enrichPerson.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+findLinkedin
+Legacy alias of linkedinEnrichment for enrichPerson. The wire flag is
+linkedinEnrichment.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
+
+value
+Unsubscribe variable for unsubscribe.add and unsubscribe.delete: email, domain, LinkedIn
+URL, or phone. email or domain fills this when blank. Example: john.doe@example.com.
+Required for unsubscribe.add and unsubscribe.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+lead_id
+Existing lead for enrichLead. Required for enrichment.enrichLead.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+enrichment_id
+Job id for enrichment.get. Job id from enrich response. Required for enrichment.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+version
+Send v2 on list endpoints that default to v1. Used when the operation is campaign.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+page
+Pagination. Pagination as documented. Used when the operation is campaign.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+limit
+Page size. Used when the operation is campaign.list, activity.list, and
+unsubscribe.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+offset
+Offset. Offset if documented. Used when the operation is activity.list and
+unsubscribe.list.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+type
+Activity type filter. Used when the operation is activity.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+domain
+Domain for unsubscribe.add and unsubscribe.delete when value and email are blank.
+Example: example.com.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+action
+lead.delete query action. Typical: remove, delete. Used when the operation is
+lead.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+find_email
+Legacy alias of findEmail for enrichment.enrichLead and enrichPerson. The wire flag is
+the findEmail query parameter.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+find_phone
+Legacy alias of findPhone for enrichment.enrichLead and enrichPerson. The wire flag is
+the findPhone query parameter.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+linkedin_enrichment
+Legacy alias of linkedinEnrichment. The wire flag is the linkedinEnrichment query
+parameter.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON). Inbound
+webhook events ( listen) emit normalized event data on output.
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code. Provider status.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Do not log emails, phones, or secrets.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: lead.create (Lead Create), lead.get (Lead Get), lead.delete (Lead
+Delete), lead.unsubscribe (Lead Unsubscribe), campaign.list (Campaign List),
+campaign.stats (Campaign Stats), activity.list (Activity List), enrichment.get
+(Enrichment Get), enrichment.enrichLead (Enrichment EnrichLead), enrichment.enrichPerson
+(Enrichment EnrichPerson), team.get (Team Get), team.credits (Team Credits),
+unsubscribe.add (Unsubscribe Add), unsubscribe.delete (Unsubscribe Delete),
+unsubscribe.list (Unsubscribe List), trigger.listen (Listen (Incoming)). Default is
+campaign.list.
+
+API key
+Stored as api_key. lemlist integration key. HTTP Basic password with empty username. Do
+not put it on the input. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 30.
+Enrichment may need the full window.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

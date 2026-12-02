@@ -1,204 +1,154 @@
-# PostgreSQL
+POSTGRESQL
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/databases-storage.md`
-- **Folder when built:** `nodes/postgresql/`
-- **Researched:** 2026-08-20
-- **Official API:** PostgreSQL Frontend/Backend Protocol 3.2 (current server PostgreSQL 18; libpq still defaults to protocol 3.0; servers 7.4+ speak 3.0). IANA TCP port 5432.
-- **Docs:** https://www.postgresql.org/docs/current/protocol.html
-- **Auth:** `userPass` — secret binding: `password` (and any password embedded in `connectionUri`)
+What this node is for
 
-## Scope
+This node is for PostgreSQL. PostgreSQL, query and write.
+Run SQL against a customer-owned PostgreSQL database.
+It uses the PostgreSQL JDBC (pgjdbc).
+Operations: query (rows), execute (affected_rows), insert (batch insert in one transaction).
+Values bind as ?
+parameters; the connection URL is built from validated host/port/database so driver options cannot be injected.
 
-Talks to a customer-owned PostgreSQL-compatible server over the official wire protocol (not JDK HTTP: the surface is a binary message protocol). The customer owns the database, network allowlist, and data residency. StudioQuack holds only connection secrets.
+How it works
 
-This is the **canonical** node for Postgres wire. Do **not** build separate nodes for Neon, CockroachDB, TimescaleDB, pgvector, or PlanetScale Postgres. Select `engine` instead.
+Set the server, the database, and the login in the settings. Choose the operation. Send the statement and its placeholder values on the input, or the rows to insert. You can also store the statement and the rows in the settings. Put values in the parameters list instead of pasting them into the statement text. The node opens a connection, runs that work, and returns the rows or the affected row count.
+The operations this node accepts are the Operation setting values.
 
-- `engine=postgres` (default): community/self-hosted/cloud Postgres.
-- `engine=neon`: same wire; prefer pooler hostname (`-pooler` suffix) except `trigger.listen` / session features, which need the **direct** hostname ([Neon connection pooling](https://neon.com/docs/connect/connection-pooling)).
-- `engine=cockroach`: pgwire **3.0** ([CockroachDB PostgreSQL compatibility](https://www.cockroachlabs.com/docs/stable/postgresql-compatibility)); default port 26257; cloud TLS `sslMode=verify-full`.
-- `engine=timescale`: same wire; hypertables are ordinary SQL (`CREATE TABLE … WITH (timescaledb.hypertable)` / `create_hypertable()`), not a second protocol ([Timescale hypertables](https://docs.timescale.com/use-timescale/latest/hypertables/create/)).
 
-**Do not implement:** host filesystem paths (`sslrootcert` file, Unix-domain socket path, `COPY … FROM '/path'`). Custom CA is an optional PEM **string secret** (`sslRootCertPem`), or skip custom CA and use the JVM/OS trust store. Neon Cloud API (project CRUD) is a different auth surface — out of scope.
+Input port: input
 
-`vector.*` operations emit pgvector SQL on this connection ([pgvector](https://github.com/pgvector/pgvector)). The extension must already be installed on the customer database (`CREATE EXTENSION vector`).
+This port is required. Send one object. Do not put secrets on this port.
+One SQL call.
+Non-blank fields override the node configuration.
 
-## Operations (`operation` config values)
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: query, execute, or insert.
+Leave this blank to use the Operation setting.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `execute.query` | TCP pgwire | extended query: Parse → Bind → Execute → Sync | Arbitrary parameterized SQL (one statement) |
-| `row.select` | TCP pgwire | `SELECT … FROM {table} WHERE …` prepared | Read rows from a named table |
-| `row.insert` | TCP pgwire | `INSERT INTO {table} (…) VALUES (…)` prepared | Insert one or more rows |
-| `row.update` | TCP pgwire | `UPDATE {table} SET … WHERE …` prepared | Update matching rows |
-| `row.upsert` | TCP pgwire | `INSERT … ON CONFLICT (…) DO UPDATE` prepared | Insert-or-update by unique key |
-| `row.delete` | TCP pgwire | `DELETE FROM {table} WHERE …` prepared | Delete matching rows |
-| `trigger.listen` | TCP pgwire | SQL `LISTEN {channel}`; wait for `NotificationResponse` | Wait for `NOTIFY` on a channel (session connection; not a pooler) |
-| `vector.upsert` | TCP pgwire | `INSERT … ON CONFLICT DO UPDATE` on vector table | Upsert embedding rows (pgvector) |
-| `vector.query` | TCP pgwire | `SELECT … ORDER BY col {op} $1::vector LIMIT n` | Nearest-neighbor search |
-| `vector.delete` | TCP pgwire | `DELETE FROM {table} WHERE …` prepared | Delete embedding rows |
+query
+Optional. Text. SQL for query/execute with ? placeholders. Alias: sql.
+Allowed values: text. Leave it empty to omit it.
 
-Retired / unofficial verbs are omitted.
+parameters
+Optional. A list. Positional values for the ? placeholders. Alias: params.
+Allowed values: a list. Leave it empty when you are not setting it.
 
-**Prepared statements are required** for every SQL operation (extended query protocol). Never concatenate user values into SQL text.
+table
+Optional. Text. Target table for insert.
+Allowed values: text. Leave it empty to omit it.
 
-## Configuration parameters
+rows
+Optional. A list. Array of column → value objects for insert.
+Allowed values: a list. Leave it empty when you are not setting it.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `execute.query` | no | Chooses the row above |
-| `engine` | select | no | `postgres` | no | `postgres` \| `neon` \| `cockroach` \| `timescale` |
-| `host` | string | yes* | | no | TCP hostname. *Omit only when `connectionUri` is set. Neon: `ep-…-pooler.…` vs direct `ep-…`. Cockroach Cloud: cluster routing host. |
-| `port` | number | no | `5432` (`26257` when `engine=cockroach` and port omitted) | no | TCP port. Not a Unix socket. |
-| `database` | string | yes* | | no | Database name. *Omit only when present in `connectionUri`. |
-| `user` | string | yes* | | no | Role name. |
-| `password` | password | yes* | | yes | Role password (or operator-supplied IAM/token used *as* the Postgres password). Never log. |
-| `connectionUri` | password | no | | yes | `postgresql://` URI. If set, fills host/port/database/user/password unless discrete fields override. Redact password in logs/errors. |
-| `sslMode` | select | no | `require` (`verify-full` recommended when `engine=cockroach` or Neon) | no | libpq `sslmode`: `disable` \| `allow` \| `prefer` \| `require` \| `verify-ca` \| `verify-full` ([SSL Support](https://www.postgresql.org/docs/current/libpq-ssl.html)). |
-| `sslRootCertPem` | password | no | | yes | Optional CA certificate PEM **string**. Do **not** accept a filesystem path. Empty = JVM/OS trust store. |
-| `schema` | string | no | `public` | no | Default `search_path` schema for table-oriented ops. Send as a bind parameter in generated SQL identifiers via quoting, not string concat of untrusted names. |
-| `connectTimeoutMs` | number | no | `10000` | no | TCP connect timeout |
-| `queryTimeoutMs` | number | no | `30000` | no | Statement timeout. `trigger.listen` uses `listenTimeoutMs` instead. |
-| `listenTimeoutMs` | number | no | `60000` | no | Max wait for `trigger.listen` |
-| `maxRows` | number | no | `10000` | no | Cap rows returned on SELECT-like ops |
-| `maxBytes` | number | no | `1048576` | no | Cap serialized result payload (1 MiB) |
+Output port: output
 
-Identifier fields (`table`, `schema`, `channel`, column names) must match `[A-Za-z_][A-Za-z0-9_]*` or be passed as quoted identifiers after validation. Reject anything else.
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', operation, rows?, columns?, row_count?, truncated?, affected_rows?, data:{value}}.
 
-## Ports
+status
+Returned when the call succeeds. Text. Present on success.
+Allowed values: ok.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets on edges |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include secrets, URIs with passwords, or PEM |
+operation
+Returned when the call succeeds. Text. The operation that ran.
+Allowed values: query, execute, or insert.
 
-FUNCTION ports: none.
+rows
+Returned when the call succeeds. A list. Result rows as column → value objects (query, or execute with a result set). Binary values are base64; LOBs are capped at 1 MiB.
+Allowed values: a list.
 
-## Input fields (by operation)
+columns
+Returned when the call succeeds. A list. Column labels in result order (insert: the inserted columns).
+Allowed values: a list.
 
-### `operation = execute.query`
+row_count
+Returned when the call succeeds. A number. Number of rows returned.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sql` | string | yes | Single SQL statement with `$1`, `$2`, … placeholders only |
-| `params` | array | no | Bind values in order. Default `[]`. Reject if SQL has no placeholders but this is used to smuggle fragments — still bind, never interpolate |
+truncated
+Returned when the call succeeds. Yes or no. true when max_rows cut the result set.
+Allowed values: yes or no.
 
-### `operation = row.select`
+affected_rows
+Returned when the call succeeds. A number. Rows changed by execute or insert.
+Allowed values: a number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table name (validated identifier) |
-| `columns` | array of string | no | Column list; default `*` of validated identifiers only (if omitted, select all) |
-| `where` | object | no | Map of column → value, combined with AND, each as `$n`. Empty = all rows (still capped by `maxRows`) |
-| `orderBy` | string | no | Validated column name |
-| `orderDir` | select | no | `asc` \| `desc` (default `asc`) |
-| `limit` | number | no | Row cap; min(`limit`, `maxRows`) |
-| `offset` | number | no | Skip rows |
+data
+Returned when the call succeeds. An object. data.value = rows for queries, affected_rows otherwise. Never includes secrets.
+Allowed values: an object.
 
-### `operation = row.insert`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table name |
-| `rows` | array of object | yes | One or more row objects (same keys). Bound as parameters. Max 1000 rows per call |
+Operation
+Required. A choice. What to run. EXACT: query (SELECT, returns rows) or execute (INSERT/UPDATE/DELETE/DDL or a call; returns affected_rows, plus rows when the statement returns a result set) or insert (batch-insert input rows into one table in one transaction). Input operation overrides this when non-blank.
+Allowed values: query, execute, or insert.
+Default: query.
 
-### `operation = row.update`
+Host
+Required. Text. Database server hostname or IP. Purpose: TCP target. Accepted: hostname, IPv4 or [IPv6]; no scheme, port, path or ?options. Example: 'db.internal.example.com'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table name |
-| `set` | object | yes | Column → value to assign (bound) |
-| `where` | object | yes | Column → value filter (AND). Reject empty `where` (no unconstrained UPDATE) |
+Port
+Optional. A number. TCP port. Default 5432. Accepted: 1-65535.
+Allowed values: a number.
+Default: 5432.
 
-### `operation = row.upsert`
+Database
+Required. Text. Database name. Purpose: the database to connect to. Accepted: letters, digits, underscore, dollar sign, number sign, dot, or hyphen (max 128). Example: 'app'.
+Allowed values: text, unless the description above names a tighter set.
+Default: postgres.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table name |
-| `rows` | array of object | yes | Rows to insert |
-| `conflictColumns` | array of string | yes | Unique key columns for `ON CONFLICT` |
-| `updateColumns` | array of string | no | Columns to update on conflict; default = all non-conflict columns |
+User
+Required. Text. Database login name. Purpose: authenticates the session. Use a least-privilege account.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-Cockroach: `ON CONFLICT` is supported; some Postgres-only features differ — see Cockroach compatibility page. Do not invent Cockroach HTTP APIs.
+Password
+Required. Secret text. Database password. Stored as a secret; never logged or returned. Redacted from error messages.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
 
-### `operation = row.delete`
+SSL Mode
+Optional. A choice. Transport encryption. EXACT: disable (plain TCP, loopback or private network only) or require (TLS, server certificate not verified) or verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default require.
+Allowed values: disable, require, or verify-full.
+Default: require.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table name |
-| `where` | object | yes | Column → value filter. Reject empty `where` |
+SQL
+Optional. Long text. Stored name: query. SQL statement for query and execute. Purpose: one statement; use ? placeholders for values and put them in parameters, never concatenate input into SQL. Example: SELECT id, total FROM "orders" WHERE customer_id = ?
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-### `operation = trigger.listen`
+Parameters
+Optional. A list. Positional values for the ? placeholders, in order. Accepted: JSON array of strings, numbers, booleans or null; objects/arrays are sent as JSON text. Example: [42, 100.5].
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `channel` | string | yes | `LISTEN` channel name (validated identifier) |
+Max Rows
+Optional. A number. Row cap for returned result sets. Purpose: bound memory and output size. Default 1000, max 10000. truncated=true when more rows existed.
+Allowed values: a number.
+Default: 1000.
 
-Uses a **dedicated session** connection. When `engine=neon`, connect to the **direct** hostname (no `-pooler`). PgBouncer transaction pooling does not support `LISTEN`/`NOTIFY`. CockroachDB does **not** support LISTEN/NOTIFY (unsupported “Events”) — return `{ error }` with that fact, no retry.
+Table
+Optional. Text. Target table for insert: table, schema.table or database.schema.table. Accepted: identifiers an identifier that starts with a letter or underscore, then letters, digits, underscore, dollar sign, or a number sign; each part is quoted. Example: 'sales.orders'.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-### `operation = vector.upsert`
+Rows
+Optional. A list. Rows for insert. Accepted: JSON array of objects (column → value), up to 10000. Columns are the union of all keys; a missing key inserts NULL. All rows commit together or roll back together.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table with a vector column |
-| `vectorColumn` | string | no | Default `embedding` |
-| `idColumn` | string | no | Default `id` |
-| `rows` | array of object | yes | Each row: `{ id, embedding: number[], …metadata }` |
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect, login and statement timeout. Default 30, max 300.
+Allowed values: a number.
+Default: 30.
 
-SQL (illustrative, always prepared): `INSERT INTO t (id, embedding) VALUES ($1, $2::vector) ON CONFLICT (id) DO UPDATE SET embedding = EXCLUDED.embedding`.
+When the call fails
 
-### `operation = vector.query`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table name |
-| `vectorColumn` | string | no | Default `embedding` |
-| `embedding` | array of number | yes | Query vector |
-| `metric` | select | no | `l2` (`<->`) \| `ip` (`<#>`) \| `cosine` (`<=>`) \| `l1` (`<+>`). Default `cosine` |
-| `limit` | number | no | Default 5, max `maxRows` |
-| `probes` | number | no | Optional `SET LOCAL ivfflat.probes` — session; skip on Neon pooler |
-
-### `operation = vector.delete`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `table` | string | yes | Table name |
-| `where` | object | yes | Filter (typically `{ id: … }`). Reject empty |
-
-## Output fields (by operation)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `columns` | array of string | SELECT-like | Column names |
-| `rows` | array of array/object | SELECT-like | Result rows (JSON-safe). Truncated if over `maxRows`/`maxBytes` |
-| `truncated` | boolean | SELECT-like | True if cap hit |
-| `rowCount` | number | DML | Rows affected (`CommandComplete` tag) |
-| `channel` | string | `trigger.listen` | Channel that fired |
-| `payload` | string | `trigger.listen` | `NOTIFY` payload (may be empty) |
-| `pid` | number | `trigger.listen` | Backend PID from notification (not a secret) |
-| `distances` | array of number | `vector.query` | Distance per row when requested |
-| `error` | string | failure | Actionable message. Never secrets, PEM, or connection URI |
-
-## Legal
-
-- PostgreSQL License: https://www.postgresql.org/about/licence/
-- Neon ToS (when `engine=neon`): https://neon.tech/terms-of-service — customer’s Neon project; StudioQuack is not the processor of Neon Cloud Admin API.
-- Cockroach Labs Cloud terms (when `engine=cockroach`): https://www.cockroachlabs.com/cloud-terms-and-conditions/
-- Timescale / TigerData terms (when `engine=timescale`): https://www.timescale.com/legal/terms
-- pgvector: PostgreSQL License (extension on the customer’s server): https://github.com/pgvector/pgvector
-- Rate limits: none at the protocol layer. Cloud vendors apply their own connection and compute quotas (Neon `max_connections` / pooler `max_client_conn=10000`; Cockroach SQL connection limits; Timescale compute). Honor vendor 429/connection-refused as `{ error }` without retry storms.
-- PII / residency: row payloads are customer data. The daemon egresses to the configured host only. Do not log row bodies. HIPAA/GDPR lawful basis is the operator’s.
-- Official-API-first: wire protocol and SQL only. No scrape of vendor consoles. No unofficial HTTP wrappers.
-
-## Implementation notes
-
-- JDK HTTP is not used. Reason: PostgreSQL Frontend/Backend Protocol is a binary TCP protocol (current docs: 3.2 on PostgreSQL 18; speak 3.0 with optional negotiation to 3.2). Prefer parameterized extended query (Parse/Bind/Execute/Sync). Do not use simple Query for user SQL.
-- Timeouts: connect `connectTimeoutMs`; statement `queryTimeoutMs` (set `statement_timeout` on the session after connect, as a literal integer from config — not from input). `trigger.listen` waits up to `listenTimeoutMs` then `{ error: "listen timed out" }`.
-- Size caps: `maxRows` and `maxBytes`. Oversize → success with `truncated: true` or `{ error }` if a single row exceeds `maxBytes`.
-- Retry: retry only TCP connect failures and `08xxx` / serialization failure `40001` with bounded exponential backoff + jitter (max 2 retries). Never retry DML that may have committed. Never retry auth failures (`28xxx`).
-- SSL: do not read `~/.postgresql/root.crt` or any host path. Trust store = JVM default and/or `sslRootCertPem`.
-- No Unix-domain sockets.
-- Errors: map server `ErrorResponse` to `{ error }` on OUTPUT. Never throw past dispatch. Never put `password` or URI userinfo in the message.
-- Connection: short-lived per invocation unless the runtime already pools by host/user/db **without** sharing across workflows. `trigger.listen` must not return the connection to a transaction-mode pool.
-- Neon autosuspend: first query after idle may be slow; do not treat that as fatal until `queryTimeoutMs`.
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

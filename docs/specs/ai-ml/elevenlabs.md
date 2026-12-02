@@ -1,194 +1,477 @@
-# ElevenLabs
+ELEVENLABS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/elevenlabs/`
-- **Researched:** 2026-08-20
-- **Official API:** ElevenAPI REST v1 (voices list uses v2), host `https://api.elevenlabs.io`
-- **Docs:** [API reference](https://elevenlabs.io/docs/api-reference) · [Create speech](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) · [Create transcript](https://elevenlabs.io/docs/api-reference/speech-to-text/convert) · [List voices](https://elevenlabs.io/docs/api-reference/voices/search) · [Create IVC](https://elevenlabs.io/docs/api-reference/voices/ivc/create) · [Create dub](https://elevenlabs.io/docs/api-reference/dubbing/create)
-- **Auth:** api_key — secret binding: `api_key` (header `xi-api-key`)
+What this node is for
+Official ElevenLabs API (TTS, STT, voices, Instant Voice Clone, dubbing) on INPUT input
+→ OUTPUT output. operation selects the HTTP verb.
 
-## Scope
+How it works
+Auth is StudioQuack secret api_key sent as xi-api-key. Audio in/out uses type file
+(platform ref-id). Docs: https://elevenlabs.io/docs/api-reference. Terms:
+https://elevenlabs.io/terms-of-use. Never log api_key. Voice clone requires speaker
+consent. The usual host is https://api.elevenlabs.io. The api_key setting is sent in the
+xi-api-key header. If timeout_seconds is empty, the call waits 120 seconds. Each
+operation does one call. The public ElevenLabs docs also list regional hosts for the
+United States, Europe, India, and Singapore. This node calls https://api.elevenlabs.io.
 
-One node for ElevenLabs **TTS, STT, voice library, Instant Voice Cloning (IVC), and dubbing**. Whisper / OpenAI STT stays on the OpenAI Models node. Audio in and out is platform type `file` (ref-id), never inline bytes.
+tts
+Sends POST https://api.elevenlabs.io/v1/text-to-speech/{voice_id}. This call needs text,
+voice_id.
 
-Do not scrape elevenlabs.io. Do not impersonate a real person. IVC requires documented consent from the voice owner. Professional Voice Cloning (PVC) is **not** an operation: PVC requires interactive identity verification on ElevenLabs and cannot be completed from this handler.
+stt
+Sends POST https://api.elevenlabs.io/v1/speech-to-text. This call has no required input
+fields of its own.
 
-`get_transcript`, `get_dub`, and `download_dub` are kept so async STT (webhook) and dubbing jobs are usable. They are not extra catalog rows; they are the poll/download surface for `stt` / `dub`.
+get_transcript
+Sends GET https://api.elevenlabs.io/v1/speech-to-text/transcripts/{transcription_id}.
+This call needs transcription_id.
 
-## Operations (`operation` config values)
+voices_list
+Sends GET https://api.elevenlabs.io/v2/voices. This call has no required input fields of
+its own.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `tts` | POST | `/v1/text-to-speech/{voice_id}` | Synthesize speech; store audio as `file` |
-| `stt` | POST | `/v1/speech-to-text` | Transcribe audio/video (`multipart/form-data`). Sync 200, or 202 when `webhook=true` |
-| `get_transcript` | GET | `/v1/speech-to-text/transcripts/{transcription_id}` | Poll async STT when `stt` used `webhook=true` |
-| `voices_list` | GET | `/v2/voices` | Paginated voice library (search/filter) |
-| `clone_voice` | POST | `/v1/voices/add` | Instant Voice Clone (IVC). Requires `consent_attested=true` |
-| `dub` | POST | `/v1/dubbing` | Start a dubbing job (`multipart/form-data`); returns `dubbing_id` |
-| `get_dub` | GET | `/v1/dubbing/{dubbing_id}` | Poll dub status (`dubbed` / in-progress / failed) |
-| `download_dub` | GET | `/v1/dubbing/{dubbing_id}/audio/{language_code}` | Fetch finished dub as `file` (MP3/MP4) |
+clone_voice
+Sends POST https://api.elevenlabs.io/v1/voices/add. This call needs name.
 
-**Dropped (not on this node):** music, sound effects, text-to-dialogue, voice changer, voice isolator, voice design, voice remix, forced alignment, ElevenAgents, Studio projects, PVC create, TTS WebSocket (`/v1/text-to-speech/{voice_id}/stream-input`), STT realtime WebSocket. Those are other ElevenAPI products or interactive dashboard flows.
+dub
+Sends POST https://api.elevenlabs.io/v1/dubbing. This call needs target_lang.
 
-## Configuration parameters
+get_dub
+Sends GET https://api.elevenlabs.io/v1/dubbing/{dubbing_id}. This call needs dubbing_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `tts` | no | Chooses the row above |
-| `api_key` | password | yes | empty | **yes** | `xi-api-key`. Never on INPUT, never logged |
-| `voice_id` | string | `tts` if input omits | empty | no | Default voice id (e.g. library id `JBFqnCBsd6RMkjVDRZzb`) |
-| `model_id` | string | no | TTS: `eleven_multilingual_v2`; STT: `scribe_v2` | no | Default model. TTS flagship `eleven_v3` is 5 000 characters; Flash v2.5 is 40 000 |
-| `output_format` | string | no | `mp3_44100_128` | no | TTS query `output_format` (codec_sample_rate_bitrate) |
-| `base_url` | string | no | `https://api.elevenlabs.io` | no | Origin only. Residency: `https://api.us.elevenlabs.io`, `https://api.eu.residency.elevenlabs.io`, `https://api.in.residency.elevenlabs.io`, `https://api.sg.residency.elevenlabs.io` |
-| `timeout_seconds` | number | no | `120` | no | Connect+read. Floor 1. STT/TTS/dub uploads need the higher budget |
-| `max_upload_bytes` | number | no | `52428800` (50 MiB) | no | Handler cap for `file` uploads. Provider STT allows up to 5 GB; do not stream that through the sandbox |
+download_dub
+Sends GET https://api.elevenlabs.io/v1/dubbing/{dubbing_id}/audio/{language_code}. This
+call needs dubbing_id, language_code.
 
-## Ports
+Input port: input
+This port is required. Per-operation fields. tts needs text + voice_id. stt needs file
+(type file) or source_url. clone_voice needs name + files (type file). dub needs
+target_lang + file or source_url. Do not put api_key here. Example:
+{"text":"Hello","voice_id":"JBFqnCBsd6RMkjVDRZzb"}.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. Audio/video is `file` |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
+text
+TTS body text. Empty → error, no HTTP. Model character caps apply (e.g. multilingual_v2
+10 000).
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none.
+voice_id
+Path {voice_id} for tts. Overrides config when non-blank. From voices_list.
+This field is optional.
+Allowed values: any text.
 
-## Input fields (by operation)
+file
+Platform file ref-id sent as multipart field file for stt (audio/video to transcribe,
+min ~100 ms) and dub (source audio/video). Never inline bytes. Example: a ref-id of an
+uploaded interview.mp3.
+This field is optional.
+Allowed values: a file.
 
-### `operation = tts`
+source_url
+HTTPS URL of audio/video for stt or dub when file is omitted.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `text` | string | yes | Body `text`. Trim; empty → `{ error }` no HTTP. Cap to the selected model’s character limit (v3: 5 000; multilingual v2: 10 000; flash v2.5: 40 000) |
-| `voice_id` | string | if config blank | Path `{voice_id}` |
-| `model_id` | string | no | Overrides config. Default `eleven_multilingual_v2` |
-| `language_code` | string | no | ISO 639-1; ignored by multilingual_v2 per docs |
-| `output_format` | string | no | Query override |
-| `stability` | number | no | `voice_settings.stability` (0–1, default 0.5) |
-| `similarity_boost` | number | no | `voice_settings.similarity_boost` (default 0.75) |
-| `style` | number | no | `voice_settings.style` (default 0) |
-| `speed` | number | no | `voice_settings.speed` (default 1) |
-| `use_speaker_boost` | boolean | no | `voice_settings.use_speaker_boost` |
-| `seed` | number | no | 0–4294967295; best-effort determinism |
+transcription_id
+Path id for get_transcript.
+This field is optional.
+Allowed values: any text.
 
-### `operation = stt`
+dubbing_id
+Path id for get_dub and download_dub.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `audio` | file | yes unless `source_url` | Multipart field `file`. Min 100 ms audio. Exactly one of `audio` or `source_url` |
-| `source_url` | string | yes unless `audio` | HTTPS URL of audio/video (YouTube/TikTok listed as supported). Prefer `file` for customer media |
-| `model_id` | string | no | Required by API; default `scribe_v2` |
-| `language_code` | string | no | ISO 639-1 or 639-3; omit to auto-detect |
-| `diarize` | boolean | no | Speaker labels |
-| `num_speakers` | number | no | Max speakers (API max 32) |
-| `timestamps_granularity` | string | no | `word` \| `character` \| `none` |
-| `tag_audio_events` | boolean | no | Tag laughter/footsteps etc. |
-| `webhook` | boolean | no | `true` → 202 + `transcription_id`; poll `get_transcript`. Default `false` (wait for 200) |
-| `keyterms` | array | no | Bias terms (max 1000; extra surcharge) |
+target_lang
+Dub target language. ISO 639-1 or 639-3. Required for dub. Also used as language_code on
+download_dub.
+This field is optional.
+Allowed values: any text.
 
-### `operation = get_transcript`
+language_code
+ISO code for tts/stt or download_dub path {language_code}.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `transcription_id` | string | yes | Path id from `stt` when `webhook=true` |
+name
+Display name for clone_voice or dub project.
+This field is optional.
+Allowed values: any text.
 
-### `operation = voices_list`
+output_format
+Query-string parameter output_format for operation: tts.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `search` | string | no | Filter name/description/labels |
-| `page_size` | number | no | Max 100, default 10 |
-| `next_page_token` | string | no | Pagination |
-| `voice_type` | string | no | `personal` \| `community` \| `default` \| `workspace` \| … as documented |
-| `category` | string | no | `premade` \| `cloned` \| `generated` \| `professional` |
+enable_logging
+Query-string parameter enable_logging for operation: tts.
+This field is optional.
+Allowed values: yes or no.
 
-### `operation = clone_voice`
+voice_settings
+Request-body parameter voice_settings for operation: tts.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `consent_attested` | boolean | **yes, must be `true`** | Operator attests they have the speaker’s consent (or it is their own voice). If missing/false → `{ error }` **no HTTP** |
-| `name` | string | yes | Voice display name |
-| `samples` | file or array of file | yes | One or more short recordings (`files` multipart). Prefer < 2 minutes of clean speech |
-| `description` | string | no | Voice description |
-| `remove_background_noise` | boolean | no | Audio isolation on samples (can hurt clean recordings) |
+seed
+Request-body parameter seed for operation: tts.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-### `operation = dub`
+previous_text
+Request-body parameter previous_text for operation: tts.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `target_lang` | string | yes | ISO 639-1 or 639-3 |
-| `source` | file | yes unless `source_url` | Multipart `file` |
-| `source_url` | string | yes unless `source` | Remote media URL |
-| `source_lang` | string | no | Source language code |
-| `name` | string | no | Project name |
-| `num_speakers` | number | no | `0` = auto |
-| `watermark` | boolean | no | Watermark output video |
-| `drop_background_audio` | boolean | no | Drop bed for speech-only sources |
-| `disable_voice_cloning` | boolean | no | Use library voices instead of cloning speakers |
+next_text
+Request-body parameter next_text for operation: tts.
+This field is optional.
+Allowed values: any text.
 
-### `operation = get_dub`
+diarize
+Request-body parameter diarize for operation: stt.
+This field is optional.
+Allowed values: yes or no.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `dubbing_id` | string | yes | From `dub` |
+num_speakers
+Request-body parameter num_speakers for operations: stt, dub.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-### `operation = download_dub`
+timestamps_granularity
+Request-body parameter timestamps_granularity for operation: stt.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `dubbing_id` | string | yes | Job id |
-| `language_code` | string | yes | Target language of the finished dub |
+tag_audio_events
+Request-body parameter tag_audio_events for operation: stt.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-## Output fields (by operation)
+webhook
+Request-body parameter webhook for operation: stt.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `audio` | file | `tts`, `download_dub` | Platform ref-id of stored audio/video |
-| `content_type` | string | file outs | e.g. `audio/mpeg`, `video/mp4` |
-| `text` | string | `stt` sync, `get_transcript` | Transcript |
-| `language_code` | string | STT | Detected language |
-| `language_probability` | number | STT | 0–1 |
-| `words` | array | STT | Timing / speaker / type |
-| `transcription_id` | string | STT | Id for poll / support |
-| `audio_duration_secs` | number | STT | Duration billed |
-| `voices` | array | `voices_list` | `{ voice_id, name, category, … }` (no sample bytes) |
-| `has_more` | boolean | `voices_list` | Pagination |
-| `next_page_token` | string | `voices_list` | Next page |
-| `voice_id` | string | `clone_voice` | New IVC id |
-| `requires_verification` | boolean | `clone_voice` | Provider flag |
-| `dubbing_id` | string | `dub`, `get_dub` | Job id |
-| `expected_duration_sec` | number | `dub` | Estimate |
-| `dub_status` | string | `get_dub` | Provider `status` (`dubbed` when ready) |
-| `target_languages` | array | `get_dub` | Dubbed language codes |
-| `error` | string | failure | Actionable; key redacted to `***` |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After` if present; else 60 on 429, 30 on 5xx |
+keyterms
+Request-body parameter keyterms for operation: stt.
+This field is optional.
+Allowed values: any text.
 
-## Legal
+search
+Query-string parameter search for operation: voices_list.
+This field is optional.
+Allowed values: any text.
 
-- Terms of Use: https://elevenlabs.io/terms-of-use
-- Prohibited Use Policy: https://elevenlabs.io/use-policy — **no unauthorized, deceptive, or harmful impersonation**; no cloning a real identifiable person without consent
-- Privacy: https://elevenlabs.io/privacy
-- Voice cloning help (PVC is own-voice only): https://elevenlabs.io/docs/eleven-creative/voices/voice-cloning
-- Credits and concurrency are **plan-specific** (credits per character for TTS; STT billed on audio duration). Concurrency is per model family. HTTP 429 must not tight-loop.
-- **PII / biometric:** voiceprints and recordings are biometric data. Operator is controller. Require a DPIA for EU/UK production use of `clone_voice`, `stt`, and `dub`. Do not log audio bytes, transcripts, or `api_key`.
-- HIPAA: only if the customer has an ElevenLabs BAA. This node does not create one.
+page_size
+Query-string parameter page_size for operation: voices_list.
+This field is optional.
+Allowed values: a number.
 
-## Implementation notes
+next_page_token
+Query-string parameter next_page_token for operation: voices_list.
+This field is optional.
+Allowed values: any text.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. Header `xi-api-key`, `Accept` as needed, `User-Agent: StudioQuack/1.0`.
-- Empty `api_key` → `{ error: "Missing ElevenLabs API key. Bind api_key in node parameters." }` — no HTTP.
-- `tts`: JSON body. Persist response bytes via the daemon file store; put the ref-id on `audio`. Do not base64 the whole clip on the port.
-- `stt` / `clone_voice` / `dub`: `multipart/form-data`. Resolve `file` refs to temp bytes inside the sandbox; delete after the request.
-- `stt` with `webhook=false`: one blocking POST (timeout default 120 s). Large files should use `webhook=true` + `get_transcript` from a later BPMN step / timer — **do not poll in a tight loop inside the handler**.
-- `clone_voice`: refuse unless `consent_attested === true`.
-- Response JSON cap **2_000_000** bytes. Audio file write cap = `max_upload_bytes` unless downloading a dub (cap 100 MiB).
-- 429 → `{ error, http_status: 429, retry_after_seconds }`. Do not auto-retry.
-- Logs: operation, status, sizes, ids — never `api_key`, never transcript/PII text beyond length.
+voice_type
+Query-string parameter voice_type for operation: voices_list.
+This field is optional.
+Allowed values: any text.
 
-## Unverified
+category
+Query-string parameter category for operation: voices_list.
+This field is optional.
+Allowed values: any text.
 
-- Exact per-plan TTS concurrency numbers (published on the models page; change often).
-- Whether `source_url` STT still accepts YouTube/TikTok on every plan.
-- Dubbing v2 resource-render path for Dubbing Studio edits — this node downloads **automatic** dub audio only (`GET .../audio/{language_code}`).
+files
+Voice sample recording(s) for clone_voice, sent as multipart field files (one part per
+file). Platform file ref-id(s); prefer under 2 minutes of clean speech. Example: [ref-id
+of sample1.mp3, ref-id of sample2.mp3].
+This field is optional.
+Allowed values: a file.
+
+description
+Request-body parameter description for operation: clone_voice.
+This field is optional.
+Allowed values: any text.
+
+remove_background_noise
+Request-body parameter remove_background_noise for operation: clone_voice.
+This field is optional. The default is false.
+Allowed values: yes or no.
+
+labels
+Request-body parameter labels for operation: clone_voice.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+source_lang
+Request-body parameter source_lang for operation: dub.
+This field is optional.
+Allowed values: any text.
+
+watermark
+Request-body parameter watermark for operation: dub.
+This field is optional. The default is false.
+Allowed values: yes or no.
+
+drop_background_audio
+Request-body parameter drop_background_audio for operation: dub.
+This field is optional. The default is false.
+Allowed values: yes or no.
+
+disable_voice_cloning
+Request-body parameter disable_voice_cloning for operation: dub.
+This field is optional.
+Allowed values: yes or no.
+
+operation
+Which call. EXACT: tts, stt, get_transcript, voices_list, clone_voice, dub, get_dub,
+download_dub. Blank uses config.
+This field is optional.
+Allowed values: any text.
+
+Output port: output
+This port is required. Success: status=ok, http_status, data (provider JSON or audio
+body). TTS/download_dub audio is type file when the handler stores bytes. Errors raise a
+BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED,
+HTTP_status, REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx. Absent on failure.
+This field is optional.
+Allowed values: any text.
+
+http_status
+Upstream status code.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+data
+Parsed ElevenLabs JSON (transcript, voices, dubbing_id) or non-JSON body.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+audio
+Platform file ref-id for tts / download_dub when stored. this node may instead leave
+bytes in data.
+This field is optional.
+Allowed values: a file.
+
+Settings
+
+Operation
+Official ElevenLabs verb. EXACT: tts, stt, get_transcript, voices_list, clone_voice,
+dub, get_dub, download_dub. Default tts = POST /v1/text-to-speech/{voice_id}.
+This setting is required. The default is tts.
+Allowed values: tts, stt, get_transcript, voices_list, clone_voice, dub, get_dub, or
+download_dub.
+
+API Key
+Stored name: api_key. ElevenLabs xi-api-key. StudioQuack secret binding only. Never
+logged. Empty → error 'api_key is required'.
+This setting is required.
+Allowed values: a secret value.
+
+Voice ID
+Stored name: voice_id. Default TTS voice id when input.voice_id is blank. Example
+library id JBFqnCBsd6RMkjVDRZzb.
+This setting is optional.
+Allowed values: any text.
+
+Model ID
+Stored name: model_id. Default model_id. Official TTS convert default is
+eleven_multilingual_v2. Current TTS ids also include eleven_v3 (expressive, 70+
+languages) and eleven_flash_v2_5 (low latency). STT: scribe_v2 (batch) /
+scribe_v2_realtime (streaming, not this HTTP op). Verify live list via GET /v1/models.
+Docs: https://elevenlabs.io/docs/overview/models ·
+https://elevenlabs.io/docs/api-reference/text-to-speech/convert
+This setting is optional. The default is eleven_multilingual_v2.
+Allowed values: any text.
+
+Voice Settings
+Stored name: voice_settings. Request-body parameter voice_settings for operation: tts.
+This setting is optional.
+Allowed values: an object.
+
+Previous Text
+Stored name: previous_text. Request-body parameter previous_text for operation: tts.
+This setting is optional.
+Allowed values: any text.
+
+Next Text
+Stored name: next_text. Request-body parameter next_text for operation: tts.
+This setting is optional.
+Allowed values: any text.
+
+Text
+TTS body text. Empty → error, no HTTP. Model character caps apply (e.g. multilingual_v2
+10 000).
+This setting is optional.
+Allowed values: any text.
+
+Seed
+Request-body parameter seed for operation: tts.
+This setting is optional.
+Allowed values: a number.
+
+Language Code
+Stored name: language_code. ISO code for tts/stt or download_dub path {language_code}.
+This setting is optional.
+Allowed values: any text.
+
+Enable Logging
+Stored name: enable_logging. Query-string parameter enable_logging for operation: tts.
+This setting is optional.
+Allowed values: yes or no.
+
+Output Format
+Stored name: output_format. Query-string parameter output_format for operation: tts.
+This setting is optional.
+Allowed values: any text.
+
+Timestamps Granularity
+Stored name: timestamps_granularity. Request-body parameter timestamps_granularity for
+operation: stt.
+This setting is optional.
+Allowed values: any text.
+
+Source URL
+Stored name: source_url. HTTPS URL of audio/video for stt or dub when file is omitted.
+This setting is optional.
+Allowed values: any text.
+
+Tag Audio Events
+Stored name: tag_audio_events. Request-body parameter tag_audio_events for operation:
+stt.
+This setting is optional.
+Allowed values: yes or no.
+
+Diarize
+Request-body parameter diarize for operation: stt.
+This setting is optional.
+Allowed values: yes or no.
+
+File
+Platform file ref-id sent as multipart field file for stt (audio/video to transcribe,
+min ~100 ms) and dub (source audio/video). Never inline bytes. Example: a ref-id of an
+uploaded interview.mp3.
+This setting is optional.
+Allowed values: a file.
+
+Webhook
+Request-body parameter webhook for operation: stt.
+This setting is optional.
+Allowed values: any text.
+
+Keyterms
+Request-body parameter keyterms for operation: stt.
+This setting is optional.
+Allowed values: any text.
+
+Num Speakers
+Stored name: num_speakers. Request-body parameter num_speakers for operations: stt, dub.
+This setting is optional.
+Allowed values: a number.
+
+Transcription ID
+Stored name: transcription_id. Path id for get_transcript.
+This setting is optional.
+Allowed values: any text.
+
+Category
+Query-string parameter category for operation: voices_list.
+This setting is optional.
+Allowed values: any text.
+
+Page Size
+Stored name: page_size. Query-string parameter page_size for operation: voices_list.
+This setting is optional.
+Allowed values: a number.
+
+Next Page Token
+Stored name: next_page_token. Query-string parameter next_page_token for operation:
+voices_list.
+This setting is optional.
+Allowed values: any text.
+
+Voice Type
+Stored name: voice_type. Query-string parameter voice_type for operation: voices_list.
+This setting is optional.
+Allowed values: any text.
+
+Search
+Query-string parameter search for operation: voices_list.
+This setting is optional.
+Allowed values: any text.
+
+Remove Background Noise
+Stored name: remove_background_noise. Request-body parameter remove_background_noise for
+operation: clone_voice.
+This setting is optional.
+Allowed values: yes or no.
+
+Description
+Request-body parameter description for operation: clone_voice.
+This setting is optional.
+Allowed values: any text.
+
+Name
+Display name for clone_voice or dub project.
+This setting is optional.
+Allowed values: any text.
+
+Files
+Voice sample recording(s) for clone_voice, sent as multipart field files (one part per
+file). Platform file ref-id(s); prefer under 2 minutes of clean speech. Example: [ref-id
+of sample1.mp3, ref-id of sample2.mp3].
+This setting is optional.
+Allowed values: a file.
+
+Labels
+Request-body parameter labels for operation: clone_voice.
+This setting is optional.
+Allowed values: an object.
+
+Watermark
+Request-body parameter watermark for operation: dub.
+This setting is optional.
+Allowed values: yes or no.
+
+Target Lang
+Stored name: target_lang. Dub target language. ISO 639-1 or 639-3. Required for dub.
+Also used as language_code on download_dub.
+This setting is optional.
+Allowed values: any text.
+
+Drop Background Audio
+Stored name: drop_background_audio. Request-body parameter drop_background_audio for
+operation: dub.
+This setting is optional.
+Allowed values: yes or no.
+
+Source Lang
+Stored name: source_lang. Request-body parameter source_lang for operation: dub.
+This setting is optional.
+Allowed values: any text.
+
+Disable Voice Cloning
+Stored name: disable_voice_cloning. Request-body parameter disable_voice_cloning for
+operation: dub.
+This setting is optional.
+Allowed values: yes or no.
+
+Dubbing ID
+Stored name: dubbing_id. Path id for get_dub and download_dub.
+This setting is optional.
+Allowed values: any text.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 120. Floor 1.
+This setting is optional. The default is 120.
+Allowed values: a number.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

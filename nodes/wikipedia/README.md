@@ -1,28 +1,127 @@
-# Wikipedia
+WIKIPEDIA
 
-In-process StudioQuack builtin (`templateId` `604ef300-e831-4a10-bf4b-0149599e4826`, override `SQ_TEMPLATE_ID_WIKIPEDIA`). Handler: `OfficialApiNode` (spec-driven). No custom Java class.
+What this node is for
 
-## Overview
+search, get_page, get_summary, get_extract. No key. Set a contact User-Agent at the
+daemon. CC BY-SA attribution required. Do not scrape HTML.
 
-Official MediaWiki Action API + REST page summary on English Wikipedia (OfficialApiNode is single-host: en.wikipedia.org). search, get_page, get_summary, get_extract. No key. Set a contact User-Agent at the daemon. CC BY-SA attribution required. Do not scrape HTML.
+How it works
 
-Official docs: https://www.mediawiki.org/wiki/API:Main_page
+Choose an operation in the settings, or send operation on the input to override it. The
+node calls https://en.wikipedia.org. This call does not send an API key. On success the
+output has status ok, the HTTP status, and data with the parsed body. Leave optional
+fields blank when you are not using them. Keep credentials in the settings.
 
-## Operations
+Operations
 
-`search` list=search. `get_page` revisions content. `get_summary` REST /page/summary/{title}. `get_extract` prop=extracts.
+Each name below is a value of operation. The call uses the fields named on that
+operation.
 
-## Ports
+search
 
-One INPUT `input`, one OUTPUT `output`. FUNCTION: none.
+GET https://en.wikipedia.org/w/api.php?action=query&list=search&format=json. Requires
+srsearch. Query fields: srsearch, srlimit, and sroffset.
 
-## Legal
+get_page
 
-https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use — Text CC BY-SA; attribute authors/source URL. Required descriptive User-Agent with contact. https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy
+GET
+https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvslots=main&rvprop=content&format=json.
+Requires titles. Query fields: titles.
 
-## Implementation notes
+get_summary
 
-- JDK HTTP via OfficialApiNode. Timeouts from `timeout_seconds` (default 25).
-- Secrets only in configurationParameters. Never logged, never returned.
-- HTTP 4xx/5xx → `output.error` + `http_status`. Ingress operations do not open a socket.
-- Body cap and SSRF/egress are enforced by the daemon helper.
+GET https://en.wikipedia.org/api/rest_v1/page/summary/{title}. Requires title. Path
+fields: title.
+
+get_extract
+
+GET
+https://en.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&format=json.
+Requires titles. Query fields: titles.
+
+Input port: input
+
+This port is required. Send one object. Do not put secrets on this port. Per-invoke
+fields for Wikipedia. Do not put secrets here. Example: {"operation":"search"}.
+
+operation
+
+Overrides config operation. Accepted values: search or get_page or get_summary or
+get_extract. Example: 'search'. Optional.
+Allowed values: search, get_page, get_summary, and get_extract.
+
+srsearch
+
+search REQUIRED. Example: workflow. Optional here. Required for search.
+Allowed values: text.
+
+srlimit
+
+Max hits (API max 500). Example: 10. Optional.
+Allowed values: a number. Leave it blank when you do not want to send one.
+
+sroffset
+
+Offset. Example: 0. Optional.
+Allowed values: a number. Leave it blank when you do not want to send one.
+
+titles
+
+get_page / get_extract REQUIRED. Page title. Example:
+Business_Process_Model_and_Notation. Optional here. Required for get_page and
+get_extract.
+Allowed values: text.
+
+title
+
+get_summary REQUIRED. Example: Earth. Optional here. Required for get_summary.
+Allowed values: text.
+
+Output port: output
+
+The node returns one object on this port. Errors raise a workflow error for the error
+boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status code,
+REQUEST_FAILED); secrets are redacted.
+
+status
+
+Present on HTTP 2xx. Accepted values: 'ok'. Absent on failure. Example: 'ok'. Optional.
+Allowed values: ok.
+
+http_status
+
+HTTP status from the provider. Example: 200. Optional.
+Allowed values: a number.
+
+data
+
+Parsed JSON body (or raw text if not JSON). Example: provider object. Optional.
+Allowed values: an object.
+
+Settings
+
+These values are stored on the node. A matching input field overrides the setting when
+the call says it does.
+
+Operation
+
+Default operation when input.operation is blank. Accepted values: search or get_page or
+get_summary or get_extract. Example: 'search'. Required.
+Allowed values: search, get_page, get_summary, and get_extract.
+Default: search.
+
+Timeout Seconds
+
+Connect+read timeout seconds. Default 25. =0 falls back to 25. Example: 25. Optional.
+Allowed values: a number. Leave it blank when you do not want to send one.
+Default: 25.
+
+When the call fails
+
+A failed call raises a workflow error that an error boundary event can catch. The code
+is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP followed by the status code, or
+REQUEST_FAILED. Secrets are removed from the message. Check the credential, the
+operation or action name, and every field that the chosen call requires. If the call
+times out, raise the timeout setting or send a smaller request. Errors raise a workflow
+error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP
+status code, REQUEST_FAILED); secrets are redacted.

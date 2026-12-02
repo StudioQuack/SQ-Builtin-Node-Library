@@ -1,129 +1,146 @@
-# SurveyMonkey
+SURVEYMONKEY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/surveymonkey/`
-- **Researched:** 2026-08-20
-- **Official API:** SurveyMonkey REST **v3** (`https://api.surveymonkey.com/v3`)
-- **Docs:** https://api.surveymonkey.com/v3/docs · https://developer.surveymonkey.com/api/v3/ · https://www.surveymonkey.com/developer/build-a-private-app/ · https://developer.surveymonkey.com/tou/ · GitHub source for the same v3 docs: https://github.com/SurveyMonkey/public_api_docs
-- **Auth:** OAuth 2.0 Bearer — secret bindings: `client_secret`, `access_token`
+What this node is for
 
-## Scope
+This node is for SurveyMonkey. SurveyMonkey REST v3, surveys, responses, collectors.
+Official SurveyMonkey REST API v3 at https://api.surveymonkey.com/v3.
+Customer supplies OAuth access_token as Bearer.
+Responses are respondent PII.
+Customer owns the account.
+access_token is never logged or returned.
 
-One node for surveys, collectors, responses, and webhooks. Typical StudioQuack install is a **Private app** (no App Directory review) with OAuth scopes set in https://developer.surveymonkey.com/apps/. Response **answer text** requires `responses_read_detail` (paid). `trigger.listen` registers `POST /v3/webhooks` toward StudioQuack message-event ingress. Responses are **PII**.
+How it works
 
-## Operations (`operation` config values)
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting access_token is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.surveymonkey.com/v3.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `survey.list` | GET | `/v3/surveys` | Page of surveys |
-| `survey.get` | GET | `/v3/surveys/{id}` or `/v3/surveys/{id}/details` | Metadata vs full design+ids |
-| `response.list` | GET | `/v3/surveys/{id}/responses` or `/responses/bulk` | Metadata vs answers |
-| `response.get` | GET | `/v3/surveys/{survey_id}/responses/{id}` | One response |
-| `collector.list` | GET | `/v3/surveys/{id}/collectors` | Collectors |
-| `trigger.listen` | POST | `/v3/webhooks` | Subscribe to events |
+Operations
 
-Use `/details` when the operator needs question/choice ids to decode bulk answers (official bulk workflow). Prefer `/responses/bulk` for answer payloads (`per_page` ≤ 100 in their example).
+survey.list
+GET https://api.surveymonkey.com/v3/surveys
+Required fields: none.
+Query fields: page, per_page, include.
 
-## Configuration parameters
+survey.get
+GET https://api.surveymonkey.com/v3/surveys/{survey_id}
+Required fields: survey_id.
+Query fields: include.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `survey.list` | no | |
-| `client_id` | string | yes | empty | no | App client id |
-| `client_secret` | password | yes | empty | yes | |
-| `access_token` | password | yes | empty | yes | Private-app long-lived token from app Settings, or OAuth access token. Header `Authorization: Bearer` |
-| `timeout_seconds` | number | no | `30` | no | |
+response.get
+GET https://api.surveymonkey.com/v3/surveys/{survey_id}/responses/{response_id}
+Required fields: survey_id, response_id.
 
-## Ports
+response.list
+GET https://api.surveymonkey.com/v3/surveys/{survey_id}/responses/bulk
+Required fields: survey_id.
+Query fields: page, per_page, start_created_at, end_created_at, status.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo Bearer or answer PII in logs |
+collector.list
+GET https://api.surveymonkey.com/v3/surveys/{survey_id}/collectors
+Required fields: survey_id.
+Query fields: page, per_page.
 
-FUNCTION ports: none. File: none unless a future attachment type appears — then type `file`.
+trigger.listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-## Input fields (by operation)
 
-### `survey.list`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Default 1 |
-| `per_page` | number | no | Official pagination |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-### `survey.get`
+operation
+Optional. Text. Overrides config operation when non-blank.
+Allowed values: survey.list (Survey List), survey.get (Survey Get), response.get (Response Get), response.list (Response List), collector.list (Collector List), or trigger.listen (Listen (Incoming)).
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `survey_id` | string | yes | |
-| `include_details` | boolean | no | If true, GET `/surveys/{id}/details` (design + answer option ids) |
+survey_id
+Optional. Text. Survey id (positive integer, a positive integer with no leading zero, no leading zeros). Required for survey.get, response operations, collector.list.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is survey.get, response.get, response.list, or collector.list.
 
-### `response.list`
+response_id
+Optional. Text. Response id. Required for response.get.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is response.get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `survey_id` | string | yes | |
-| `bulk` | boolean | no | Default **true** for this node so answers are included when scope allows |
-| `page` | number | no | |
-| `per_page` | number | no | Official example 100 |
-| `start_created_at` / `end_created_at` | string | no | If documented on live list endpoint |
+page
+Optional. A number. List page number.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on survey.list as query, response.list as query, collector.list as query.
 
-### `response.get`
+per_page
+Optional. A number. List page size.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on survey.list as query, response.list as query, collector.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `survey_id` | string | yes | |
-| `response_id` | string | yes | |
+include
+Optional. Text. survey.list/get include query (comma-separated resources).
+Allowed values: text. Leave it empty to omit it.
+Also sent on survey.list as query, survey.get as query.
 
-### `collector.list`
+start_created_at
+Optional. Text. response.list created-after filter (ISO-8601).
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `survey_id` | string | yes | |
-| `page` | number | no | |
-| `per_page` | number | no | |
+end_created_at
+Optional. Text. response.list created-before filter (ISO-8601).
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
 
-### `trigger.listen`
+status
+Optional. Text. response.list status filter.
+Allowed values: text. Leave it empty to omit it.
+Also sent on response.list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Webhook name |
-| `object_type` | string | yes | e.g. `survey` |
-| `object_ids` | array | yes | Survey (or collector) ids |
-| `verify_ssl` | boolean | no | Default true |
-| `authorization` | string | no | Provider sends this to the subscriber — treat as secret if set |
+Output port: output
 
-## Output fields (by operation)
+This port is required. You receive one object when the call succeeds.
+Success: status=ok, http_status, data (provider JSON).
+Inbound webhook events (:listen) emit normalized event data on output.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | array | list | Surveys / responses / collectors |
-| `survey` | object | get | |
-| `response` | object | get | Answers = PII |
-| `page` / `per_page` / `total` | number | list | |
-| `links` | object | list | `next` / `self` — follow only `api.surveymonkey.com` hosts |
-| `webhook` | object | listen | `id`, `href`, `name` |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 | |
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok' on HTTP 2xx.
 
-## Legal
+http_status
+Returned when the call succeeds. A number. Upstream status code.
+Allowed values: a number.
 
-- Developer ToS: https://developer.surveymonkey.com/tou/
-- Private vs public apps: https://www.surveymonkey.com/developer/build-a-private-app/ — Private apps start at **500 calls/day** and **120 requests/minute** (draft/private limits in public_api_docs). Public directory apps have higher/unlimited published limits.
-- **Scopes (official):** `surveys_read`, `collectors_read`, `responses_read`, `responses_read_detail` (paid, answer bodies), `webhooks_read`, `webhooks_write`. Set these on the private app before shipping.
-- Respondent answers are **PII** (often special-category if surveys ask health/politics). Customer owns the SurveyMonkey account and GDPR/CCPA basis. Minimize: default `survey.list` does not pull answers; `response.*` does.
-- Never log tokens, `authorization` webhook secrets, IP fields on responses, or answer arrays.
+data
+Returned when the call succeeds. An object. Provider JSON. PII may be present, do not log bodies.
+Allowed values: an object.
 
-## Implementation notes
+Settings
 
-- JDK HTTP. Base `https://api.surveymonkey.com`. Header `Authorization: Bearer {access_token}`, `Accept: application/json`.
-- Empty token → `{ error }`, no HTTP.
-- Timeout **30 s**. Response cap **5_000_000** bytes.
-- Retry 429/5xx twice. Private-app daily 500: surface `{ error }` with `http_status=429` rather than looping.
-- Pagination: use `links.next` only when the URL host is `api.surveymonkey.com` (or documented `.net` alias). Prefer constructing `page=` yourself.
-- Decode bulk answers using cached `/details` when the operator needs labels; do not log the cache.
-- `trigger.listen` is ingress: create the provider webhook pointing at the StudioQuack engine's message-event ingress, not an open URL.
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: survey.list (Survey List), survey.get (Survey Get), response.get (Response Get), response.list (Response List), collector.list (Collector List), or trigger.listen (Listen (Incoming)).
+Default: survey.list.
+Choosing trigger.listen waits for an incoming webhook and does not use the input port.
+
+Access token
+Required. Secret text. OAuth access token (StudioQuack secret). Sent as Authorization: Bearer. Scopes surveys_read, collectors_read, responses_read / responses_read_detail, webhooks_write as needed. Never log or place on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Per-request HTTP timeout. Keep below the daemon invoke budget.
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

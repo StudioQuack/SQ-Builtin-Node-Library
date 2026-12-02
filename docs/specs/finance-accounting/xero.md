@@ -1,140 +1,178 @@
-# Xero
+XERO
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/finance-accounting.md`
-- **Folder when built:** `nodes/xero/`
-- **Researched:** 2026-08-20
-- **Official API:** Xero Accounting API **2.0** (OpenAPI ~17.x)
-- **Docs:** https://developer.xero.com/documentation/api/accounting/overview
-- **Auth:** bearer `access_token` minted outside StudioQuack. Header `Xero-Tenant-Id` from config `tenant_id`. Engine has no OAuth.
+What this node is for
+This node creates, reads, lists, and updates contacts and invoices, and creates a payment, in the Xero Accounting API. Expense claims, receipts, and the old employees resource are not on this node. A custom connection may need Xero partner review before it can call a live organisation.
 
-## Scope
+How it works
+Calls go to https://api.xero.com/api.xro/2.0. The access token is sent as a bearer token. Mint it outside this node. Every call also sends the organisation id in the header Xero-Tenant-Id.
 
-One node for Xero **Accounting** contacts, invoices, payments, and webhooks (`trigger`). Base `https://api.xero.com/api.xro/2.0`. Every Accounting call sends header `Xero-Tenant-Id` (except Custom Connections, which bind one org). OAuth 2: authorize `https://login.xero.com/identity/connect/authorize`, token `https://identity.xero.com/connect/token`. Access ~30 min; unused refresh ~60 days. Granular scopes for apps created from 2 Mar 2026 (broad scopes until Sep 2027).
+Create contact is POST /Contacts. Get contact is GET /Contacts/ and the contact id. List contacts is GET /Contacts. Update contact is POST /Contacts with the contact id in the body. Create invoice is POST /Invoices. Get invoice is GET /Invoices/ and the invoice id. List invoices is GET /Invoices. Update invoice is POST /Invoices. Create payment is PUT /Payments.
 
-**Do not build:** Expense Claims and Receipts (deprecated; Classic Expenses decommission). Payroll, Files, Assets, Bank Feeds as this node. PAN on INPUT. OAuth refresh on INPUT.
+If you choose trigger, the node does not call Xero. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-## Operations (`operation` config values)
+If the input leaves operation blank, the operation setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `contact_create` | PUT or POST | `/Contacts` | Create contact(s) |
-| `contact_get` | GET | `/Contacts/{ContactID}` | Read one contact |
-| `contact_list` | GET | `/Contacts` | Page/filter contacts (`If-Modified-Since` optional) |
-| `contact_update` | POST | `/Contacts` | Update contact |
-| `invoice_create` | PUT or POST | `/Invoices` | Create ACCREC invoice (or ACCPAY bill) |
-| `invoice_get` | GET | `/Invoices/{InvoiceID}` | Read invoice (line items when paged/single) |
-| `invoice_list` | GET | `/Invoices` | Page invoices (`page`, `where`, `Statuses`) |
-| `invoice_update` | POST | `/Invoices` | Update invoice |
-| `payment_create` | PUT | `/Payments` | Allocate payment to invoice (**amount only**, no PAN) |
-| `trigger` | inbound | Xero webhooks POST | HMAC `x-xero-signature`; Intent to Receive |
+Input port: input
+This port is required for the HTTP calls. Send one object. Do not put the token on this port.
 
-Custom Connections (client credentials, partner/premium): no refresh token; token from `client_id`+`client_secret`. Tenant header optional. Requires Custom Connections purchase + app review where Xero mandates it.
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: contact_create, contact_get, contact_list, contact_update, invoice_create, invoice_get, invoice_list, invoice_update, payment_create, trigger.
 
-## Configuration parameters
+Name
+The contact name. Optional. Sent on contact_create and contact_update.
+Allowed values: text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `invoice_get` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | OAuth access token minted outside StudioQuack. Never INPUT, never logs |
-| `tenant_id` | string | yes | empty | no | Sent as `Xero-Tenant-Id` on every Accounting API call |
-| `timeout_seconds` | number | no | `25` | no | Connect + read timeout |
+EmailAddress
+The contact email. Optional. Sent on contact_create. This is personal data. Do not log it.
+Allowed values: an email address.
 
-## Ports
+ContactID
+The contact id. Optional on the port. Required for contact_get. Also sent on contact_update.
+Allowed values: the Xero contact id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | No secrets, no PAN |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No tokens |
+where
+A filter. Optional. Sent on contact_list and invoice_list.
+Allowed values: a Xero where expression. Leave it empty to skip the filter.
 
-FUNCTION ports: none.
+order
+The contact list order. Optional. Sent on contact_list.
+Allowed values: text the list accepts. Leave it empty to skip it.
 
-## Input fields (by operation)
+page
+Which page to return. Optional. Sent on contact_list and invoice_list.
+Allowed values: a number.
 
-### `operation = contact_create` | `contact_update`
+Type
+The invoice type. Optional. Sent on invoice_create and invoice_update. The port type is text.
+Allowed values: text. The node does not list a closed set here. Use the invoice type the organisation expects, such as a sales invoice or a bill, in the form Xero accepts.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contacts` | array | yes | `{ Name, EmailAddress, … }` per Accounting Contacts schema. Update includes `ContactID` |
+Contact
+The contact on the invoice. Optional. Sent on invoice_create and invoice_update. The port type is text.
+Allowed values: text that carries the contact, usually a ContactID.
 
-### `operation = contact_get`
+LineItems
+The invoice lines. Optional. Sent on invoice_create and invoice_update. The port type is text.
+Allowed values: text that carries the line list. Each line normally has a description, a quantity, and a unit amount.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `contact_id` | string | yes | ContactID UUID |
+InvoiceID
+The invoice id. Optional on the port. Required for invoice_get. Also sent on invoice_update.
+Allowed values: the Xero invoice id.
 
-### `operation = contact_list`
+Statuses
+Which invoice statuses to list. Optional. Sent on invoice_list.
+Allowed values: text, a comma-separated status list. Leave it empty to skip the filter.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Page (100/page typical) |
-| `where` | string | no | Xero `where` filter (no injection of extra query keys) |
-| `if_modified_since` | string | no | RFC 1123 / ISO for `If-Modified-Since` |
+Status
+The invoice status on an update. Optional. Sent on invoice_update and also on invoice_create when you set it.
+Allowed values: text, the status you want to set.
 
-### `operation = invoice_create` | `invoice_update`
+Invoice
+The invoice a payment applies to. Optional. Sent on payment_create. The port type is text.
+Allowed values: text that carries the invoice id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `invoices` | array | yes | `{ Type, Contact, LineItems, Date, DueDate, … }`. Type `ACCREC` or `ACCPAY`. No card fields |
+Account
+The bank account the payment uses. Optional. Sent on payment_create. The port type is text.
+Allowed values: text that carries the account code or id.
 
-### `operation = invoice_get`
+Amount
+The payment amount. Optional. Sent on payment_create.
+Allowed values: a number. This is not a card number.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `invoice_id` | string | yes | InvoiceID UUID |
+Date
+The invoice date or the payment date. Optional. Sent on invoice_create, invoice_update, and payment_create.
+Allowed values: a date in year-month-day form, such as 2026-01-15.
 
-### `operation = invoice_list`
+DueDate
+The invoice due date. Optional. Sent on invoice_create and invoice_update.
+Allowed values: a date in year-month-day form, such as 2026-02-14.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Pagination (line items on paged GETs) |
-| `where` | string | no | Filter |
-| `statuses` | string | no | e.g. `DRAFT,AUTHORISED` |
-| `if_modified_since` | string | no | Incremental |
+LineAmountTypes
+How tax sits on the line amounts. Optional. Sent on invoice_create.
+Allowed values: Exclusive, Inclusive, or NoTax.
 
-### `operation = payment_create`
+InvoiceNumber
+The invoice number. Optional. Sent on invoice_create.
+Allowed values: text, such as INV-0100.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `invoice_id` | string | yes | Invoice to allocate |
-| `account_id` | string | yes | Bank account UUID |
-| `amount` | number | yes | Payment amount (not a card number) |
-| `date` | string | no | `YYYY-MM-DD` |
-| `reference` | string | no | Processor/token reference string only |
+Reference
+A reference on the invoice or the payment. Optional. Sent on invoice_create and payment_create.
+Allowed values: text.
 
-### `operation = trigger`
+CurrencyCode
+The invoice currency. Optional. Sent on invoice_create.
+Allowed values: an ISO 4217 code, such as USD.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `raw_body` | string | yes | Exact JSON bytes |
-| `headers` | object | yes | `x-xero-signature` |
+FirstName
+The contact first name. Optional. Sent on contact_create.
+Allowed values: text.
 
-## Output fields (by operation)
+LastName
+The contact last name. Optional. Sent on contact_create.
+Allowed values: text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `contacts` | array | contact ops | Contacts payload |
-| `invoices` | array | invoice ops | Invoices payload |
-| `payments` | array | `payment_create` | Created payments |
-| `event` | object | `trigger` | `{ events[], firstEventSequence, lastEventSequence, entropy }` |
-| `error` | string | failure | No secrets |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 | Honor `Retry-After` |
+Phones
+The contact phone numbers. Optional. Sent on contact_create.
+Allowed values: a list. Each item has PhoneType and PhoneNumber. PhoneType is DEFAULT, DDI, MOBILE, or FAX.
 
-## Legal
+Addresses
+The contact addresses. Optional. Sent on contact_create.
+Allowed values: a list. Each item can include AddressType, AddressLine1, City, PostalCode, and Country. AddressType is POBOX or STREET.
 
-- Developer terms / app review: https://developer.xero.com
-- Accounting overview: https://developer.xero.com/documentation/api/accounting/overview
-- Webhooks: https://developer.xero.com/documentation/guides/webhooks/overview/
-- Expense Claims (deprecated): https://developer.xero.com/documentation/api/accounting/expenseclaims — **omit**
-- Limits: concurrent **5**, **60**/min/tenant, daily **1000** (Starter) / **5000** (Core+), app **10_000**/min. Headers `X-MinLimit-Remaining`, `X-DayLimit-Remaining`. 429 + `Retry-After`.
-- Custom Connections: AU/NZ/UK/US orgs; marketplace/partner rules. Financial PII; no PAN.
+IsCustomer
+Whether the contact is a customer. Optional. Sent on contact_create. Default false.
+Allowed values: true or false.
 
-## Implementation notes
+IsSupplier
+Whether the contact is a supplier. Optional. Sent on contact_create. Default false.
+Allowed values: true or false.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. `Authorization: Bearer`, `Accept: application/json`, `Xero-Tenant-Id: {tenant_id}`. Access token minted outside StudioQuack.
-- `trigger` is ingress (BPMN message event). Webhook signature verification is not a node config parameter.
-- Body cap **3_500_000** (Xero practical node limit ~50 objects / 3.5 MB; max request **10 MB** — cap handler at 3.5 MB). List page size 100.
-- 429 → `{ error, retry_after_seconds }` from header. 4xx → `{ error }` 240 chars, redacted.
-- Logs: operation, tenant_id present yes/no, status — never tokens.
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
+
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Xero returns a status from 200 to 299. Xero can also put a validation error in the body of a success response. Read data.
+
+http_status
+The status code from Xero.
+Allowed values: a number. The stored default before a call is 0.
+
+data
+The parsed body, or the webhook event. Contacts and invoices contain personal data. Do not write those values to a log.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. The call used when input operation is blank. Default contact_create.
+Allowed values: contact_create, contact_get, contact_list, contact_update, invoice_create, invoice_get, invoice_list, invoice_update, payment_create, trigger.
+
+Access Token
+Required. An OAuth access token minted outside this node. Sent as a bearer token. Never log it.
+Allowed values: the Xero access token. A custom connection may need partner review.
+
+Tenant Id
+Required. Sent as Xero-Tenant-Id on every call.
+Allowed values: the organisation tenant id.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means a get is missing ContactID or InvoiceID, or a payment is missing Invoice, Account, or Amount. LineAmountTypes must be Exclusive, Inclusive, or NoTax. PhoneType and AddressType must be one of the values above.
+
+AUTH_FAILED means the token was rejected, it expired, or Xero-Tenant-Id is not an organisation on that token.
+
+RATE_LIMITED means Xero asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Xero returned an error status. Read http_status and data.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

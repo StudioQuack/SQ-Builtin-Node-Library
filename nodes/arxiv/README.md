@@ -1,133 +1,178 @@
-# arXiv Search
+arXiv Search
 
-## Overview
+What this node is for
 
-In-process StudioQuack builtin (`templateId` `f809e1c3-1ca4-4888-89a0-53155478ab70`, override `SQ_TEMPLATE_ID_ARXIV`). Handler: `ArxivNode`. It searches and fetches arXiv preprints through the official [arXiv Atom API](https://info.arxiv.org/help/api/user-manual.html) at `http://export.arxiv.org/api/query` (**HTTP**, not HTTPS — that is the documented export endpoint).
+arXiv - Preprint Repository Search. Search and fetch arXiv preprints through the official Atom API at http://export.arxiv.org/api/query (HTTP, not HTTPS). Completely free: no API key, no OAuth, no configuration secret.
 
-**No authentication.** There is no API key or configuration secret. Responses are Atom XML (`application/atom+xml`) parsed in-process (namespace-aware, XXE-hardened: doctype disallowed, external entities off). Paper objects expose `abstract` (Atom `<summary>` with whitespace collapsed), not `summary`.
+How it works
 
-Provider docs: [API basics](https://info.arxiv.org/help/api/basics.html), [user manual](https://info.arxiv.org/help/api/user-manual.html), [terms of use](https://info.arxiv.org/help/api/tou.html) (attribution + rate limits), [category taxonomy](https://arxiv.org/category_taxonomy).
+Send action and the fields for that action on the input. The node calls the service and returns the result on the output. Accepted input.action values (case-sensitive): 'search', 'get_paper'. 'search' (default) requires query (alias q) and optionally wraps it as cat:{category} AND ({query}) when category is non-empty; output.query is always the original unwrapped string. 'get_paper' requires arxiv_id (single; wins) or arxiv_ids (JSON array or comma-separated string). max_results default 50, hard-capped at 100 (the node; ignore older copy that said default 10). sort_by Accepted values: 'relevance', 'lastUpdatedDate', 'submittedDate' (default relevance). sort_order Accepted values: 'descending', 'ascending' (default descending). start is a 0-based pagination offset. Each papers[] item exposes abstract (NOT summary), plus arxiv_id, title, authors, published, updated, doi, journal_ref, primary_category, categories, comment, url, pdf_url. Responses are Atom XML parsed in-process (parsed as Atom XML). arXiv rate-limits at roughly one request every 3 seconds; this node does not sleep, space calls in the workflow. Example: {"action":"search","query":"ti:\"attention is all you need\"","category":"cs.CL","max_results":5}.
 
-## Ports
+Input port: input
 
-| Port | Direction | Type | Required | Schema / flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | `inputVariables.input` (list-of-one unwraps). Fields: `action`, `query` (alias `q`), `arxiv_id`, `arxiv_ids`, `category`, `max_results`, `sort_by`, `sort_order`, `start`. Unknown keys are ignored. |
-| `output` | OUTPUT | object | yes | Success search: `{status, action, query, category, total_results, papers_returned, start, papers}`. Success get_paper: `{status, action, papers_returned, papers}`. Failure: `{error}` only. No error OUTPUT port. |
+This port is required. Send one object. One object of search or lookup parameters. Delivered as the input. The handler unwraps a one-element list. Fields: action, query (alias q), arxiv_id, arxiv_ids, category, max_results, sort_by, sort_order, start. Unknown keys are ignored. Example: {"action":"search","query":"au:hinton","max_results":10,"sort_by":"submittedDate","sort_order":"descending","start":0}.
 
-### Input fields
+action
+Which arXiv API operation to run. Accepted accepted values (case-sensitive, no aliases): 'search', 'get_paper'. 'search' (default when omitted, blank, or the string 'null') runs GET search_query/start/max_results/sortBy/sortOrder and returns papers plus total_results. 'get_paper' runs GET id_list={comma-joined ids}&max_results={len(ids)} and returns those papers. Any other string fails before the HTTP call with error 'Unknown action: {action}. Use 'search' or 'get_paper'.'. Example: 'search'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Incoming data selects `search` vs `get_paper`. On search, `query` is the corpus expression; optional `category` wraps the wire `search_query` as `cat:{category} AND ({query})` while `output.query` stays the original string. On get_paper, `arxiv_id` overwrites `arxiv_ids` to a one-element list.
+query
+Search expression for action='search'. REQUIRED for search; missing/blank/null fails with 'query is required for search action.'. Alias: the node also reads input.q when query is blank (Python query or q). Supports arXiv field prefixes: ti: (title), au: (author), abs: (abstract), cat: (category), all:, co: (comment), jr: (journal ref). Quotes and Boolean AND/OR/ANDNOT are passed through to arXiv. Ignored for get_paper. When category is also set, the HTTP search_query becomes cat:{category} AND ({query}) but output.query stays this original string. Example: 'ti:"graph neural network" AND au:kipf'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Default | Accepted values | How it is used |
-|---|---|---|---|---|---|
-| `action` | string | no | `search` | `search` \| `get_paper` (case-sensitive) | `search` → `search_query` + sort + paging. `get_paper` → `id_list`. Any other string fails with no HTTP call. |
-| `query` | string | for `search` | — | arXiv field prefixes `ti:`, `au:`, `abs:`, `cat:`, `all:`, `co:`, `jr:`; Boolean `AND`/`OR`/`ANDNOT`; quotes | Alias `q` when `query` is blank. Missing → `query is required for search action.` Ignored for `get_paper`. |
-| `category` | string | no | omitted (`output.category` then `null`) | taxonomy codes such as `cs.AI`, `cs.CL` | Search only. When non-empty, wire `search_query` is `cat:{category} AND ({query})`. Invalid codes yield zero hits, not a node error. |
-| `arxiv_id` | string | one of for `get_paper` | — | new-style (`2301.07041`, `2301.07041v2`) or old-style (`hep-ex/0307015`); no `https://arxiv.org/abs/` prefix | When non-blank, **overwrites** `arxiv_ids` to a one-element list. |
-| `arxiv_ids` | string or array | one of for `get_paper` | — | CSV string or JSON array of strings | Used when `arxiv_id` is blank. Tokens trimmed; empties dropped. Wire `id_list` is comma-joined (no spaces); `max_results=len(ids)`. |
-| `max_results` | number | no | `50` | positive int; **hard-capped at 100** | Search page size (`max_results` query param). Ignored for `get_paper` (that path sends `max_results=len(ids)`). |
-| `sort_by` | string | no | `relevance` | `relevance` \| `lastUpdatedDate` \| `submittedDate` | Wire name `sortBy`. Search only. Unknown values are forwarded. |
-| `sort_order` | string | no | `descending` | `descending` \| `ascending` | Wire name `sortOrder`. Search only. |
-| `start` | number | no | `0` | integer `>= 0` | 0-based offset (not a 1-based page). Search only. Page *k* uses `start=k*max_results`. |
+arxiv_id
+Single paper id for action='get_paper'. When this field is non-blank, it OVERWRITES arxiv_ids to a one-element list (Python: if arxiv_id: arxiv_ids = [arxiv_id]), including when arxiv_ids was already set. Accepts new-style ids ('2301.07041', '2301.07041v2') or old-style ('hep-ex/0307015'). Do not include the https://arxiv.org/abs/ prefix; the node will still parse it out of Atom on the way back. Ignored for search. Example: '1706.03762'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### Output fields
+arxiv_ids
+Batch ids for action='get_paper' when arxiv_id is absent. Designer type is string, but the node accepts either a comma-separated string OR a JSON array of strings (the node). Tokens are trimmed; empty tokens dropped. If both this and arxiv_id are empty, get_paper fails with 'arxiv_id or arxiv_ids is required for get_paper action.'. HTTP id_list is the ids joined with commas (no spaces) and max_results=len(ids). Example string: '2301.07041,1706.03762'. Example array: ["2301.07041","hep-ex/0307015"].
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | When present | Meaning |
-|---|---|---|---|
-| `status` | string | success | Exact `ok`. |
-| `action` | string | success | Echo: `search` or `get_paper`. |
-| `query` | string | search success | Original input query (not the `cat:` wrapper). |
-| `category` | string or null | search success | Echo of input `category`, or `null` when omitted. |
-| `total_results` | number | search success | OpenSearch `totalResults` (corpus size, not this page). |
-| `start` | number | search success | Echo of the requested offset. |
-| `papers_returned` | number | success | `papers.length` after dropping entries with an empty title. |
-| `papers` | array | success | Parsed Atom `<entry>` objects. |
-| `error` | string | failure | See error mapping. Never contains `helperToken`. |
+category
+Optional arXiv archive.category for action='search' only. When non-empty, the outbound search_query is wrapped as cat:{category} AND ({query}); output.category echoes this value and output.query stays unwrapped. When omitted, output.category is null. Empty string is not wrapped. Use taxonomy codes from https://arxiv.org/category_taxonomy (e.g. 'cs.AI', 'cs.CL', 'cs.LG', 'stat.ML', 'math.CO', 'physics.gen-ph', 'hep-th', 'q-bio.NC'). Not an enum in the node, invalid codes yield zero hits from arXiv, not a node error. Ignored for get_paper. Example: 'cs.CL'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Each `papers[]` item:
+max_results
+Page size for action='search'. Default: 50 (Python; not 10). Hard cap: min(max_results, 100) before the GET. Sent as the arXiv max_results query param. For get_paper this input is ignored; the node sends max_results=len(ids) instead. Combine with start for paging (page k uses start=kmax_results). Example: 25. Do not set above 100, extra is discarded.
+Optional.
+Allowed values: a number. Default is 50.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `arxiv_id` | string | Suffix after `/abs/` in Atom `<id>`, else the raw id. |
-| `title` | string | Atom `<title>` with whitespace collapsed. Empty titles are skipped. |
-| `authors` | array of string | Ordered Atom `author/name` values. |
-| `abstract` | string | Atom `<summary>` with whitespace collapsed. There is **no** `summary` field. |
-| `published` | string | Atom `<published>` (typically ISO-8601 UTC). |
-| `updated` | string | Atom `<updated>`. |
-| `doi` | string | `arxiv:doi`, or `""`. |
-| `journal_ref` | string | `arxiv:journal_ref`, or `""`. |
-| `primary_category` | string | `arxiv:primary_category/@term`. |
-| `categories` | array of string | Every Atom `<category @term>`, including primary. |
-| `comment` | string | `arxiv:comment`, or `""`. |
-| `url` | string | `https://arxiv.org/abs/{arxiv_id}`. |
-| `pdf_url` | string | Atom link `title="pdf"` href, else `https://arxiv.org/pdf/{arxiv_id}`. |
+sort_by
+ArXiv sortBy for action='search'. Accepted accepted values (case-sensitive, forwarded as sortBy): 'relevance', 'lastUpdatedDate', 'submittedDate'. Default when omitted/blank: 'relevance'. The handler does not rewrite unknown values; arXiv will reject or ignore them. Ignored for get_paper. Example: 'submittedDate'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Configuration parameters
+sort_order
+ArXiv sortOrder for action='search'. Accepted accepted values (case-sensitive, forwarded as sortOrder): 'descending', 'ascending'. Default when omitted/blank: 'descending'. The handler does not rewrite unknown values. Ignored for get_paper. Example: 'descending'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Name | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `timeout_seconds` | number | no | `30` | positive int; missing / not positive → 30 | Connect+read timeout for the single GET. On expiry: `arXiv API Error: timed out after {n}s` (or the transport timeout text). This is **not** an inter-request delay. |
+start
+Zero-based offset into the arXiv result set for action='search'. Default: 0. Sent as the start query param (not a 1-based page number). total_results in the output is the corpus size; papers_returned is this page. Example: start=50 with max_results=50 returns the second page. Ignored for get_paper.
+Optional.
+Allowed values: a number. Default is 0.
 
-No API key parameter exists.
+Output port: output
 
-## How it works
+This port is required. You receive one object. Single JSON object. Success search: {status:'ok', action:'search', query, category, total_results, papers_returned, start, papers}. Success get_paper: {status:'ok', action:'get_paper', papers_returned, papers}. papers[].abstract is the Atom summary with whitespace collapsed, there is no summary field. Example success: {"status":"ok","action":"search","query":"graph","category":null,"total_results":1200,"papers_returned":5,"start":0,"papers":[{"arxiv_id":"1706.03762","title":"Attention Is All You Need","abstract":"..."}]}. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-1. The catalog registers `ArxivNode` under `f809e1c3-1ca4-4888-89a0-53155478ab70` (or `SQ_TEMPLATE_ID_ARXIV`).
-2. `handle` defaults blank `action` to `search`, then dispatches `search` or `get_paper`.
-3. `GET http://export.arxiv.org/api/query` through the shared JDK `HttpClient` (`DataNodeSupport.get`: HTTP/1.1, redirects, request timeout, 8 MiB body cap).
-4. Headers: **`User-Agent: StudioQuack/1.0` on every call**. arXiv [asks clients to identify themselves](https://info.arxiv.org/help/api/user-manual.html); unidentified clients are often **HTTP 503**. All five data nodes send this product UA; arXiv is the one that requires it to stay available.
-5. Atom XML is parsed with a namespace-aware `DocumentBuilder` (secure processing, doctype disallowed, external entities off). If that parser rejects the document, a regex fallback recovers `<entry>` blocks when present.
-6. Pagination is `start` + `max_results` (cap 100). The node does **not** sleep between calls. arXiv asks for about **3 seconds between requests** — space invocations in the workflow. HTTP 503 appends ` | arXiv is rate-limiting. Wait 3+ seconds between requests.`
-7. Failures stay on `output.error`; `handle` never throws:
-   - `query is required for search action.`
-   - `arxiv_id or arxiv_ids is required for get_paper action.`
-   - `Unknown action: {action}. Use 'search' or 'get_paper'.`
-   - `arXiv API Error: HTTP {status} for url: {url}` (plus the 503 hint when status is 503)
-   - `arXiv API Error: timed out after {n}s` / transport text
-   - `arXiv XML Parse Error: {message}`
-   - `Error: {simpleName}: {message}`
-8. Helper logs record `arxiv start` / `done` plus `action` and `papers_returned` — never query text, never abstracts, never `helperToken`.
+status
+Present on success only.  Absent when the object is a failure ({error} only). Do not treat missing status as ok. Example: 'ok'.
+Required.
+Allowed values: ok.
 
-## Security & legal
+action
+Echo of the action that succeeded.  Present on success only. Example: 'search'.
+Optional.
+Allowed values: search or get_paper. Leave it empty when you do not need it.
 
-- No customer secret is involved. Query text and abstracts are not written to helper logs.
-- [arXiv API Terms of Use](https://info.arxiv.org/help/api/tou.html) require **attribution** when you display metadata or full text (credit arXiv and the authors; keep links to `arxiv.org`). Do not present this node’s output as an arXiv-hosted service.
-- Rate limit: roughly **one request every three seconds**. Bursting produces HTTP 503. This node does not insert delays — the workflow must space calls. Always send a descriptive User-Agent (this handler already sends `StudioQuack/1.0`).
-- XML parsing is XXE-hardened. The export endpoint is HTTP by specification; do not “upgrade” the URL to HTTPS in config (there is no base-URL parameter).
-- The customer is responsible for how preprint metadata is shown downstream (attribution, licenses on individual papers).
+query
+Present on action='search' success. The original input query (or q), NOT the cat:{category} AND (...) wrapper that was sent to arXiv. Example: 'ti:"transformer"'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-## Examples
+category
+Present on action='search' success. Echo of input.category: the string that was sent, or null when the field was omitted. Empty string is echoed as empty string. Example: 'cs.AI'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### Fielded search in a category
+papers_returned
+Count of papers[] after dropping Atom entries with an empty title. Integer. May be less than max_results (or less than id_list length) when arXiv returns fewer hits or some entries have no title. Example: 5.
+Optional.
+Allowed values: a number. Default is 0.
 
-Input:
+total_results
+Present on action='search' success. OpenSearch totalResults from the Atom feed (http://a9.com/-/spec/opensearch/1.1/), the full corpus size matching search_query, not this page. Integer; 0 when the element is missing or empty. Absent on get_paper. Use with start and max_results to page. Example: 18420.
+Optional.
+Allowed values: a number. Default is 0.
 
-```json
-{
-  "action": "search",
-  "query": "ti:\"attention is all you need\"",
-  "category": "cs.CL",
-  "max_results": 5,
-  "sort_by": "relevance",
-  "sort_order": "descending",
-  "start": 0
-}
-```
+start
+Present on action='search' success. Echo of the start offset that was requested (default 0). Absent on get_paper. Example: 0.
+Optional.
+Allowed values: a number. Default is 0.
 
-The HTTP `search_query` is `cat:cs.CL AND (ti:"attention is all you need")`. `output.query` remains `ti:"attention is all you need"`.
+papers
+Array of paper objects parsed from Atom. Empty array when the query matched nothing or every entry lacked a title. Field names match Python: use abstract, never summary. Each element: arxiv_id, title, authors[], abstract, published, updated, doi, journal_ref, primary_category, categories[], comment, url, pdf_url.
+Optional.
+Allowed values: a list. Default is an empty list.
 
-Output (shape): `{ "status": "ok", "action": "search", "query": "ti:\"attention is all you need\"", "category": "cs.CL", "total_results": 1, "papers_returned": 1, "start": 0, "papers": [ { "arxiv_id": "1706.03762v7", "title": "Attention Is All You Need", "authors": ["Ashish Vaswani", "Noam Shazeer"], "abstract": "…", "url": "https://arxiv.org/abs/1706.03762v7", "pdf_url": "https://arxiv.org/pdf/1706.03762v7" } ] }`.
+papers arxiv_id
+Part of papers. Id parsed from Atom. If the text contains '/abs/', the suffix after '/abs/' is kept (e.g. http://arxiv.org/abs/1706.03762v1 to 1706.03762v1; http://arxiv.org/abs/hep-ex/0307015 to hep-ex/0307015). Otherwise the raw id text. Example: '1706.03762v1'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### Lookup by id list
+papers title
+Part of papers. Atom with internal whitespace collapsed to single spaces (the node). Entries whose collapsed title is empty are skipped and do not appear in papers[]. Example: 'Attention Is All You Need'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Input:
+papers authors
+Part of papers. Ordered list of Atom author/name strings, trimmed. Empty array when the entry has no authors. Example: ["Ashish Vaswani","Noam Shazeer"].
+Optional.
+Allowed values: a list. Leave it empty when you do not need it.
 
-```json
-{
-  "action": "get_paper",
-  "arxiv_ids": "1706.03762,2301.07041"
-}
-```
+papers abstract
+Part of papers. Atom with whitespace collapsed. This is the abstract. There is NO summary field in the output object, Python named it abstract. Example: 'The dominant sequence transduction models are based on complex recurrent or convolutional neural networks...'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Equivalent single-id form: `{"action":"get_paper","arxiv_id":"1706.03762"}` (this overwrites any `arxiv_ids`). Success omits `query` / `category` / `total_results` / `start` and returns `papers_returned` + `papers`.
+papers published
+Part of papers. Atom timestamp as returned by arXiv (typically ISO-8601 UTC). Empty string when missing. Example: '2017-06-12T17:57:34Z'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+papers updated
+Part of papers. Atom timestamp as returned by arXiv. Empty string when missing. Example: '2023-08-02T00:00:00Z'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+papers doi
+Part of papers. arxiv:doi text in namespace http://arxiv.org/schemas/atom. Empty string when the paper has no DOI. Example: '10.5555/3295222.3295349'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+papers journal_ref
+Part of papers. arxiv:journal_ref text. Empty string when absent. Example: 'Advances in Neural Information Processing Systems 30 (2017)'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+papers primary_category
+Part of papers. arxiv:primary_category @term. Empty string when absent. Example: 'cs.CL'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+papers categories
+Part of papers. Every Atom on the entry, including the primary. Empty array when none. Example: ["cs.CL","cs.LG"].
+Optional.
+Allowed values: a list. Leave it empty when you do not need it.
+
+papers comment
+Part of papers. arxiv:comment text (page counts, conference notes). Empty string when absent. Example: '15 pages, 5 figures, NIPS 2017'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+papers url
+Part of papers. Abstract landing page, always https://arxiv.org/abs/{arxiv_id} (HTTPS abs URL, not the Atom id). Example: 'https://arxiv.org/abs/1706.03762v1'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+papers pdf_url
+Part of papers. Atom when present; otherwise https://arxiv.org/pdf/{arxiv_id}. title matching is exact 'pdf' (case-sensitive, Python). Example: 'http://arxiv.org/pdf/1706.03762v1'.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Settings
+
+Timeout (seconds)
+Connect+read timeout in seconds for the single GET to http://export.arxiv.org/api/query. Default: 30. Missing, zero, or non-positive values fall back to 30 (the shared HTTP helper requires a positive timeout). On expiry the output is {error:'arXiv API Error: timed out after {n}s'}. Keep this at or below the daemon stateful request budget (default 300s) or the sandbox is killed first. Instance-editable. Example: 30. This is not an inter-request delay, do not use it to pace arXiv's ~3s rate limit; space node invocations in the workflow instead.
+Optional.
+Allowed values: a number. Default is 30.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

@@ -1,121 +1,140 @@
-# Bird (MessageBird)
+MESSAGEBIRD
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/messagebird/`
-- **Researched:** 2026-08-20
-- **Official API:** **Bird SMS API** (`POST /v1/sms/messages` on regional hosts `https://us1.platform.bird.com` / `https://eu1.platform.bird.com`)
-- **Docs:** https://bird.com/en-us/docs/guides/sms/overview · https://bird.com/en-us/docs/guides/sms/sending-sms · https://bird.com/en-us/docs/guides/sms/migrate · https://bird.com/en-us/docs/guides/sms/migrate/connectivity-platform · https://docs.bird.com/api/channels-api · https://docs.bird.com/api/api-access/api-authorization
-- **Auth:** Bearer workspace API key (`bk_{region}_…`) — secret binding: `api_key`. (Catalog “accessKey” maps to this workspace key. Do not send `Authorization: AccessKey` at `rest.messagebird.com`.)
+What this node is for
+Bird (formerly MessageBird) via the current regional platform API. Base
+https://{platform_host} (default us1.platform.bird.com).
 
-## Scope
+How it works
+Docs: https://bird.com/en-us/docs/guides/sms/sending-sms and
+https://bird.com/en-us/docs/guides/authentication. Auth: Bearer bk_{region}_… key
+(config key access_key kept). Send is POST /v1/sms/messages with to, from, text,
+category. Legacy rest.messagebird.com + AccessKey / originator / body / recipients / GET
+/balance are retired, see README. Sender-ID and category rules vary by country. this
+node (api_spec.json). OUTPUT is {status,http_status,data} or {error}. Inbound webhooks:
+selecting the :listen operation (listen) via webhook_key ($webhookKeyRef) blocks the
+canvas INPUT port and compiles as a webhook-triggered Message Start (or binds to any
+Activity's MESSAGE Boundary Event). The host comes from the settings, because the
+definition does not fix a single address. The access_key setting is sent in the
+Authorization header as a bearer token. If timeout_seconds is empty, the call waits 25
+seconds. Each operation does one call. The public Bird SMS guide also documents batch
+send at POST /v1/sms/batches, and a free-text send needs to, from, text, and category.
+This node sends one message with POST /v1/sms/messages. Category on the public guide is
+transactional, marketing, authentication, or service. The category values on this node
+are the ones the product accepts.
 
-MessageBird **rebranded to Bird**. The historical SMS surface `https://rest.messagebird.com` (“Connectivity Platform” / MessageBird REST API, `Authorization: AccessKey`, `GET /balance`, `POST /messages`) is **legacy**. Bird’s own migration guide maps that API to **`POST /v1/sms/messages`** on `https://us1.platform.bird.com` or `https://eu1.platform.bird.com` with `Authorization: Bearer bk_{region}_…`. **This node implements that current SMS API.**
+send-sms
+Sends POST /v1/sms/messages. This call needs to, from, text, category.
 
-**Not this node:** Bird **Channels API** (`https://api.bird.com`, `POST /workspaces/{workspaceId}/channels/{channelId}/messages`, `Authorization: AccessKey`) — omnichannel CRM messaging (SMS/WhatsApp/Email). **Not** Conversations/Inbox API. Operators who need omnichannel should get a future channels node; this folder stays SMS.
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-**Do not build:** `rest.messagebird.com` (legacy); Conversations API as the SMS send path; Channels API in v1; MMS (`media_urls` is `422 SMSUnsupportedFeature` on the SMS API as of 2026-08-20); scheduled send (`scheduled_at` reserved/rejected).
+Input port: input
+This port is required. One MessageBird operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. File payloads are type file. Example:
+{"operation":"send-sms"}.
 
-**Dropped vs catalog seed:** `get-balance`. Workspace `bk_*` keys cannot call organization billing (`org:billing` is session/org-role; wallet is not a workspace SMS endpoint). Legacy `GET https://rest.messagebird.com/balance` is Connectivity Platform — **do not call it**. Low balance surfaces as HTTP **402** on send.
+operation
+Which official call to run. EXACT values: send-sms, listen. get-balance was removed (no
+SMS-key balance on platform.bird.com). listen (:listen role) is configured on the node
+via webhook_key ($webhookKeyRef) for inbound webhooks (blocks the canvas INPUT port).
+Example: first verb.
+This field is required. The default is send-sms.
+Allowed values: any text.
 
-**Added vs seed:** `get-message` — current SMS API has a read endpoint (message id `sms_…`); catalog seed omitted it.
+to
+Destinations E.164 for send-sms. Official to. Example: ["+15551234567"].
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-## Operations (`operation` config values)
+from
+Originator for send-sms. Official from. Also config default.
+This field is optional.
+Allowed values: any text.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `send-sms` | POST | `{host}/v1/sms/messages` | One SMS to one recipient. HTTP **202**. |
-| `get-message` | GET | `{host}/v1/sms/messages/{id}` | Read status, segments, cost after accept. |
-| `listen` | POST + inbound | `{host}/v1/webhooks` subscribe `sms.*`; Standard Webhooks HMAC | `sms.accepted`/`sent`/`delivered`/`failed`/`received`/… Operation on **this** node. |
+text
+SMS body for send-sms. Official text.
+This field is optional.
+Allowed values: any text.
 
-## Configuration parameters
+category
+SMS category. Typical: transactional, promotional. Also config.
+This field is optional.
+Allowed values: any text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-sms` | no | Chooses the row above. |
-| `api_key` | password | yes | — | **yes** | Workspace key `bk_us1_…` / `bk_eu1_…`. Header `Authorization: Bearer`. Must match `region`. |
-| `region` | select | yes | `us1` | no | `us1` \| `eu1`. Host `https://{region}.platform.bird.com`. |
-| `from` | string | no | — | no | Default sender: owned E.164, alphanumeric ID (1–11, at least one letter), or short code. |
-| `category` | select | no | `transactional` | no | Default free-text category: `transactional` \| `marketing` \| `authentication` \| `service`. |
-| `webhook_signing_secret` | password | `listen` | — | **yes** | Standard Webhooks secret for `webhook-signature`. |
-| `timeout_seconds` | number | no | `30` | no | Connect+read timeout. |
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Inbound
+webhook events (:listen) emit normalized event data on output. Secrets never appear.
+Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED,
+RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-## Ports
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets. |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `bk_*` keys. |
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-FUNCTION ports: none.
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Input fields (by operation)
+Settings
 
-### `operation = send-sms`
+Operation
+Default operation when INPUT omits operation. EXACT: send-sms, listen. get-balance was
+removed (no SMS-key wallet read on platform.bird.com). Selecting listen (:listen role)
+reveals webhook_key ($webhookKeyRef), blocks the canvas INPUT port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+This setting is required. The default is send-sms.
+Allowed values: send-sms (Send SMS) or listen (Listen (Incoming)), which waits for an
+inbound event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `to` | string | yes | One recipient E.164 (`+31612345678`). No recipient arrays. |
-| `from` | string | yes unless `template` | Sender. US does not accept alphanumeric IDs. |
-| `text` | string | yes unless `template` | Body. Cap **12 segments** (~1836 GSM-7 / 804 UCS-2). Bird does **not** truncate; over → 422. |
-| `category` | string | yes unless `template` | `transactional` \| `marketing` \| `authentication` \| `service`. |
-| `template` | object | no | Stored template send. Mutually exclusive with `text`/`from`/`category`. |
-| `smart_encoding` | boolean | no | `options.smart_encoding`. Default false (alters body). |
-| `tags` | object[] | no | `{ name, value }[]` max 20. Filter dimensions. |
-| `metadata` | object | no | Arbitrary JSON ≤ 2 KB; echoed on webhooks. |
-| `idempotency_key` | string | no | Header `Idempotency-Key` for safe retries. |
+Bird API key
+Stored name: access_key. Current Bird workspace key (bk_us1_… or bk_eu1_…). Header
+Authorization: Bearer. Config shortCode access_key is unchanged so existing secrets keep
+working. Legacy AccessKey values for rest.messagebird.com will 401. StudioQuack secret.
+Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
 
-Enable destination countries in Bird dashboard (default-deny). Unenabled country → `422 SMSDestinationNotEnabled`. Empty wallet → **402**.
+from (sender)
+Stored name: from. Default sender when input omits from. E.164, short code, or
+alphanumeric sender ID. Current Bird SMS field (replaces originator).
+This setting is optional.
+Allowed values: any text.
 
-Do **not** send reserved fields (`scheduled_at`, `media_urls`, …) — `422 SMSUnsupportedFeature`.
+SMS category
+Stored name: category. Default category when input omits category. Required on a
+free-text send. EXACT examples: transactional, marketing, authentication.
+This setting is required. The default is transactional.
+Allowed values: any text.
 
-### `operation = get-message`
+Platform host
+Stored name: platform_host. Regional Bird host without scheme. Must match the key
+prefix: bk_us1_ → us1.platform.bird.com; bk_eu1_ → eu1.platform.bird.com. Wrong region
+returns 421.
+This setting is required. The default is us1.platform.bird.com.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `message_id` | string | yes | `sms_…` from send. Immediate GET after 202 may 404 briefly — one short retry is OK. |
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
 
-Authentication category bodies may be returned as `**REDACTED**` on read.
+Webhook Key
+Stored name: webhook_key. Engine Webhook API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node. Keep it as a secret. Do not put it on the input.
+This setting is optional.
+Allowed values: a webhook key from this product.
 
-### `operation = listen`
-
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `start` (POST `/v1/webhooks` with event types) \| `event` (already delivered). |
-| `callback_url` | string | `start` | HTTPS StudioQuack message-event ingress. |
-| `event_types` | string[] | no | Default `sms.accepted`, `sms.sent`, `sms.delivered`, `sms.undelivered`, `sms.failed`, `sms.expired`, `sms.rejected`, `sms.received`. |
-
-Verify Standard Webhooks: HMAC-SHA256 over `{webhook-id}.{webhook-timestamp}.{raw body}`, headers `webhook-id`, `webhook-timestamp`, `webhook-signature`. Deduplicate on `webhook-id`. At-least-once, unordered.
-
-## Output fields (by operation)
-
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `error` | string | failure | Validation or `Bird SMS API Error: HTTP {code}`. |
-| `http_status` | number | HTTP error | 402 wallet, 422 validation, … |
-| `message_id` | string | send/get | `sms_…`. |
-| `message_status` | string | send/get | `accepted` on 202; later `sent`/`delivered`/… |
-| `segments` | object | get | `{ count, encoding, characters }`. |
-| `cost` | object | get after pricing | `{ amount, currency_code }` or null at accept time. |
-| `webhook_id` | string | listen `start` | Subscription id. |
-| `event` | object | listen `event` | `{ type, sms_id, to, from, text, metadata }` (text PII). |
-| `signature_valid` | boolean | listen `event` | Fail closed. |
-
-## Legal
-
-- Bird Terms of Service: https://bird.com/legal/terms-of-service
-- Privacy / DPA as published on bird.com/legal.
-- Sender-ID / 10DLC / destination allowlist are workspace configuration. US A2P needs 10DLC or verified toll-free. Marketing requires lawful consent (TCPA, ePrivacy, local telecom).
-- GDPR: destinations, bodies, metadata are personal data. `authentication` OTPs are redacted on later reads — still PII in flight.
-- Official-API-first: regional `platform.bird.com` SMS API. **Do not** call `rest.messagebird.com` for new builds.
-
-## Implementation notes
-
-- JDK HTTP only. `Authorization: Bearer {api_key}`. JSON. Host from `region` only (no user-controlled host).
-- Send success = **202**. Map to `status: ok` + `message_status: accepted`.
-- Idempotency-Key on send retries after timeout.
-- Timeouts: 30s. Do not retry non-idempotent send without the key.
-- HTTP 4xx/5xx → `{ error, http_status }` on OUTPUT. Never throw past dispatch.
-- Redact `bk_*` keys and message bodies from logs.
-- Folder name stays `messagebird` (catalog key); product name in the node label is **Bird**.
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

@@ -1,119 +1,84 @@
-# Unleashed
+UNLEASHED
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/unleashed/`
-- **Researched:** 2026-08-20
-- **Official API:** Unleashed Software REST (`https://api.unleashedsoftware.com`) — JSON or XML via `Content-Type` / `Accept`
-- **Docs:** https://apidocs.unleashedsoftware.com/ · authentication (HMAC): https://apidocs.unleashedsoftware.com/AuthenticationHelp · Products: https://apidocs.unleashedsoftware.com/Products · Sales orders: https://apidocs.unleashedsoftware.com/SalesOrders · Purchase orders: https://apidocs.unleashedsoftware.com/Purchases · Stock: https://apidocs.unleashedsoftware.com/StockOnHand · API access (account owner): https://help-unleashed.theaccessgroup.com/en/articles/11582293-unleashed-api-access
-- **Auth:** Official scheme is `api_id` + HMAC-SHA256 of the query string. OfficialApiNode sends header `api-auth-id` from `api_id` only — HMAC is not applied.
+What this node is for
+This node reads one product, one sales order, one purchase order, and stock on hand from Unleashed. It is a wholesale inventory read. It does not create orders.
 
-## Scope
+How it works
+Calls go to https://api.unleashedsoftware.com. Product read is GET /Products/ and the product GUID. Sales order read is GET /SalesOrders/ and the order GUID. Purchase order read is GET /PurchaseOrders/ and the order GUID. Stock on hand is GET /StockOnHand.
 
-One node for Unleashed wholesale inventory / orders. The customer owns the Unleashed company (API id/key are **per company**, account-owner only). Prefer `application/json`.
+Unleashed documents five headers on every call: Content-Type, Accept, api-auth-id, api-auth-signature, and client-type. The signature is a Base64 HMAC-SHA256 of the query string only, using the API private key. An empty query still needs a signature of an empty string. A bad or missing signature comes back as 403.
 
-**Signature scheme (implementers):**
+This node sends the API id in api-auth-id and sends client-type. It does not compute or send api-auth-signature. That is how the node is defined. A call can fail with 403 until a signature is present, because Unleashed requires it and this node does not add it.
 
-1. Take the URL query string **without** `?` and **without** the path. Example: request `/SalesOrders?startDate=2011-01-01&endDate=2011-12-31` → sign `startDate=2011-01-01&endDate=2011-12-31`.
-2. If there is **no** query string, sign the **empty string**.
-3. HMAC-SHA256 with the Unleashed API key as the HMAC secret and UTF-8 query bytes as the message; **Base64** the digest. OfficialApiNode cannot compute this.
-4. Send headers: `api-auth-id` = `api_id`, `api-auth-signature` = Base64 HMAC, `Content-Type` and `Accept` = `application/json`, `client-type` = `{partner}/StudioQuack` (Unleashed requires `client-type`).
+There is no webhook listener on this node.
 
-Wrong signature → **403 Forbidden**.
+If the input leaves operation blank, the operation setting is used.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required. Send one object.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `product_get` | GET | `/Products/{productGuid}` or `/Products` | One product by GUID, or list/filter (`productCode`, `pageSize`, …) |
-| `sales_order_get` | GET | `/SalesOrders/{orderGuid}` or `/SalesOrders` | One SO by GUID, or list (`startDate`/`endDate`, `orderNumber`, …) |
-| `purchase_order_get` | GET | `/PurchaseOrders/{orderGuid}` or `/PurchaseOrders` | One PO by GUID, or list |
-| `stock_on_hand` | GET | `/StockOnHand` or `/StockOnHand/{productGuid}` | Warehouse quantities (`warehouseCode`, `asAtDate`, …) |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: product_get, sales_order_get, purchase_order_get, stock_on_hand.
 
-## Configuration parameters
+productGuid
+The product to read. Optional on the port. Required for product_get.
+Allowed values: the product GUID. Unleashed writes it as 36 characters with hyphens, in the form 8-4-4-4-12.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `product_get` | no | Chooses the row above |
-| `api_id` | password | yes | empty | yes | Header `api-auth-id` |
-| `client_type` | string | no | `StudioQuack/unleashed` | no | Header `client-type` (`{account_or_partner}/{app}`) |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1 s |
+orderGuid
+The order to read. Optional on the port. Required for sales_order_get and purchase_order_get.
+Allowed values: the sales order GUID or the purchase order GUID, in the same GUID form.
 
-## Ports
+warehouseCode
+Which warehouse the stock read covers. Optional. Sent on stock_on_hand.
+Allowed values: the warehouse code. Leave it empty to skip the filter.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include secrets |
+asAtDate
+The date the stock read should use. Optional. Sent on stock_on_hand.
+Allowed values: text. Leave it empty to skip the filter.
 
-FUNCTION ports: none.
+Output port: output
+You receive this object when the call succeeds. Secrets are never included.
 
-## Input fields (by operation)
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Unleashed returns a status from 200 to 299.
 
-### `operation = product_get`
+http_status
+The status code from Unleashed.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `product_guid` | string | no | If set, GET `/Products/{guid}`; else list |
-| `product_code` | string | no | List filter `productCode` |
-| `page` | number | no | Pagination page |
-| `page_size` | number | no | Default 200 |
-| `modified_since` | string | no | `YYYY-MM-DD` |
-| `include_obsolete` | boolean | no | `includeObsolete` |
+data
+The parsed body. Orders can contain a customer. Do not write those values to a log.
+Allowed values: an object.
 
-### `operation = sales_order_get`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `order_guid` | string | no | If set, GET one SO |
-| `order_number` | string | no | List filter |
-| `start_date` | string | no | `startDate` |
-| `end_date` | string | no | `endDate` |
-| `page` | number | no | Pagination |
+Operation
+Required. The call used when input operation is blank. Default product_get.
+Allowed values: product_get, sales_order_get, purchase_order_get, stock_on_hand.
 
-### `operation = purchase_order_get`
+Api Id
+Required. The Unleashed API id. Sent as api-auth-id. Never log it. This is not the private key. The private key would be used to sign the request, and this node does not send that signature.
+Allowed values: the API id from the Unleashed API access page.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `order_guid` | string | no | If set, GET one PO |
-| `order_number` | string | no | Overrides other list filters when set |
-| `start_date` | string | no | `startDate` |
-| `end_date` | string | no | `endDate` |
-| `order_status` | string | no | Parked, Placed, Complete, … |
-| `page` | number | no | Pagination |
+Client Type
+Required. Sent as the client-type header so Unleashed can identify the integration.
+Allowed values: free text. Use lowercase, no spaces, and no special characters. Keep it short, about 20 characters. Use account name, a slash, and app name for an in-house integration, or partner name, a slash, and app name when someone else built it. An example is yourcompany/studioquack.
 
-### `operation = stock_on_hand`
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `product_guid` | string | no | GET `/StockOnHand/{guid}` (optional `/AllWarehouses` via `all_warehouses`) |
-| `all_warehouses` | boolean | no | Append `/AllWarehouses` when guid set |
-| `warehouse_code` | string | no | Filter |
-| `as_at_date` | string | no | `asAtDate` `YYYY-MM-DD` |
-| `page` | number | no | List pagination |
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the API id is removed from the message.
 
-## Output fields (by operation)
+INVALID_INPUT means the GUID for that operation is missing or not a GUID.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `item` | object | single GET | Product / SO / PO / SOH object |
-| `items` | array | list | `Items` array |
-| `pagination` | object | list | `NumberOfItems`, `PageNumber`, `NumberOfPages`, `PageSize` |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status (403 = bad HMAC) |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 / 30 |
+AUTH_FAILED means Unleashed rejected the call. The usual cause is the missing api-auth-signature. Confirm the API id and client-type as well. A 403 from Unleashed means the signature check failed.
 
-## Legal
+RATE_LIMITED means Unleashed asked you to slow down.
 
-- Unleashed / The Access Group merchant terms. API credentials are account-owner scoped per company.
-- Wholesale pricing and supplier data may be confidential — do not log unit costs.
-- Official-API-first: no scrape of go.unleashedsoftware.com. **No partial updates** on write endpoints (out of starting ops) — Unleashed overwrites omitted fields with blank.
+A name that starts with HTTP_ and a status number means Unleashed returned an error status. Read http_status.
 
-## Implementation notes
-
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Canonical query string for HMAC: same order and encoding as the actual request URL. Do not include the path. Empty query → HMAC("").
-- 403 → `{ error: "Unleashed rejected the HMAC signature or API id." }` — do not retry with the same string until query encoding is fixed.
-- Body cap **1_000_000** bytes. Timeout default 30 s. Reduce `pageSize` if requests time out.
-- Logs: operation, HTTP status, page, item counts — never secrets, signature, or cost fields.
+REQUEST_FAILED means the call did not finish, such as a timeout.

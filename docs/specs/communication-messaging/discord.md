@@ -1,190 +1,305 @@
-# Discord
+DISCORD
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md` (canonical). Also listed for discovery in `docs/catalog/social-media.md` — **do not fork a second node**. Social catalog `trigger` maps to this node’s `listen`.
-- **Folder when built:** `nodes/discord/`
-- **Researched:** 2026-08-20
-- **Official API:** Discord HTTP API **v10** (`https://discord.com/api/v10`)
-- **Docs:** https://discord.com/developers/docs/reference · Messages: https://discord.com/developers/docs/resources/message · Webhooks: https://discord.com/developers/docs/resources/webhook
-- **Auth:** `bot_token` (Bot) \| `oauth2` (Bearer) \| `webhook_url` (Incoming Webhook, **send-only**) — secret binding: `bot_token` / `webhook_url`. `listen` needs `public_key` (Ed25519) for Interactions HTTP.
+What this node is for
+Discord via the official Discord API v10. Base https://discord.com/api/v10.
 
-## Scope
+How it works
+Docs: https://discord.com/developers/docs/reference. Canonical messaging node;
+social-media.md is discovery only, same folder nodes/discord. Incoming webhooks are
+send-only (send-webhook). Supports Discord HTTP Interactions webhooks (Gateway
+WebSockets are not opened). Privileged intents required for list-members. No user-token
+selfbots. this node (api_spec.json). OUTPUT is {status,http_status,data}. Failures raise
+a BPMN error. Inbound webhooks: selecting the :listen operation (listen) via webhook_key
+($webhookKeyRef) + provider signing/verification config (public_key) blocks the canvas
+INPUT port and compiles as a webhook-triggered Message Start (or binds to any Activity's
+MESSAGE Boundary Event); selecting the :send_and_wait operation (send-and-wait) performs
+the outbound send and waits on correlationKey for the matching inbound webhook reply.
+The usual host is https://discord.com/api/v10. The bot_token setting is sent in the
+Authorization header with the prefix Bot. If timeout_seconds is empty, the call waits 25
+seconds. Each operation does one call. The public Discord create-message method is POST
+/channels/{channel_id}/messages with a bot token. This node sends the token in the
+Authorization header with the Bot prefix, and it also exposes the other operations
+listed here.
 
-Calls the **official Discord REST API v10** for messages, channels, members, and roles, plus **Incoming Webhooks** as a send-only auth mode (`send-webhook`). `listen` is **Interactions HTTP** (preferred) or the **Gateway** (WebSocket) for privileged events — never a sibling trigger node.
+send-message
+Sends POST https://discord.com/api/v10/channels/{channel_id}/messages. This call needs
+channel_id.
 
-Incoming webhooks **cannot** receive events. They only POST messages (`send-webhook`).
+send-webhook
+Sends POST https://discord.com/api/v10/webhooks/{webhook_id}/{webhook_token}. This call
+needs webhook_id, webhook_token.
 
-`send-and-wait` is **StudioQuack correlation** (send a message, wait for a reply in the same channel/thread or a component interaction) — not a Discord RPC.
+get-message
+Sends GET https://discord.com/api/v10/channels/{channel_id}/messages/{message_id}. This
+call needs channel_id, message_id.
 
-**Do not build:** user-token **selfbots** (`Authorization` of a user account), unofficial scrapers, or capturing user passwords. Discord Developer Terms and Developer Policy forbid automating user accounts.
+list-messages
+Sends GET https://discord.com/api/v10/channels/{channel_id}/messages. This call needs
+channel_id.
 
-## Operations (`operation` config values)
+delete-message
+Sends DELETE https://discord.com/api/v10/channels/{channel_id}/messages/{message_id}.
+This call needs channel_id, message_id.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `send-message` | POST | `/channels/{channel.id}/messages` | Bot/OAuth send. Multipart if `file` attachments. Max request **25 MiB**. Content ≤ 2000 chars. |
-| `send-and-wait` | POST + correlate | `/channels/{channel.id}/messages` then `listen` | Send, wait for reply/interaction. Not a Discord method. |
-| `send-webhook` | POST | `/webhooks/{id}/{token}` (`?wait=true` recommended) | Incoming webhook URL. Optional `thread_id`, `username`, `avatar_url`. Send-only. |
-| `get-message` | GET | `/channels/{channel.id}/messages/{message.id}` | One message. Needs `MESSAGE_CONTENT` privileged intent to read `content` of other users. |
-| `list-messages` | GET | `/channels/{channel.id}/messages` | `around` / `before` / `after` / `limit` 1–100. |
-| `delete-message` | DELETE | `/channels/{channel.id}/messages/{message.id}` | Delete own or Manage Messages. |
-| `add-reaction` | PUT | `/channels/{channel.id}/messages/{message.id}/reactions/{emoji}/@me` | `{emoji}` URL-encoded (`%F0%9F%91%8D` or `name:id`). |
-| `create-channel` | POST | `/guilds/{guild.id}/channels` | Guild channel (`name`, `type`, `parent_id`). |
-| `get-channel` | GET | `/channels/{channel.id}` | Channel object. |
-| `list-channels` | GET | `/guilds/{guild.id}/channels` | All guild channels. |
-| `update-channel` | PATCH | `/channels/{channel.id}` | Name, topic, nsfw, parent, rate_limit. |
-| `delete-channel` | DELETE | `/channels/{channel.id}` | Delete/close. |
-| `list-members` | GET | `/guilds/{guild.id}/members` | Requires **Server Members Intent**. `limit` ≤ 1000, `after`. |
-| `add-role` | PUT | `/guilds/{guild.id}/members/{user.id}/roles/{role.id}` | Assign role. |
-| `remove-role` | DELETE | `/guilds/{guild.id}/members/{user.id}/roles/{role.id}` | Remove role. |
-| `listen` | inbound HTTPS or Gateway | Interactions endpoint **or** Gateway `wss://gateway.discord.gg` | HTTP: verify Ed25519 `X-Signature-Ed25519` + timestamp. Gateway: identify with intents. Incoming webhooks are **not** listen. |
+add-reaction
+Sends PUT
+https://discord.com/api/v10/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me.
+This call needs channel_id, message_id, emoji.
 
-First-class but omitted from v1 (still official): pin/unpin, remove-reaction, bulk-delete, threads, scheduled events — add later on **this** node if needed. Do not create extra nodes.
+create-channel
+Sends POST https://discord.com/api/v10/guilds/{guild_id}/channels. This call needs
+guild_id, name.
 
-## Configuration parameters
+get-channel
+Sends GET https://discord.com/api/v10/channels/{channel_id}. This call needs channel_id.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `send-message` | no | Chooses the row above. |
-| `auth_type` | select | yes | `bot_token` | no | `bot_token` \| `oauth2` \| `webhook_url`. |
-| `api_base_url` | string | no | `https://discord.com/api/v10` | no | Pin **v10**. Do not omit version (Discord default version may change). |
-| `bot_token` | password | bot_token | — | **yes** | Bot token. Header `Authorization: Bot {token}`. Never a user token. |
-| `oauth_access_token` | password | oauth2 | — | **yes** | `Authorization: Bearer {token}`. |
-| `webhook_url` | password | webhook_url / `send-webhook` | — | **yes** | `https://discord.com/api/webhooks/{id}/{token}`. Treat as a password. |
-| `public_key` | string | `listen` HTTP | — | no | Hex application public key for Ed25519 verify. |
-| `application_id` | string | interactions | — | no | Application snowflake (follow-up webhooks). |
-| `default_guild_id` | string | no | — | no | Default guild for channel/member/role ops. |
-| `default_channel_id` | string | no | — | no | Default channel for message ops. |
-| `privileged_intents` | string | `listen` gateway | — | no | Comma list: `GUILD_MEMBERS`, `MESSAGE_CONTENT`. Must be enabled in the Developer Portal. |
-| `listen_mode` | select | `listen` | `interactions_http` | no | `interactions_http` \| `gateway`. Prefer HTTP. Gateway is a long-lived WebSocket — only if the daemon can host it. |
-| `send_and_wait_timeout_seconds` | number | no | `3600` | no | Correlation wait. |
-| `timeout_seconds` | number | no | `30` | no | REST timeout. |
-| `upload_timeout_seconds` | number | no | `120` | no | Multipart send. |
-| `max_upload_bytes` | number | no | `26214400` | no | 25 MiB Discord cap. |
+list-channels
+Sends GET https://discord.com/api/v10/guilds/{guild_id}/channels. This call needs
+guild_id.
 
-## Ports
+update-channel
+Sends PATCH https://discord.com/api/v10/channels/{channel_id}. This call needs
+channel_id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | No tokens. Per-verb fields (`channel_id`, `content`, …). |
-| `output` | OUTPUT | object `{ status, … }` or `{ error }` | Never log content or webhook tokens. |
+delete-channel
+Sends DELETE https://discord.com/api/v10/channels/{channel_id}. This call needs
+channel_id.
 
-FUNCTION ports: none.
+list-members
+Sends GET https://discord.com/api/v10/guilds/{guild_id}/members. This call needs
+guild_id.
 
-## Input fields (by operation)
+add-role
+Sends PUT
+https://discord.com/api/v10/guilds/{guild_id}/members/{user_id}/roles/{role_id}. This
+call needs guild_id, user_id, role_id.
 
-### `operation = send-message` / `send-and-wait`
+remove-role
+Sends DELETE
+https://discord.com/api/v10/guilds/{guild_id}/members/{user_id}/roles/{role_id}. This
+call needs guild_id, user_id, role_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `channel_id` | string | if config blank | Channel snowflake. |
-| `content` | string | if no embeds/files | ≤ 2000 chars. |
-| `embeds` | object | no | Up to 10 embed objects (JSON). |
-| `tts` | boolean | no | Needs `SEND_TTS_MESSAGES`. |
-| `message_reference_id` | string | no | Reply to this message id. |
-| `allowed_mentions` | object | no | Discord allowed_mentions. Default parse none of `@everyone` if omitted — **implementer: default `{ parse: [] }`** to avoid accidental pings. |
-| `attachments` | file[] | no | Platform ref-ids → multipart `files[n]`. |
-| `components` | object | no | Buttons/selects (for send-and-wait). |
-| `correlation_timeout_seconds` | number | send-and-wait | Override wait. |
+send-and-wait
+send-and-wait waits for an inbound event. It does not send an outbound HTTP call. Use it
+when the workflow should start or resume from that event.
 
-### `operation = send-webhook`
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `content` | string | if no embeds/files | ≤ 2000. |
-| `username` | string | no | Override webhook name. |
-| `avatar_url` | string | no | Override avatar. |
-| `thread_id` | string | no | Query `thread_id`. |
-| `thread_name` | string | no | Forum post name (mutually exclusive with `thread_id`). |
-| `embeds` | object | no | Embeds. |
-| `attachments` | file[] | no | Multipart. |
-| `wait` | boolean | no | Default **true** so OUTPUT includes the message object. |
+Input port: input
+This port is required. One Discord operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. Example: {"operation":"send-message"}.
 
-### `operation = get-message` / `delete-message` / `add-reaction`
+operation
+Which official call to run. EXACT values: send-message, send-webhook, get-message,
+list-messages, delete-message, add-reaction, create-channel, get-channel, list-channels,
+update-channel, delete-channel, list-members, add-role, remove-role, send-and-wait,
+listen. listen (:listen role) is configured on the node via webhook_key ($webhookKeyRef)
+for inbound webhooks (blocks the canvas INPUT port); send-and-wait (:send_and_wait role)
+sends the outbound message and waits on correlationKey for the matching inbound webhook
+reply. Example: first verb.
+This field is required. The default is send-message.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `channel_id` | string | yes | Channel. |
-| `message_id` | string | yes | Message. |
-| `emoji` | string | add-reaction | Unicode or `name:id`. |
+channel_id
+Snowflake channel id. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = list-messages`
+message_id
+Snowflake message id. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `channel_id` | string | yes | Channel. |
-| `limit` | number | no | 1–100; default 50. |
-| `before` / `after` / `around` | string | no | Message snowflake cursors (only one). |
+guild_id
+Snowflake guild id. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### Channel ops
+user_id
+Snowflake user id for role ops. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `guild_id` | string | create/list | Guild. |
-| `channel_id` | string | get/update/delete | Channel. |
-| `name` | string | create; update optional | 1–100 chars. |
-| `type` | number | create, no | 0 GUILD_TEXT, 2 VOICE, 4 CATEGORY, 5 ANNOUNCEMENT, 13 STAGE, 15 FORUM (Discord channel types). |
-| `parent_id` | string | no | Category. |
-| `topic` | string | update, no | Topic. |
-| `nsfw` | boolean | no | NSFW flag. |
-| `rate_limit_per_user` | number | no | Slowmode seconds. |
+role_id
+Snowflake role id. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### Members / roles
+webhook_id
+Incoming webhook id (send-webhook only). Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `guild_id` | string | yes | Guild. |
-| `user_id` | string | add/remove-role | Member. |
-| `role_id` | string | add/remove-role | Role. |
-| `limit` | number | list-members | 1–1000; default 1. |
-| `after` | string | list-members | User snowflake cursor. |
+webhook_token
+Incoming webhook token. Treat as secret if supplied per invoke; prefer config. Purpose:
+operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-### `operation = listen`
+content
+Message text for send-message / send-webhook. Official Discord content (not a generic
+blob). Max 2000. Example: Hello.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `event` (inbound already verified). |
-| `interaction_respond` | boolean | no | Default true: ACK `PING` with `{ type: 1 }` (PONG) and ACK component/slash with type 5 (deferred) or 4 (message) as configured. |
+emoji
+URL-encoded emoji for add-reaction (name:id or unicode). Purpose: operation input. Omit
+when unused.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+embeds
+Discord embed objects for send-message / send-webhook.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok`. |
-| `error` | string | failure | `Discord API Error: HTTP {code}` or Discord JSON `message`. No tokens. |
-| `http_status` | number | HTTP error | Including 429. |
-| `retry_after` | number | 429 | Seconds from Discord body. |
-| `message_id` | string | send/get | Snowflake. |
-| `channel_id` | string | send/get/channel | Channel. |
-| `guild_id` | string | guild ops | Guild. |
-| `content` | string | get | Message text (PII — do not log). |
-| `attachments` | array | get | `{ id, filename, size, url }` — if downloading, use `file` ref-ids, never put bytes on OUTPUT. |
-| `file` | file | when downloading an attachment | Optional follow-up: GET Discord CDN with bot auth if required → file store. v1: metadata URLs only unless `download_attachments=true` on get-message. |
-| `messages` | array | list-messages | Slim `{ id, author_id, timestamp, type }`. |
-| `channels` | array | list-channels | `{ id, name, type, parent_id }`. |
-| `members` | array | list-members | `{ user_id, nick, roles }`. |
-| `channel` | object | create/get/update | Channel resource (ids/names). |
-| `reply_message_id` | string | send-and-wait | Correlated reply. |
-| `event` | object | listen | `{ type, channel_id, user_id, message_id, custom_id }` for interactions/gateway. |
+sticker_ids
+Request-body parameter sticker_ids for operation: send-message.
+This field is optional.
+Allowed values: a list.
 
-## Legal
+message_reference
+send-message reply reference {message_id, channel_id, guild_id, fail_if_not_exists}.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-- Discord Developer Terms of Service: https://support-dev.discord.com/hc/en-us/articles/8562894815383-Discord-Developer-Terms-of-Service
-- Discord Developer Policy (Developer Portal / policy pages linked from Terms). **Selfbots and user-account automation are forbidden.**
-- Rate limits: per-route buckets; global 50 req/s typical. Honor `X-RateLimit-*` and 429 `retry_after`. https://discord.com/developers/docs/topics/rate-limits
-- Message content of other users requires the privileged **MESSAGE CONTENT** intent and Discord approval over 100 guilds.
-- Guild member lists require **SERVER MEMBERS INTENT**.
-- Messages and member lists are personal data. Webhook URLs are secrets (channel write access).
-- Cross-ref: discovery row in `docs/catalog/social-media.md` is the **same** node. Catalog leftover wording about a missing trigger means: use `listen` on this node (gateway or interactions), not a second Discord node.
+username
+Request-body parameter username for operation: send-webhook.
+This field is optional.
+Allowed values: any text.
 
-## Implementation notes
+avatar_url
+Request-body parameter avatar_url for operation: send-webhook.
+This field is optional.
+Allowed values: any text.
 
-- JDK HTTP. Path prefix `/api/v10`. `User-Agent` must identify the operator app (Discord asks for a proper UA).
-- Attachments: multipart/form-data `payload_json` + `files[n]`; source bytes from file store.
-- Timeouts: 30s JSON, 120s multipart. Size cap 25 MiB.
-- Retry: 429/502/503 with `retry_after`; max 4; no retry on 401/403/404.
-- Interactions HTTP: verify Ed25519 over `timestamp + raw_body` using `public_key`. Invalid signature → 401 and drop. PING (`type: 1`) → `{ "type": 1 }` within Discord’s timeout (~3s).
-- Gateway `listen`: identify, heartbeat, resume. Privileged intents as configured. This is heavier than HTTP; document operator cost.
-- Incoming webhook `send-webhook` must not require a bot token.
-- HTTP 4xx/5xx → `{ error }` on OUTPUT; never throw past dispatch.
-- Logs: route, status, sizes. Never log bot tokens, webhook tokens, message `content`, or file bytes.
+around
+Query-string parameter around for operation: list-messages.
+This field is optional.
+Allowed values: any text.
+
+before
+Query-string parameter before for operation: list-messages.
+This field is optional.
+Allowed values: any text.
+
+after
+Query-string parameter after for operations: list-messages, list-members.
+This field is optional.
+Allowed values: any text.
+
+limit
+Query-string parameter limit for operations: list-messages, list-members.
+This field is optional.
+Allowed values: a number.
+
+name
+Request-body parameter name for operations: create-channel, update-channel. Required by:
+create-channel.
+This field is optional.
+Allowed values: any text.
+
+type
+Request-body parameter type for operation: create-channel.
+This field is optional.
+Allowed values: any text.
+
+parent_id
+Request-body parameter parent_id for operations: create-channel, update-channel.
+This field is optional.
+Allowed values: any text.
+
+topic
+Request-body parameter topic for operations: create-channel, update-channel.
+This field is optional.
+Allowed values: any text.
+
+tts
+send-message / send-webhook tts.
+This field is optional. The default is false.
+Allowed values: yes or no.
+
+flags
+send-message flags bitfield (e.g. 4096 suppress notifications).
+This field is optional. The default is 0.
+Allowed values: a number.
+
+nonce
+send-message nonce for idempotency.
+This field is optional.
+Allowed values: any text.
+
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Inbound
+webhook events (:listen) and matched webhook replies (:send_and_wait) emit normalized
+event data on output. Secrets never appear. Errors raise a BPMN error for the error
+boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED);
+secrets are redacted.
+
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
+
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
+
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+Settings
+
+Operation
+Default operation when INPUT omits operation. EXACT: send-message, send-webhook,
+get-message, list-messages, delete-message, add-reaction, create-channel, get-channel,
+list-channels, update-channel, delete-channel, list-members, add-role, remove-role,
+send-and-wait, listen. Selecting listen (:listen role) reveals webhook_key
+($webhookKeyRef) and provider verification fields (public_key), blocks the canvas INPUT
+port, and compiles as a webhook-triggered Message Start or Activity MESSAGE Boundary
+Event; selecting send-and-wait (:send_and_wait role) reveals the same webhook fields,
+sends the outbound message, and waits on correlationKey for the matching inbound webhook
+reply.
+This setting is required. The default is send-message.
+Allowed values: send-message (Send Message), send-webhook (Send Webhook), get-message
+(Get Message), list-messages (List Messages), delete-message (Delete Message),
+add-reaction (Add Reaction), create-channel (Create Channel), get-channel (Get Channel),
+list-channels (List Channels), update-channel (Update Channel), delete-channel (Delete
+Channel), list-members (List Members), add-role (Add Role), remove-role (Remove Role),
+send-and-wait (Send & Wait), or listen (Listen (Incoming)), which waits for an inbound
+event.
+
+Bot token
+Stored name: bot_token. Discord bot token. Sent as Authorization: Bot <token>.
+StudioQuack secret. Never a user/selfbot token. Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
+
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
+
+Webhook Key
+Stored name: webhook_key. Engine Webhook API Key binding ($webhookKeyRef) routing
+inbound HTTP webhooks to this node. Keep it as a secret. Do not put it on the input.
+This setting is optional.
+Allowed values: a webhook key from this product.
+
+Application Public Key (Ed25519 Hex)
+Stored name: public_key. Discord Application Public Key (64-char hex) for Ed25519
+verification of X-Signature-Ed25519 + X-Signature-Timestamp on HTTP Interactions.
+This setting is optional.
+Allowed values: any text.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

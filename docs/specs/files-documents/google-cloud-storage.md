@@ -1,195 +1,148 @@
-# Google Cloud Storage
+GOOGLE CLOUD STORAGE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/files-documents.md`
-- **Folder when built:** `nodes/google-cloud-storage/`
-- **Researched:** 2026-08-20
-- **Official API:** Cloud Storage JSON API **v1**
-- **Docs:** [JSON API overview](https://cloud.google.com/storage/docs/json_api) · [v1 methods](https://cloud.google.com/storage/docs/json_api/v1) · [objects.insert](https://cloud.google.com/storage/docs/json_api/v1/objects/insert) · [objects.get](https://cloud.google.com/storage/docs/json_api/v1/objects/get) · [OAuth scopes](https://cloud.google.com/storage/docs/oauth-scopes) · [Uniform bucket-level access](https://cloud.google.com/storage/docs/using-uniform-bucket-level-access) · [Quotas](https://cloud.google.com/storage/quotas) · [Request rates](https://cloud.google.com/storage/docs/request-rate)
-- **Auth:** Bearer `access_token` minted outside StudioQuack. **No Google Cloud client SDK.**
+What this node is for
+This node creates, reads, lists, updates, and deletes buckets, and creates, reads, lists, updates, and deletes objects, through the Cloud Storage JSON API v1. The token is minted outside this node. The caller needs the IAM permission for that call.
 
-JSON metadata host: `https://storage.googleapis.com/storage/v1`. Uploads: `https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o`. Downloads of bytes: same objects.get URL with `alt=media`.
+How it works
+Calls go to https://storage.googleapis.com/storage/v1. The token is sent as a bearer token. Bucket create is POST /b with a project query. Bucket list is GET /b with the project. Bucket get and delete use /b/ and the bucket. Bucket update is PATCH on that path.
 
-## Scope
+Object list is GET /b/ and the bucket /o. Object get is GET /b/ and the bucket /o/ and the object name. Send alt media on get when you want the bytes rather than the metadata. Object delete is DELETE on that path. Object update is PATCH of contentType and metadata.
 
-One node for Google Cloud Storage. Catalog verbs map 1:1 onto JSON API **Buckets** and **Objects** methods (insert/get/list/patch/delete). Hierarchical-namespace **Folders** / **ManagedFolders** APIs are **not** catalog operations — do not build them here.
+Object create is the exception to read carefully. The Cloud Storage insert page says the upload address is https://storage.googleapis.com/upload/storage/v1/b/ and the bucket /o, and that uploadType media sends only the object bytes. It also says a metadata-only request is not allowed. This node does not call that upload host. It posts to https://storage.googleapis.com/storage/v1/b/ and the bucket /o, with uploadType and name on the query, and a JSON body of name, contentType, and metadata. There is no file field. The node only accepts uploadType media. That is how the node is defined, and it does not match a data upload on the insert page.
 
-**Uniform bucket-level access:** when `iamConfiguration.uniformBucketLevelAccess.enabled` is true, ACL query params (`predefinedAcl`, object `acl[]`) fail with HTTP 400. Prefer IAM on the bucket; do not send ACL bodies.
+If the input leaves operation blank, the operation setting is used. A blank project uses the project setting. A blank bucket uses the bucket setting.
 
-**CMEK:** object insert may set `kmsKeyName` (Cloud KMS resource name). Customer-managed keys stay in the customer’s KMS project; this node only passes the name. CSEK (`X-Goog-Encryption-Key`) is optional and a secret — never log it.
+There is no webhook listener.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required. Send one object. Do not put the token on this port.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `bucket_create` | POST | `/b?project={project}` | Buckets.insert. JSON body `{ name, location, storageClass, iamConfiguration }`. |
-| `bucket_delete` | DELETE | `/b/{bucket}` | Empty bucket only. |
-| `bucket_get` | GET | `/b/{bucket}` | Bucket metadata. |
-| `bucket_list` | GET | `/b?project={project}` | Buckets.list. |
-| `bucket_update` | PATCH | `/b/{bucket}` | Partial metadata (prefer PATCH over PUT replace-all). |
-| `object_create` | POST | `https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o` | objects.insert (`uploadType=media` or `multipart`). |
-| `object_delete` | DELETE | `/b/{bucket}/o/{object}` | Path-encode object name. |
-| `object_get` | GET | `/b/{bucket}/o/{object}` | Metadata (default) or bytes with `?alt=media`. |
-| `object_list` | GET | `/b/{bucket}/o` | prefix / delimiter / pageToken. |
-| `object_update` | PATCH | `/b/{bucket}/o/{object}` | Metadata only (not bytes). |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: bucket_create, bucket_delete, bucket_get, bucket_list, bucket_update, object_create, object_delete, object_get, object_list, object_update.
 
-## Configuration parameters
+name
+The bucket name on bucket_create, or the object name on object_create. Optional on the port. Required for object_create. Bucket create sends it in the body.
+Allowed values: a bucket name or an object name.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `object_list` | no | Chooses the row above |
-| `access_token` | password | yes | | **yes** | OAuth access token minted outside StudioQuack |
-| `bucket` | string | most ops | | no | Default bucket |
-| `location` | string | no | | no | Default create location (`US`, `EU`, `us-central1`, …) |
-| `uniform_bucket_level_access` | boolean | no | `true` | no | Set on `bucket_create` / `bucket_update` |
-| `timeout_seconds` | number | no | `60` | no | Per-request |
-| `max_retries` | number | no | `3` | no | 429/500/503 |
+bucket
+The bucket. Optional on the port. Required for bucket delete, get, and update, and for every object call. A blank input uses the bucket setting.
+Allowed values: the bucket name.
 
-File payloads use type `file` (platform ref-id), never inline bytes.
+project
+The project id or number. Optional on the port. Required for bucket_create and bucket_list. A blank input uses the project setting. Also sent as a query on bucket_list together with pageToken, prefix, and maxResults when those are set.
+Allowed values: the GCP project id or number.
 
-## Ports
+location
+Where the bucket lives. Optional. Sent on bucket_create and bucket_update.
+Allowed values: a location name the API accepts, such as a region.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No secrets, no key JSON, no bytes |
+storageClass
+The bucket storage class. Optional. Sent on bucket_create and bucket_update.
+Allowed values: text the API accepts for storageClass.
 
-FUNCTION ports: none.
+pageToken
+The next page. Optional. Sent on bucket_list and object_list.
+Allowed values: the token from the previous list. Leave it empty for the first page.
 
-## Input fields (by operation)
+iamConfiguration
+Bucket IAM settings on an update. Optional. The port type is text. Sent on bucket_update.
+Allowed values: text that carries the IAM configuration object. Uniform bucket-level access is set here when you need it.
 
-### `operation = bucket_create`
+uploadType
+How object_create should upload. Optional. The node default is media, and media is the only value it accepts. Sent as a query on object_create.
+Allowed values: media. The insert page also documents multipart and resumable. This node does not send those.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bucket` | string | yes | Globally unique name |
-| `project_id` | string | yes | Query `project` |
-| `location` | string | no | e.g. `US`, `europe-west1` |
-| `storage_class` | string | no | `STANDARD`, `NEARLINE`, `COLDLINE`, `ARCHIVE` |
-| `uniform_bucket_level_access` | boolean | no | `iamConfiguration.uniformBucketLevelAccess.enabled` |
-| `versioning_enabled` | boolean | no | `versioning.enabled` |
+object
+The object name in the path. Optional on the port. Required for object_delete, object_get, and object_update.
+Allowed values: the object name. Encode it the way the JSON API expects when the name contains a slash.
 
-### `operation = bucket_delete` / `bucket_get`
+alt
+What object_get returns. Optional. Sent on object_get.
+Allowed values: text. Send media to download the bytes. Leave it empty to get object metadata.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bucket` | string | yes | |
+prefix
+Only names that begin with this text. Optional. Sent on object_list. Also sent on bucket_list when set.
+Allowed values: text.
 
-### `operation = bucket_list`
+delimiter
+How to group object names. Optional. Sent on object_list.
+Allowed values: text. A slash groups one level of prefixes.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `project_id` | string | yes | |
-| `prefix` | string | no | Bucket-name prefix |
-| `page_token` | string | no | |
-| `max_results` | number | no | Page size |
+maxResults
+How many object names to return. Optional. The port type is text. Sent on object_list, and on bucket_list when set.
+Allowed values: a number written as text.
 
-### `operation = bucket_update`
+contentType
+The object content type. Optional. Sent on object_update, and on object_create in the body and as a query when set.
+Allowed values: a content type, such as application/pdf.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bucket` | string | yes | |
-| `storage_class` | string | no | |
-| `uniform_bucket_level_access` | boolean | no | PATCH `iamConfiguration` |
-| `versioning_enabled` | boolean | no | |
-| `labels` | object | no | String map |
-| `default_kms_key_name` | string | no | Bucket default CMEK (`encryption.defaultKmsKeyName`) |
+metadata
+Custom object metadata. Optional. Sent on object_update and object_create.
+Allowed values: an object of keys and values.
 
-### `operation = object_create`
+startOffset
+Where an object list starts. Optional. Sent on object_list.
+Allowed values: text. Names that sort at or after this value are included.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bucket` | string | yes | |
-| `name` | string | yes | Object name (query `name` or multipart metadata) |
-| `file` | **file** | yes | Platform ref-id; stream. Never base64 as stored type. |
-| `content_type` | string | no | Companion MIME |
-| `filename` | string | no | Companion only |
-| `cache_control` | string | no | Metadata |
-| `metadata` | object | no | Custom key/value (`metadata`) |
-| `kms_key_name` | string | no | CMEK: `projects/…/locations/…/keyRings/…/cryptoKeys/…` |
-| `if_generation_match` | string | no | `"0"` = create only if absent |
-| `upload_type` | select (`media` / `multipart` / `resumable`) | no | `media` if no metadata; `multipart` if metadata; `resumable` if size ≥ 5 MiB or unknown |
+endOffset
+Where an object list stops. Optional. Sent on object_list.
+Allowed values: text. Names that sort before this value are included.
 
-Simple `uploadType=media`: `POST …/upload/storage/v1/b/{bucket}/o?uploadType=media&name={name}` with `Content-Type` of the file. Multipart: RFC 2387 related with JSON metadata part + media part. Resumable: initial POST `uploadType=resumable` then PUT session URI (follow `Location`; host may be `storage.googleapis.com`). Max object size **5 TiB**.
+matchGlob
+A name pattern for the object list. Optional. Sent on object_list.
+Allowed values: a glob the list API accepts. Do not rely on this node to upload the object. This field only filters the list.
 
-### `operation = object_delete`
+Output port: output
+You receive this object when the call succeeds. Secrets are never included.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bucket` | string | yes | |
-| `name` | string | yes | Path-encode |
-| `generation` | string | no | Delete a generation |
+status
+Whether the call succeeded. This field is required on the port.
+Allowed values: the exact word ok.
 
-### `operation = object_get`
+http_status
+The status code from Cloud Storage.
+Allowed values: a number. The stored default before a call is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bucket` | string | yes | |
-| `name` | string | yes | |
-| `alt` | select (`json` / `media`) | no | `json` = metadata; `media` = bytes → OUTPUT `file` |
-| `generation` | string | no | |
-| `range` | string | no | HTTP `Range` (media only) |
+data
+The parsed body. An object get with alt media may put bytes here or on file, depending on the response.
+Allowed values: an object.
 
-### `operation = object_list`
+file
+Bytes when the call returns a file. Optional.
+Allowed values: a file reference. The bytes are not stored inline in this field.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bucket` | string | yes | |
-| `prefix` | string | no | |
-| `delimiter` | string | no | `/` for “folders” |
-| `page_token` | string | no | |
-| `max_results` | number | no | |
-| `versions` | boolean | no | List generations |
+Settings
 
-### `operation = object_update`
+Operation
+Required. The call used when input operation is blank. Default bucket_create.
+Allowed values: bucket_create, bucket_delete, bucket_get, bucket_list, bucket_update, object_create, object_delete, object_get, object_list, object_update.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `bucket` | string | yes | |
-| `name` | string | yes | |
-| `content_type` | string | no | |
-| `metadata` | object | no | Replace custom metadata keys sent |
-| `cache_control` | string | no | |
-| `event_based_hold` | boolean | no | |
-| `temporary_hold` | boolean | no | |
+Access Token
+Required. An OAuth access token minted outside this node. Sent as a bearer token. Never log it. The identity needs storage.objects.create to insert an object, and storage.objects.delete to overwrite one. Bucket calls need the matching bucket permissions.
+Allowed values: a token that can call Cloud Storage.
 
-Does not rewrite object bytes. To replace data, use `object_create` (overwrite) with `ifGenerationMatch` as needed.
+GCP project
+Optional. Used when the input project is empty, for bucket_create and bucket_list.
+Allowed values: the project id or number, or empty.
 
-## Output fields (by operation)
+Default bucket
+Optional. Used when the input bucket is empty.
+Allowed values: a bucket name, or empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `error` | object | failure | `{ code, message, http_status }` from JSON `error` |
-| `bucket` | object | bucket get/create/update | Metadata (no IAM policy secrets) |
-| `buckets` | list | `bucket_list` | `{ name, location, storageClass, timeCreated }[]` |
-| `next_page_token` | string | list | |
-| `object` | object | object create/update/get-json | `{ name, bucket, generation, size, contentType, md5Hash, crc32c, kmsKeyName, timeCreated }` |
-| `items` | list | `object_list` | Object metadata rows |
-| `prefixes` | list | list + delimiter | |
-| `file` | **file** | `object_get` + `alt=media` | Platform ref-id |
-| `filename` | string | media get | Companion |
-| `mime_type` | string | media get | |
-| `size` | number | media get | |
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 60.
+Allowed values: a number of seconds.
 
-## Legal
+When the call fails
+Success sets status to ok. A failure raises an error the workflow can catch, and the token is removed from the message.
 
-- [Google Cloud Terms of Service](https://cloud.google.com/terms)
-- [Google APIs Terms of Service](https://developers.google.com/terms)
-- [Data Processing](https://cloud.google.com/terms/data-processing-addendum) (customer ↔ Google)
-- Operator holds the GCP project and accepts Google terms. Object bytes leave the daemon to Google in the bucket location. PHI/health data requires an appropriate Google Cloud BAA/HIPAA configuration — not this node’s contract.
-- **Residency:** choose `location` on create; this node does not move buckets (`buckets.relocate` is out of catalog).
-- Official-API-first: JSON API v1 only (not XML API, not console).
-- **Rates (published):** ~1000 object writes/s and ~5000 object reads/s initial per bucket (auto-scales; ramp if bursting). JSON batch payload &lt; 10 MiB. Object max **5 TiB**. Name/metadata size limits per quotas page.
+INVALID_INPUT means project, bucket, name, or object is missing, or uploadType is not media.
 
-## Implementation notes
+AUTH_FAILED means the token was rejected or the identity lacks the IAM permission. Object create on the insert page needs storage.objects.create.
 
-- **JDK HTTP only.** Service account: RS256 JWT (`iss`=`client_email`, `scope`, `aud`=`https://oauth2.googleapis.com/token`, `exp` ≤ 1h) then `POST https://oauth2.googleapis.com/token` `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`. OAuth2: `refresh_token` grant to the same token endpoint. Header `Authorization: Bearer {access_token}`.
-- **Encoding:** object names in the path must be percent-encoded (including `/` as `%2F`) per [Encoding URI path parts](https://cloud.google.com/storage/docs/request-endpoints#encoding).
-- **Streaming:** `file` ref → stream for insert; `alt=media` response → file store. Never buffer 5 TiB in heap; use resumable for large/unknown size.
-- **Retries:** honor `Retry-After`; backoff on 429/500/502/503. GCS recommends truncated exponential backoff. Retry resumable PUTs from the last committed offset (query status with `Content-Range: bytes */*`).
-- **Timeouts:** connect ≤ 10s; read = `timeout_seconds` per chunk on resumable.
-- **Errors:** JSON `{ error: { code, message, status } }` → OUTPUT `{ error }`. Never throw past dispatch. Never echo `private_key`.
-- **Uniform ACL:** if insert/update includes `predefinedAcl` and the bucket is uniform, map 400 to a clear error: disable ACL fields.
-- **CMEK:** pass `kmsKeyName` only; do not call Cloud KMS except GCS’s own use of the key. CSEK headers are secrets.
-- **DO NOT BUILD:** XML API dual-stack as a second dialect; Folders API; storing SA JSON on INPUT; Google client libraries.
+RATE_LIMITED means Cloud Storage asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Cloud Storage returned an error status. Read http_status. A 400 on object create is likely because this node posts JSON to the JSON API host instead of posting bytes to the upload host. Use object_update when you only need to change metadata on an object that already exists.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

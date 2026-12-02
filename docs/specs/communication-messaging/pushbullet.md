@@ -1,145 +1,153 @@
-# Pushbullet
+PUSHBULLET
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/communication-messaging.md`
-- **Folder when built:** `nodes/pushbullet/`
-- **Researched:** 2026-08-20
-- **Official API:** Pushbullet HTTP API v2 + Realtime Event Stream
-- **Docs:** https://docs.pushbullet.com/ · stream https://docs.pushbullet.com/#realtime-event-stream
-- **Auth:** api_key — secret binding: `access_token` (header `Access-Token`)
+What this node is for
+Pushbullet via the official Pushbullet API v2. Base https://api.pushbullet.com/v2.
 
-## Scope
+How it works
+Docs: https://docs.pushbullet.com/. Account token sees all devices. listen = websocket
+tickle is not opened, BPMN message events for inbound pushes. this node (api_spec.json).
+OUTPUT is {status,http_status,data} or {error}. Inbound provider events are BPMN message
+events (operation listen), not a Webhook node. The usual host is
+https://api.pushbullet.com/v2. The access_token setting is sent in the Authorization
+header as a bearer token. If timeout_seconds is empty, the call waits 25 seconds. Each
+operation does one call. The public Pushbullet API creates a push at POST /v2/pushes
+with a bearer token. This node calls that API for the push operations listed here.
 
-One node for the **official Pushbullet API** at `https://api.pushbullet.com/v2`. An account **access token** (Account Settings) authenticates every call. That token sees **all devices, pushes, and chats** on the account — treat it as full-account credential, not a per-device key.
+create-push
+Sends POST https://api.pushbullet.com/v2/pushes. This call has no required input fields
+of its own.
 
-`create-push` sends note / link / file pushes. File pushes are a two-step official flow: `POST /v2/upload-request` then multipart POST to the returned `upload_url`, then `POST /v2/pushes` with `type=file`. The designer still selects only `create-push`; upload is internal. File payloads use type `file` (platform ref-id), never inline bytes on ports.
+list-pushes
+Sends GET https://api.pushbullet.com/v2/pushes. This call has no required input fields
+of its own.
 
-`listen` is **this node**, not a sibling trigger. Connect to `wss://stream.pushbullet.com/websocket/{access_token}`. Handle `nop` (keepalive ~30 s), `tickle` (then `GET /v2/pushes?modified_after=`), and ephemeral `push` (mirror / dismissal / clip — these do **not** appear on `/v2/pushes`). Prefer sending the token as a header if the client allows; the documented URL path still contains the token — never log the WebSocket URL.
+update-push
+Sends POST https://api.pushbullet.com/v2/pushes/{iden}. This call needs iden, dismissed.
 
-Do not implement devices CRUD, contacts, chats, channels admin, SMS, or ephemerals send.
+delete-push
+Sends DELETE https://api.pushbullet.com/v2/pushes/{iden}. This call needs iden.
 
-## Operations (`operation` config values)
+listen
+listen waits for an inbound event. It does not send an outbound HTTP call. Use it when
+the workflow should start or resume from that event.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `create-push` | POST | `/v2/pushes` | Send note, link, or file (upload-request first for files) |
-| `list-pushes` | GET | `/v2/pushes` | History; cursor pagination |
-| `update-push` | POST | `/v2/pushes/{iden}` | Dismiss a push (`dismissed: true`) |
-| `delete-push` | DELETE | `/v2/pushes/{iden}` | Delete one push |
-| `listen` | WebSocket | `wss://stream.pushbullet.com/websocket/{access_token}` | Tickles + ephemerals |
+Input port: input
+This port is required. One Pushbullet operation. Set operation plus the fields that
+operation needs. Do not put secrets on this port. Example: {"operation":"create-push"}.
 
-Base origin: `https://api.pushbullet.com`. POST bodies `Content-Type: application/json`.
+operation
+Which official call to run. EXACT values: create-push, list-pushes, update-push,
+delete-push, listen. listen / send-and-wait are kind:ingress, the handler does not open
+a socket; use a BPMN message start/catch/boundary event. Example: first verb.
+This field is required. The default is create-push.
+Allowed values: any text.
 
-## Configuration parameters
+type
+Push type for create-push. EXACT: note, link, file (link also needs url). Example: note.
+This field is optional.
+Allowed values: any text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `create-push` | no | Chooses the row above |
-| `access_token` | password | yes | empty | yes | Account token. Header `Access-Token`. Full account access. Never on INPUT. |
-| `timeout_seconds` | number | no | `25` | no | HTTP connect+read. Floor 1 s. Not the listen idle window |
-| `listen_idle_seconds` | number | no | `300` | no | `listen` only: close after this idle (nop resets). Floor 30, cap 3600 |
-| `max_upload_bytes` | number | no | `26214400` | no | Cap file uploads (API advertises 26 214 400). Reject larger before upload-request |
+title
+Push title. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-## Ports
+body
+Push body. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | No token. |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo `access_token` |
+iden
+Push iden. Purpose: operation input. Omit when unused.
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none.
+url
+Link URL for create-push; required when type is link. Example:
+https://example.com/report.
+This field is optional.
+Allowed values: any text.
 
-## Input fields (by operation)
+email
+Request-body parameter email for operation: create-push.
+This field is optional.
+Allowed values: any text.
 
-### `operation = create-push`
+channel_tag
+Request-body parameter channel_tag for operation: create-push.
+This field is optional.
+Allowed values: any text.
 
-Only **one** target: omit all → broadcast to every device on the token’s account. At most one of `device_iden`, `email`, `channel_tag`, `client_iden`.
+device_iden
+Request-body parameter device_iden for operation: create-push.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `type` | string | yes | `note` \| `link` \| `file` |
-| `title` | string | no | Title (all types) |
-| `body` | string | no | Body / caption |
-| `url` | string | `type=link` | Link URL |
-| `file_name` | string | no | Override name for `type=file` (else the ref’s name) |
-| `file_type` | string | no | MIME override (else detected / `application/octet-stream`) |
-| `device_iden` | string | no | Single device target |
-| `email` | string | no | Pushbullet user if registered, else email fallback |
-| `channel_tag` | string | no | Channel the token owner must own |
-| `client_iden` | string | no | OAuth client the token owner must own |
-| `guid` | string | no | Client idempotency key |
-| `source_device_iden` | string | no | Optional sending device |
+active
+Query-string parameter active for operation: list-pushes.
+This field is optional.
+Allowed values: yes or no.
 
-### `operation = list-pushes`
+cursor
+Query-string parameter cursor for operation: list-pushes.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `modified_after` | number | no | Unix timestamp (float ok); only pushes modified after |
-| `active` | boolean | no | Default `true` (omit deleted) |
-| `cursor` | string | no | Pagination cursor |
-| `limit` | number | no | Page size (API default if omitted) |
+limit
+Query-string parameter limit for operation: list-pushes.
+This field is optional.
+Allowed values: a number.
 
-### `operation = update-push`
+dismissed
+update-push: set true to mark the push dismissed (the only field Pushbullet lets you
+update). Example: true.
+This field is optional.
+Allowed values: yes or no.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `iden` | string | yes | Push iden |
-| `dismissed` | boolean | yes | Only documented updatable field; typically `true` |
+Output port: output
+This port is required. Result object. Success: {status:'ok', http_status, data}. Ingress
+operations return a message telling the operator to use a BPMN message event. Secrets
+never appear. Errors raise a BPMN error for the error boundary event (INVALID_INPUT,
+AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are redacted.
 
-### `operation = delete-push`
+status
+Present on HTTP success. EXACT: ok.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `iden` | string | yes | Push iden |
+http_status
+Upstream HTTP status. Example: 200.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-### `operation = listen`
+data
+Parsed JSON body from the provider, or raw text if not JSON. Never contains secrets.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `modified_after` | number | no | Seed for tickle refetch; default now minus a small skew |
-| `emit_ephemerals` | boolean | no | Default `true`. When `false`, ignore stream `type=push` (mirrors/clips) |
-| `emit_tickle_pushes` | boolean | no | Default `true`. On `tickle` subtype `push`, GET `/v2/pushes?modified_after=` and emit those pushes |
+Settings
 
-`listen` is long-running on the daemon. Keepalives (`nop`) never hit OUTPUT. Each emitted event is one OUTPUT object, then the socket stays open until idle timeout, cancel, or error.
+Operation
+Default operation when INPUT omits operation. EXACT: create-push, list-pushes,
+update-push, delete-push, listen. listen/send-and-wait instruct the operator to use BPMN
+message events.
+This setting is required. The default is create-push.
+Allowed values: create-push, list-pushes, update-push, delete-push, or listen.
 
-## Output fields (by operation)
+Access token
+Stored name: access_token. Pushbullet access token. Header Authorization: Bearer.
+StudioQuack secret. Never log. Never put on INPUT.
+This setting is required.
+Allowed values: a secret value.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `iden` | string | create/update | Push iden |
-| `type` | string | create/update/listen push | `note` / `link` / `file` / ephemeral subtype |
-| `title` | string | when present | |
-| `body` | string | when present | |
-| `url` | string | link | |
-| `file_name` | string | file | |
-| `file_type` | string | file | |
-| `file_url` | string | file | Provider download URL (not a StudioQuack file ref unless the handler optionally copies — v1: pass through URL only, do not fetch into the sandbox by default) |
-| `dismissed` | boolean | update / list items | |
-| `pushes` | array | `list-pushes` | Push objects (most recently modified first) |
-| `cursor` | string | list when present | Next page |
-| `event` | string | `listen` | `tickle` \| `push` \| `pushes_sync` |
-| `subtype` | string | tickle | `push` \| `device` |
-| `push` | object | listen ephemeral | Provider `push` object |
-| `error` | string | failure | No token. HTTP 401/403: token invalid or revoked |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx | Honor `Retry-After` if present else 60 / 30 |
+Timeout (seconds)
+Stored name: timeout_seconds. Connect+read timeout for each official HTTPS call.
+Positive integer. Default 25. 0/blank → 25.
+This setting is optional. The default is 25.
+Allowed values: a number.
 
-## Legal
-
-- Terms: https://www.pushbullet.com/tos (page is JS-rendered; confirm live before ship). API docs: https://docs.pushbullet.com/
-- The access token is equivalent to the user session. Leakage exposes every device and historical pushes (titles, bodies, file URLs).
-- Push bodies, emails, and file names are personal data. Do not log them. File bytes stay in tmpfs for the upload hop only.
-- Rate limiting is not published as a fixed RPM on the docs page fetched 2026-08-20; honor 429.
-
-## Implementation notes
-
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`. JSON POST. Header `Access-Token`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`.
-- Empty token → `{ error: "Missing Pushbullet access_token." }` — no HTTP.
-- **File create:** `POST /v2/upload-request` JSON `{ file_name, file_type }` → `upload_url`, `file_url`, `file_name`, `file_type`. Multipart POST file bytes to `upload_url` (no Access-Token on the upload host unless the API says otherwise — follow the live upload-request response). Then `POST /v2/pushes` with `type=file` and those three file fields.
-- `max_upload_size` from `GET /v2/users/me` may be used to clamp; default cap 26 214 400.
-- WebSocket: JDK `HttpClient.newWebSocketBuilder()` (Java 11+). Path token must not appear in logs; redact. Reconnect is **not** inside a single invoke beyond one idle window — BPMN timers retry `listen` if the operator wants persistence.
-- On tickle `subtype=push`, GET pushes with `modified_after`; update the watermark from the newest `modified`.
-- Response cap **1_000_000** bytes on list. Timeout 25 s on REST.
-- 4xx: `{ error }` truncated body, token redacted. Do not auto-retry 4xx.
-- **Do not build:** `DELETE /v2/pushes` (delete all), `/v2/devices`, `/v2/chats`, `/v2/ephemerals` send, SMS, OAuth app flow (token-in-config is enough for v1), contacts.
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

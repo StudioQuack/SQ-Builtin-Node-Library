@@ -1,151 +1,260 @@
-# X (Twitter) Connector
+X (TWITTER) CONNECTOR
 
-In-process StudioQuack builtin (`templateId` `f534a86d-ebd3-475b-a7e9-0d8b650751b1`, env `SQ_TEMPLATE_ID_TWITTER`) for the official **X (Twitter) API v2** at `https://api.x.com/2`. Handler: `TwitterNode`. App-only Bearer for public reads; user access token from **OAuth 2.0 Authorization Code with PKCE** for DMs and writes.
+What this node is for
 
-Provider docs: [X API v2](https://docs.x.com), [pricing / pay-per-usage](https://developer.x.com/#pricing), [OAuth 2.0](https://docs.x.com/fundamentals/authentication/oauth-2-0/overview), [recent search](https://docs.x.com/x-api/posts/search/integrate/recent-search).
+Stateless X (Twitter) API v2 client for StudioQuack workflows. Speaks
+https://api.x.com/2 with either an App-only Bearer Token (public reads: user lookup,
+mentions, recent search) or a User Access Token from OAuth 2.0 Authorization Code with
+PKCE (required for DM read/write, post_tweet, and reply_tweet). New apps use
+pay-per-usage credits (no Free/Basic/Pro for new signups as of 2026-02;
+https://developer.x.com. Default action is 'stats'. Accepted values: 'sandbox' (canned
+stubs, no HTTP; default) or 'live' (real HTTPS to api.x.com). Tokens are read ONLY from
+settings (password fields). Do not put tokens on edges. input.mode may override sandbox
+or live. Reusable, attach via a FUNCTION port to any orchestrator that needs X
+read/write. Example: action='get_user', handle='studioquack', mode='sandbox' returns
+status='ok' with a stub user id 9999999. Use is subject to the X Developer Agreement and
+Policy: https://developer.x.com/en/developer-terms/agreement-and-policy.
 
-## 1. Overview
+How it works
 
-Default `mode` is **`sandbox`**: canned stubs, **zero HTTP** to X. Set `mode=live` to call `api.x.com`. Live writes (`post_tweet`, `reply_tweet`, `send_dm`) **are implemented** as real POSTs; they are not code stubs. X product access, app review, and [automation rules](https://help.x.com/en/rules-and-policies/x-automation) still apply before those endpoints work on a production app — that is a platform gate, not a missing handler.
+Set the action on the input. X (Twitter) Connector runs that action and returns the
+output fields below. Keep credentials in the settings. Choose an action on the input.
+Sandbox mode returns sample results and does not call X. Live mode calls the X API.
+Public reads can use the app-only bearer token. Direct messages, new posts, and replies
+need the user access token.
 
-| Action | Aliases | Sandbox | Live |
-|---|---|---|---|
-| `get_user` | | Stub user `id=9999999` | Bearer or user. `GET /2/users/by/username/{handle}` (`user.fields=id,name,username,description,public_metrics,verified,created_at`). Handle URL-encoded. |
-| `list_mentions` | | `min(limit, 3)` stub tweets | Bearer preferred, else user. `GET /2/users/{id}/mentions`. `max_results` clamped 5–100. `since` → `start_time`. |
-| `list_dm_events` | | One `MessageCreate` stub; `conversation_id` **not** required | **User token.** `GET /2/dm_conversations/{id}/dm_events` or `GET /2/dm_events` if id blank. |
-| `send_dm` | | Stub `dm_event_id` — **no send** | **User token.** `POST /2/dm_conversations/with/{id}/messages` `{"text"}`. |
-| `search_tweets` | `search_recent` | One stub tweet | Bearer preferred, else user. `GET /2/tweets/search/recent`. `max_results` clamped 10–100. ~7-day window unless the X tier includes more. |
-| `reply_tweet` | `reply` | Stub `tweet_id` — **no reply** | **User token.** `POST /2/tweets` with `reply.in_reply_to_tweet_id`. |
-| `post_tweet` | | Stub `tweet_id` — **no post** | **User token.** `POST /2/tweets` `{"text"}`. |
-| `stats` (default) | | Local snapshot | Same shape; `base_url` is `https://api.x.com/2`. Booleans only for tokens. |
+Input port: input
 
-Unknown action (after the live-token gate) returns the Python-shaped list including aliases:
+Send one object on this port. Do not put secrets on this port. select the action and
+supply that action's fields (handle, query, body, ids). Accepted values: 'get_user',
+'list_mentions', 'list_dm_events', 'send_dm', 'search_tweets', 'search_recent' (alias of
+search_tweets), 'reply_tweet', 'reply' (alias of reply_tweet), 'post_tweet', 'stats'.
+Omitted/blank action defaults to 'stats'. Accepted values: 'sandbox' or 'live' (any
+other non-blank string is treated as not-live / sandbox stubs). Do not put tokens on
+this port.
 
-`Unknown action '{a}'. Valid: ['get_user', 'list_dm_events', 'list_mentions', 'post_tweet', 'reply', 'reply_tweet', 'search_recent', 'search_tweets', 'send_dm', 'stats']`
+action
 
-## 2. Ports
+selects which X API v2 operation to run. Compared case-insensitively after trim; the
+echoed output.action is this requested alias (search_recent stays search_recent).
+Accepted values: 'get_user' (GET /2/users/by/username/{handle}; requires handle),
+'list_mentions' (GET /2/users/{id}/mentions; requires user_id or default_user_id),
+'list_dm_events' (GET /2/dm_conversations/{id}/dm_events or GET /2/dm_events; live
+requires user_access_token with dm.read), 'send_dm' (POST
+/2/dm_conversations/with/{recipient_id}/messages; requires recipient_id + body; live
+requires user_access_token with dm.write), 'search_tweets' (GET /2/tweets/search/recent;
+requires query), 'search_recent' (alias of search_tweets), 'reply_tweet' (POST /2/tweets
+with reply.in_reply_to_tweet_id; requires body + in_reply_to_tweet_id or tweet_id or
+parent_id; live requires user_access_token with tweet.write), 'reply' (alias of
+reply_tweet), 'post_tweet' (POST /2/tweets; requires body; live requires
+user_access_token with tweet.write), 'stats' (local capability snapshot; no HTTP).
+Unknown values return {"error":"Unknown action '{a}'. Valid: ['get_user',
+'list_dm_events', 'list_mentions', 'post_tweet', 'reply', 'reply_tweet',
+'search_recent', 'search_tweets', 'send_dm', 'stats']"} with aliases included. Default
+when omitted/blank: 'stats'. Example: 'get_user'. Required.
+Allowed values: get_user, list_mentions, and list_dm_events.
 
-Two ports. No error OUTPUT port. Failures set `output.error`. No helper-channel calls.
+mode
 
-| Port | Direction | Type | Required | Data flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | no (schema) | Previous node → `inputVariables.input`. Missing → `{}` → `action=stats`. |
-| `output` | OUTPUT | object | no (schema) | Reply key `output`. Success: `{status, action, result}`. Failure: `{error}`. Tokens never appear; `stats` may set `has_bearer` / `has_user_token` booleans only. |
+per-call override of settings.mode. Compared case-insensitively after trim. Accepted
+values: 'sandbox' (canned stubs, never calls X), 'live' (HTTPS to https://api.x.com/2
+requires bearer_token or user_access_token on configuration except for action='stats').
+Blank/omitted keeps the instance config (default 'sandbox'). Example: 'sandbox'.
+Optional.
+Allowed values: sandbox and live.
 
-### INPUT `input` schema
+handle
 
-| Field | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `action` | string | schema yes; runtime default `stats` | `stats` | Case-insensitive: table above (including aliases). Echoed as the requested alias (`search_recent` stays `search_recent`). | Dispatch. |
-| `mode` | string | no | instance config | `sandbox` \| `live`. Any other non-blank string is **not-live** (stubs), matching Python `mode != 'live'`. | Per-call override. |
-| `handle` | string | `get_user` | — | Username without `@` preferred; a leading `@` is sent as-is. URL-encoded in the path. | User lookup. |
-| `user_id` | string | `list_mentions` unless default | — | X snowflake decimal string. | Mentions target. |
-| `conversation_id` | string | live optional | sandbox: `sandbox-conv` if blank | Conversation snowflake. | DM events: specific thread vs all events. |
-| `recipient_id` | string | `send_dm` | — | User snowflake. | DM recipient. |
-| `in_reply_to_tweet_id` | string | `reply_tweet` unless alias id | — | Tweet snowflake. Fallbacks (not separate schema fields): `tweet_id`, `parent_id` — first non-blank wins. | Reply parent. |
-| `body` | string | `send_dm`, `post_tweet`, `reply_tweet` | — | UTF-8. **Whitespace preserved** (not trimmed). Empty/`null` fails. Handler does not truncate; X enforces length. | Post / DM / reply text. |
-| `query` | string | `search_tweets` / `search_recent` | — | X query syntax (`from:`, `lang:`, `-is:retweet`, …). Read with `raw()` (not trimmed). | Recent search. |
-| `since` | string | no | omitted | RFC 3339. Live `list_mentions` only → `start_time`. Ignored in sandbox and other actions. | Mentions lower bound. |
-| `limit` | number | no | `25` | Integer. Sandbox mentions: `min(limit, 3)`. Live mentions: `min(max(n,5),100)`. Live search: `min(max(n,10),100)`. Live DM events: unclamped (X may 400). | Row cap. |
+X username path segment for action='get_user' (GET /2/users/by/username/{handle}). The
+node URL-encodes this segment. Required for get_user in sandbox and live; missing/blank
+fails with Error: ValueError: handle required for get_user. Accepted values: handle
+without a leading '@' (letters, digits, underscore; encoding allows other UTF-8).
+Leading '@' is sent as-is if supplied. Example: 'studioquack'. Optional.
+Allowed values: text.
 
-### OUTPUT `output` schema
+user_id
 
-| Field | Type | When present | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok`. |
-| `action` | string | success | Echo of the requested alias. |
-| `result` | object | success | Sandbox stub or raw X v2 JSON. |
-| `error` | string | failure | Bare (missing live tokens, unknown action) or `Error: ValueError: …` / `Error: ApiException: HTTP {status}: …`. |
+numeric X user id for action='list_mentions' (GET /2/users/{id}/mentions). Required
+unless settings.default_user_id is set; missing both fails with Error: ValueError:
+user_id required (or default_user_id config). Accepted values: X snowflake id as a
+decimal string. Blank falls through to default_user_id. Example: '44196397'. Optional.
+Allowed values: text.
 
-**Sandbox `result` shapes**
+conversation_id
 
-| Action | `result` |
-|---|---|
-| `get_user` | `{mode, data:{id:"9999999", username, name:"Sandbox User"}}` |
-| `list_mentions` | `{mode, user_id, data:[{id, author_id, text}, …]}` |
-| `list_dm_events` | `{mode, conversation_id, data:[{id, event_type:MessageCreate, text, sender_id}]}` |
-| `send_dm` | `{mode, recipient_id, text, dm_event_id}` |
-| `search_tweets` / `search_recent` | `{mode, query, data:[{id, author_id, text}]}` |
-| `post_tweet` | `{mode, text, tweet_id:sandbox-tw-{epoch}}` |
-| `reply_tweet` / `reply` | `{mode, text, in_reply_to_tweet_id, tweet_id:sandbox-reply-{epoch}}` |
-| `stats` | `{mode, base_url:sandbox://x, has_bearer, has_user_token, default_user_id or null}` |
+DM conversation id for action='list_dm_events'. When set in live mode the node GET
+/2/dm_conversations/{id}/dm_events; when blank it GET /2/dm_events (all conversations).
+Sandbox does NOT require this field (result.conversation_id becomes the supplied id or
+'sandbox-conv'). Accepted values: X conversation snowflake as a decimal string, or
+blank. Example: '1234567890'. Optional.
+Allowed values: text.
 
-Live `result` is the X API JSON (user object, tweet list, DM events, create response). Live headers: `Authorization: Bearer {token}`, `Content-Type: application/json`.
+recipient_id
 
-## 3. Configuration parameters
+numeric X user id of the DM recipient for action='send_dm' (POST
+/2/dm_conversations/with/{recipient_id}/messages). Required together with body; missing
+either fails with Error: ValueError: recipient_id and body required for send_dm.
+Accepted values: X user snowflake as a decimal string. Example: '1234567'. Optional.
+Allowed values: text.
 
-| shortCode | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `mode` | string | no | `sandbox` | `sandbox` \| `live`. Other non-blank → not-live. | Instance default. `input.mode` overrides when non-blank. |
-| `bearer_token` | password | live reads unless user token | (empty) | X App-only Bearer. | `Authorization` for `get_user`, `list_mentions`, `search_tweets`. Cannot authorize DMs/writes. |
-| `user_access_token` | password | live DMs/writes | (empty) | OAuth 2 PKCE access token. Scopes: `tweet.read` `users.read` `dm.read` `dm.write` `tweet.write` `offline.access`. | DMs and posts; also usable for public reads. |
-| `timeout_seconds` | number | no | `25` | Positive integer. `≤0` / non-numeric → `25`. Unused in sandbox. | Live HTTP timeout. |
-| `default_user_id` | string | no | (empty) | User snowflake. | Fallback for `list_mentions`. Echoed on `stats` or JSON `null`. |
+in_reply_to_tweet_id
 
-Live + neither config token + `action != stats` → `bearer_token or user_access_token required for live mode.` This runs **before** the unknown-action check.
+parent post id for action='reply_tweet' or alias 'reply'. The node also accepts
+input.tweet_id or input.parent_id as fallbacks (first non-blank of in_reply_to_tweet_id,
+tweet_id, parent_id). Required together with body; missing either fails with Error:
+ValueError: body and in_reply_to_tweet_id (or tweet_id/parent_id) required for
+reply_tweet. Live POST /2/tweets sends
+{"text":body,"reply":{"in_reply_to_tweet_id":parent}}. Accepted values: tweet/post
+snowflake as a decimal string. Example: '1770000000000000000'. Optional.
+Allowed values: text.
 
-**Bearer:** [console.x.com](https://console.x.com) → Project + App → Keys and Tokens → Bearer Token. Pay-per-usage applies on v2.
+body
 
-**User token (PKCE):** enable OAuth 2.0 on the app (Read and write and Direct message), set callback + website, then authorize at `https://x.com/i/oauth2/authorize` with `code_challenge_method=S256` and exchange at `POST https://api.x.com/2/oauth2/token`. Refresh with `grant_type=refresh_token`. Bind the access token as a StudioQuack secret.
+message or post text. Required for 'send_dm' (DM text), 'post_tweet' (new post), and
+'reply_tweet'/'reply' (reply text). Missing/blank fails with the matching ValueError for
+that action. Leading/trailing whitespace is preserved. Accepted values: UTF-8 string. X
+enforces account/product limits (typically 280 characters for standard posts; DMs have
+separate policy limits), the node does not truncate. Example: 'Hello from StudioQuack'.
+Optional.
+Allowed values: text.
 
-Token preference in live: `get_user` prefers **user** token then Bearer; `list_mentions` and `search_tweets` prefer **Bearer** then user.
+query
 
-## 4. How it works
+recent-search query for action='search_tweets' or alias 'search_recent' (GET
+/2/tweets/search/recent). Required; missing/blank fails with Error: ValueError: query
+required for search_tweets. Official recent search covers about the last 7 days unless
+the X product tier includes full-archive. Accepted values: X query syntax (operators
+such as from:, to:, lang:, has:, -is:retweet, @handle, ). Example: '@studioquack
+Value -is:retweet lang:en'. Optional.
+Allowed values: text.
 
-1. **Dispatch.** `TwitterNode` under `SQ_TEMPLATE_ID_TWITTER` / `f534a86d-ebd3-475b-a7e9-0d8b650751b1`.
-2. **Cfg.** Mode from config (default `sandbox`), then `input.mode`. Tokens **only** from config password fields.
-3. **Live gate.** Missing both tokens and not `stats` → bare error. Then action must be in the alias set.
-4. **Auth headers.** `Authorization: Bearer {chosen token}` + `Content-Type: application/json`. Path segments are URL-encoded.
-5. **Pagination.** This node does not follow X `meta.next_token`. Re-invoke with `limit` / `since`; live list JSON may include `meta` for a downstream node.
-6. **Errors.** `handle` never throws. `InterruptedException` restores the interrupt flag. Validation → `Error: ValueError: …`. HTTP → `Error: ApiException: HTTP {status}: {sanitized X message}`.
-7. **Rate limits.** No retry/backoff in this handler. X 429 surfaces as `ApiException`. Bound bodies: 5 MiB. Bound hung calls with `timeout_seconds`.
+since
 
-## 5. Security & legal
+ISO 8601 lower bound mapped to X query param start_time for action='list_mentions' in
+live mode. Ignored in sandbox and for other actions. Blank/omitted omits start_time.
+Accepted values: RFC 3339 / ISO 8601 timestamps X accepts (e.g. YYYY-MM-DDTHH:MM:SSZ).
+Example: '2026-08-01T00:00:00Z'. Optional.
+Allowed values: text.
 
-- Tokens **only** from `configurationParameters`. Never put tokens on edges.
-- Never logged or returned. `stats` exposes presence booleans only. `SocialHttp.sanitize` redacts bearer/token query fragments.
-- Customer owns the X app and tokens on their daemon.
-- **X Developer Agreement:** [developer.x.com/en/developer-terms/agreement](https://developer.x.com/en/developer-terms/agreement)
-- **X Developer Policy:** [developer.x.com/en/developer-terms/policy](https://developer.x.com/en/developer-terms/policy)
-- **Automation rules:** [help.x.com — X automation](https://help.x.com/en/rules-and-policies/x-automation) — no spam, no engagement bait, disclose bots where required, respect user blocks/mutes, do not evade rate limits.
-- A sandbox stub is not a post or DM. Live writes count against the app’s policy and quota.
-- **GDPR:** handles, user ids, tweet text, and DMs are personal data (DMs especially). Process only what the workflow needs; do not log DM bodies; the customer is the controller of that data on their daemon.
+limit
 
-## 6. Examples
+row cap for list/search actions. Default when omitted/non-numeric: 25. Sandbox
+list_mentions returns min(limit, 3) stub tweets. Live list_mentions sends
+max_results=min(max(limit,5),100). Live search_tweets/search_recent sends
+max_results=min(max(limit,10),100). Live list_dm_events sends max_results=limit with no
+extra clamp (X may reject out-of-range). Accepted values: integers. Example: 25.
+Optional.
+Allowed values: a number. Leave it blank when you do not want to send one.
 
-### `stats` / `get_user` (sandbox)
+pagination_token
 
-Input: `{"action":"get_user","handle":"studioquack"}`
+pagination_token for mentions/search paging (X API next_token). Example: from prior
+meta.next_token. Optional.
+Allowed values: text.
 
-```json
-{
-  "status": "ok",
-  "action": "get_user",
-  "result": {
-    "mode": "sandbox",
-    "data": {"id": "9999999", "username": "studioquack", "name": "Sandbox User"}
-  }
-}
-```
+Output port: output
 
-### `search_tweets`
+The node returns one object on this port. Single response object (this is the only reply
+key). Success: {status:'ok', action:, result:}. Tokens never appear in this object;
+stats.result may include has_bearer/has_user_token booleans only. Example success:
+{"status":"ok","action":"stats","result":{"mode":"sandbox","base_url":"sandbox://x","has_bearer":false,"has_user_token":false,"default_user_id":null}}.
 
-Input: `{"action":"search_recent","query":"@studioquack -is:retweet lang:en","limit":10}`
+status
 
-Sandbox `result.data` has one stub tweet. Live (Bearer on config, `mode=live`) returns X recent-search JSON.
+success marker on the output object. Present only on success. Accepted values: 'ok'.
+Absent when output.error is set. Example: 'ok'. Optional.
+Allowed values: ok.
 
-### `list_mentions`
+action
 
-Input: `{"action":"list_mentions","user_id":"44196397","limit":25,"since":"2026-08-01T00:00:00Z"}`
+echo of the requested action alias (not the canonical node name). Present only on
+success. Accepted values: 'get_user', 'list_mentions', 'list_dm_events', 'send_dm',
+'search_tweets', 'search_recent', 'reply_tweet', 'reply', 'post_tweet', 'stats'.
+Example: 'search_recent'. Optional.
+Allowed values: get_user, list_mentions, list_dm_events, send_dm, search_tweets, search_recent, reply_tweet, reply, post_tweet, and stats.
 
-Sandbox ignores `since` and returns at most 3 stubs.
+result
 
-### `post_tweet` / `reply_tweet` / `send_dm` (sandbox stubs)
+action-specific payload. Sandbox: canned objects with mode='sandbox' (see node README).
+Live: raw X API v2 JSON (user object, tweet list, DM events, create response). stats:
+{mode, base_url ('https://api.x.com/2' when live else 'sandbox://x'), has_bearer,
+has_user_token, default_user_id or null}. Never contains token strings. Example (sandbox
+get_user):
+{"mode":"sandbox","data":{"id":"9999999","username":"studioquack","name":"Sandbox
+User"}}. Optional.
+Allowed values: an object.
 
-```json
-{"action": "post_tweet", "body": "Hello from StudioQuack"}
-```
+Settings
 
-`result.tweet_id` is `sandbox-tw-{epoch}`. Reply: `{"action":"reply","body":"Thanks","in_reply_to_tweet_id":"1770000000000000000"}`. DM: `{"action":"send_dm","recipient_id":"1234567","body":"Hello"}`.
+These values are stored on the node. A matching input field overrides the setting when
+the call says it does.
 
-For live writes, bind `user_access_token`, set `mode=live`, and keep tokens off the payload.
+Mode
+
+instance default for whether the node calls X. input.mode overrides this per call when
+non-blank. Accepted values: 'sandbox' (default, canned stubs, no HTTP to api.x.com),
+'live' (real HTTPS to https://api.x.com/2 requires configuration bearer_token or
+user_access_token except when action='stats'). Compared case-insensitively. Any other
+non-blank value is treated as not-live (sandbox stubs). Example: 'sandbox'. Optional.
+Allowed values: sandbox.
+Default: sandbox.
+
+Bearer Token (App-only)
+
+App-only Bearer Token sent as 'Authorization: Bearer ' for public reads (get_user,
+list_mentions, search_tweets). Cannot authorize DMs or write actions. Bind a StudioQuack
+secret; never paste a production token into the committed JSON and never put this value
+on an INPUT edge (input.bearer_token is ignored). Accepted values: X Bearer token
+string, or blank (sandbox; live non-stats requires this or user_access_token). To
+obtain: (1) Sign up at https://console.x.com and create a Project + App. (2) App → Keys
+and Tokens → Generate Bearer Token and copy it once. Pay-per-usage applies on X v2.
+Store this as a credential. Do not send it on the input. Optional.
+Allowed values: a secret.
+
+User Access Token (OAuth 2.0 PKCE)
+
+User Access Token from OAuth 2.0 Authorization Code with PKCE. Required in live mode for
+list_dm_events, send_dm, post_tweet, and reply_tweet. Also usable for public reads. Bind
+a StudioQuack secret; never put this on an INPUT edge (input.user_access_token is
+ignored). Accepted values: OAuth 2 access_token string, or blank. Required X scopes:
+tweet.read users.read dm.read dm.write tweet.write offline.access. To obtain: (1)
+console.x.com App → User authentication settings → enable OAuth 2.0, permissions 'Read
+and write and Direct message', set callback + website URL. (2) Note Client ID (and
+Client Secret if confidential). (3) PKCE code_verifier (43 to 128 URL-safe chars) and
+SHA-256 code_challenge. (4) Authorize at
+https://x.com/i/oauth2/authorize?response_type=code&client_id=CLIENT_ID&redirect_uri=REDIRECT&scope=tweet.read%20users.read%20dm.read%20dm.write%20tweet.write%20offline.access&state=STATE&code_challenge=CHALLENGE&code_challenge_method=S256.
+(5) POST https://api.x.com/2/oauth2/token grant_type=authorization_code with code,
+redirect_uri, code_verifier, client_id. Refresh with grant_type=refresh_token. Store
+this as a credential. Do not send it on the input. Optional.
+Allowed values: a secret.
+
+Pagination Token
+
+Default pagination_token for mentions/search paging when INPUT omits it. Optional.
+Allowed values: text.
+
+Timeout (seconds)
+
+per-call HTTP connect/read timeout for live requests to https://api.x.com/2 (unused in
+sandbox). Accepted values: positive integers (seconds). Default: 25. Omitted,
+non-numeric, or ≤0 falls back to 25. The node does not clamp an upper bound; keep this
+within the daemon/job budget. Example: 25. Optional.
+Allowed values: a number. Leave it blank when you do not want to send one.
+Default: 25.
+
+Default User ID
+
+fallback X user id for action='list_mentions' when input.user_id is blank.
+stats.result.default_user_id echoes this value or null when blank. Accepted values: X
+user snowflake as a decimal string, or blank (no fallback; list_mentions then requires
+input.user_id). Find the id once via get_user with your handle. Example: '44196397'.
+Optional.
+Allowed values: text.
+
+When the call fails
+
+A failed call raises a workflow error that an error boundary event can catch. The code
+is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP followed by the status code, or
+REQUEST_FAILED. Secrets are removed from the message. Check the credential, the
+operation or action name, and every field that the chosen call requires. If the call
+times out, raise the timeout setting or send a smaller request.

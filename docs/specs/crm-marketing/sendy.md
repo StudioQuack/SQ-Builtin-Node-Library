@@ -1,146 +1,309 @@
-# Sendy
+SENDY
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/sendy/`
-- **Researched:** 2026-08-20
-- **Official API:** Sendy per-install HTTP POST API (current Sendy **7.1.4**). Not a multi-tenant SaaS API.
-- **Docs:** https://sendy.co/api
-- **Auth:** API key in POST body `api_key` — secret binding: `api_key`
+What this node is for
 
-## Scope
+Official Sendy per-install HTTP POST API (7.1.4). Customer hosts Sendy and Amazon SES.
+Minimize: send only the subscriber address and list id. api_key is never logged or
+returned.
 
-One node that calls the **customer-hosted** Sendy PHP endpoints under `install_url`. Sendy sends mail through the customer’s **Amazon SES** (BYO). StudioQuack does not host Sendy and does not hold SES keys — those stay on the Sendy server. Responses are mostly **plain text**, not JSON. No official webhook/listen API — **no `trigger.listen`**.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `subscriber.add` | POST | `{install_url}/subscribe` | Add or update a subscriber |
-| `subscriber.unsubscribe` | POST | `{install_url}/unsubscribe` | Unsubscribe |
-| `subscriber.delete` | POST | `{install_url}/api/subscribers/delete.php` | Delete from a list |
-| `subscriber.status` | POST | `{install_url}/api/subscribers/subscription-status.php` | Status string |
-| `subscriber.count` | POST | `{install_url}/api/subscribers/active-subscriber-count.php` | Active count |
-| `campaign.create` | POST | `{install_url}/api/campaigns/create.php` | Draft, send, or schedule |
+The node does not send an authorization header for the API key. That value is placed
+where each operation lists it, such as the path or the body.
 
-Official extras (not in the catalog row; omit from v1 unless needed): `GET` lists/brands via `/api/lists/get-lists.php` and `/api/brands/get-brands.php`. Do not add unofficial routes.
+The vendor address starts from {install_url}. Fill the braced name from the matching
+setting. Use HTTPS.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 30
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `subscriber.add` | no | |
-| `install_url` | string | yes | empty | no | Origin of the Sendy install, e.g. `https://sendy.example.com`. No trailing slash. HTTPS required in production |
-| `api_key` | password | yes | empty | yes | Settings → API key. POST field `api_key` (not used on `/unsubscribe` per official list — still required by this node for all ops except as documented) |
-| `timeout_seconds` | number | no | `30` | no | Campaign create may be slower |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Plain-text mapped; never echo `api_key` |
+Sendy documents form posts to the install you host. The vendor page currently describes
+Sendy 7.1.8. This node follows the 7.1.4 operations it implements. The vendor
+unsubscribe call accepts email, list, and boolean, and does not list an API key. This
+node still sends the API key on unsubscribe. The vendor also documents list and brand
+lookup. This node does not run those calls. Set boolean to the text true when you want a
+plain true or a short error sentence.
 
-FUNCTION ports: none. File ports: none (HTML body is a string, not a `file`).
+Operations
 
-## Input fields (by operation)
+subscriber.add
+Add or update a subscriber. The node calls POST {install_url}/subscribe. Text in braces
+is filled from the setting or the input field with that name. Required: email. The body
+also includes api_key, list, name, country, ipaddress, referrer, gdpr, silent,
+custom_fields, and boolean when those values are set. The body is form fields.
 
-### `operation = subscriber.add`
+subscriber.unsubscribe
+Unsubscribe. The node calls POST {install_url}/unsubscribe. Text in braces is filled
+from the setting or the input field with that name. Required: email. The body also
+includes api_key, list, and boolean when those values are set. The body is form fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Subscriber email (PII) |
-| `list` | string | yes | List id (`list` POST field) |
-| `name` | string | no | |
-| `country` | string | no | ISO 2-letter |
-| `ipaddress` | string | no | Do not invent IPs |
-| `referrer` | string | no | Signup URL |
-| `gdpr` | boolean | no | Official `gdpr=true` for EU signup |
-| `silent` | boolean | no | Bypass double opt-in (`silent=true`) — operator responsibility |
-| `custom_fields` | object | no | Keys = custom field tags (without brackets) |
+subscriber.delete
+Delete from a list. The node calls POST {install_url}/api/subscribers/delete.php. Text
+in braces is filled from the setting or the input field with that name. Required: email.
+The body also includes api_key and list_id when those values are set. The body is form
+fields.
 
-Always POST `boolean=true` so Sendy returns plain text (`true` / error string).
+subscriber.status
+Status string. The node calls POST
+{install_url}/api/subscribers/subscription-status.php. Text in braces is filled from the
+setting or the input field with that name. Required: email. The body also includes
+api_key and list_id when those values are set. The body is form fields.
 
-### `operation = subscriber.unsubscribe`
+subscriber.count
+Active count. The node calls POST
+{install_url}/api/subscribers/active-subscriber-count.php. Text in braces is filled from
+the setting or the input field with that name. The body also includes api_key and
+list_id when those values are set. The body is form fields.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | |
-| `list` | string | yes | POST `list` |
+campaign.create
+Draft, send, or schedule. The node calls POST {install_url}/api/campaigns/create.php.
+Text in braces is filled from the setting or the input field with that name. Required:
+from_name, from_email, reply_to, title, subject, and html_text. The body also includes
+api_key, plain_text, list_ids, segment_ids, exclude_list_ids, exclude_segments_ids,
+brand_id, query_string, track_opens, track_clicks, send_campaign, schedule_date_time,
+and schedule_timezone when those values are set. The body is form fields.
 
-Official unsubscribe parameters are `email`, `list`, `boolean` — **no `api_key` on this route**. Still require config `api_key` present but do not send it unless a future Sendy version documents it.
+Input port: input
 
-### `operation = subscriber.delete`
+This port is required. Send one object.
+Per-operation fields. Do not put secrets (api_key) here.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | |
-| `list_id` | string | yes | POST `list_id` |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: subscriber.add, subscriber.unsubscribe, subscriber.delete,
+subscriber.status, subscriber.count, and campaign.create. Default is subscriber.add.
 
-### `operation = subscriber.status`
+email
+Subscriber email (PII). Required for subscriber operations except count. Required for
+subscriber.add, subscriber.unsubscribe, subscriber.delete, and subscriber.status.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | |
-| `list_id` | string | yes | |
+list
+List id POST field for add/unsubscribe. List id (list POST field). POST list. Used when
+the operation is subscriber.add and subscriber.unsubscribe.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = subscriber.count`
+list_id
+List id for delete/status/count. POST list_id. Used when the operation is
+subscriber.delete, subscriber.status, and subscriber.count.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `list_id` | string | yes | |
+name
+Subscriber name. Used when the operation is subscriber.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = campaign.create`
+country
+ISO 2-letter country. Used when the operation is subscriber.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `from_name` | string | yes | |
-| `from_email` | string | yes | Must be SES-verified on the Sendy host |
-| `reply_to` | string | yes | |
-| `title` | string | yes | |
-| `subject` | string | yes | |
-| `html_text` | string | yes | HTML body |
-| `plain_text` | string | no | |
-| `list_ids` | string | send | Comma-separated list ids if `send_campaign=1` and no segments |
-| `segment_ids` | string | send | Alternative to `list_ids` |
-| `exclude_list_ids` | string | no | |
-| `exclude_segments_ids` | string | no | Official spelling |
-| `brand_id` | string | draft | Required when `send_campaign` is 0 |
-| `query_string` | string | no | Analytics tags |
-| `track_opens` | number | no | `0` / `1` / `2` (anonymous) |
-| `track_clicks` | number | no | `0` / `1` / `2` |
-| `send_campaign` | number | no | `1` send now; default `0` draft |
-| `schedule_date_time` | string | no | e.g. `June 15, 2021 6:05pm`; minutes in **5** increments |
-| `schedule_timezone` | string | no | PHP timezone id |
+ipaddress
+Signup IP. Do not invent IPs. Used when the operation is subscriber.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Cron must be configured on the Sendy host for send/schedule (official note).
+referrer
+Signup URL. Used when the operation is subscriber.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+gdpr
+Official gdpr=true for EU signup. Used when the operation is subscriber.add.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success text | `ok` |
-| `result` | string | 2xx | Raw success: `true`, `Subscribed`, `Campaign created`, … |
-| `count` | number | count | Parsed integer |
-| `subscription_status` | string | status | `Subscribed` / `Unsubscribed` / `Unconfirmed` / `Bounced` / `Soft bounced` / `Complained` |
-| `error` | string | error text or HTTP | Map known error strings (`Invalid API key`, `Already subscribed.`, …) |
-| `http_status` | number | non-200 | |
+silent
+Bypass double opt-in (silent=true), operator responsibility. Used when the operation is
+subscriber.add.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-Treat HTTP 200 with body matching official **Error:** strings as `{ error }`.
+custom_fields
+subscriber.add extra fields object. Sent as JSON text on the form; prefer Sendy's named
+custom field keys as documented by your list. Used when the operation is subscriber.add.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-## Legal
+boolean
+Official Sendy form field named boolean. Set to true so subscribe/unsubscribe return a
+boolean string instead of a sentence. Used when the operation is subscriber.add and
+subscriber.unsubscribe.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- Product/API: https://sendy.co/api · https://sendy.co/
-- Customer hosts Sendy and Amazon SES. Operator accepts Sendy license + **AWS SES** acceptable use, CAN-SPAM/CASL/GDPR for list mail.
-- `silent=true` skips double opt-in — only when the operator already has consent.
-- PII: emails, names, IP. Never log `api_key`, email, or HTML body. Log operation and HTTP status only.
-- SSRF: `install_url` is operator-controlled. Daemon egress + SSRF guard still apply (no link-local, no metadata IPs).
+from_name
+campaign.create from name. Required for campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+from_email
+campaign.create from email (SES-verified on the Sendy host). Required for
+campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK HTTP POST `application/x-www-form-urlencoded` (not JSON). Charset UTF-8.
-- Validate `install_url` is absolute http(s) with host; strip trailing slash; reject userinfo.
-- Empty `api_key` → `{ error }`, no HTTP.
-- Timeout **30 s** (campaign **60 s**). Body cap **2_000_000** bytes (`html_text`).
-- Retry: only HTTP 429/502/503, max 2. Do not retry `Already subscribed.` / `Invalid API key`.
-- No vendor PHP SDK.
+reply_to
+campaign.create reply-to. Required for campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+title
+campaign.create title. Required for campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+subject
+campaign.create subject. Required for campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+html_text
+campaign.create HTML body. Do not log. Required for campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+plain_text
+campaign.create plain text. Used when the operation is campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+list_ids
+Comma-separated list ids when send_campaign=1. Used when the operation is
+campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+segment_ids
+Alternative to list_ids. Used when the operation is campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+exclude_list_ids
+Lists to exclude. Used when the operation is campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+exclude_segments_ids
+Official spelling for excluded segments. Used when the operation is campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+brand_id
+Required when send_campaign is 0 (draft). Used when the operation is campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+query_string
+Analytics tags. Used when the operation is campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+track_opens
+0 and 1 and 2 (anonymous). Used when the operation is campaign.create.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+track_clicks
+0 and 1 and 2. Used when the operation is campaign.create.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+send_campaign
+1 send now; default 0 draft. Used when the operation is campaign.create.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
+
+schedule_date_time
+e.g. June 15, 2021 6:05pm; minutes in 5 increments. Used when the operation is
+campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+schedule_timezone
+PHP timezone id. Used when the operation is campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data (provider JSON).
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. PII may be present, do not log bodies.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: subscriber.add, subscriber.unsubscribe, subscriber.delete,
+subscriber.status, subscriber.count, and campaign.create. Default is subscriber.add.
+
+Install URL
+Stored as install_url. Origin of the customer Sendy install, used as the base address.
+No trailing slash. HTTPS required in production. Example: https://sendy.example.com.
+Required. The value is text.
+Allowed values: text. Default is https://sendy.example.com.
+
+API key
+Stored as api_key. Sendy Settings, API key. Official auth is POST body api_key
+(https://sendy.co/api). Do not put it on the input. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; 0 or less uses the
+default timeout.
+Optional. The value is a number.
+Allowed values: a number. Default is 30.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

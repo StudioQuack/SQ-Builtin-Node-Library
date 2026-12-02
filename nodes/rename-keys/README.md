@@ -1,50 +1,71 @@
-# Rename Keys
+Rename Keys
 
-- **Status:** done (package)
-- **Catalog:** `docs/catalog/utilities-core.md`
-- **Folder:** `nodes/rename-keys/`
-- **Researched:** 2026-08-20
-- **Official API:** RFC 8259 JSON (in-process — no third-party network API)
-- **Docs:** https://www.rfc-editor.org/rfc/rfc8259
-- **Auth:** none — secret binding: `(none)`
-- **Handler:** `RenameKeysNode` (`TransformHandlers`)
+What this node is for
 
-## Scope
+In-process key rename via mappings or regex. No network. No eval.
 
-Renames object keys. `mappings` is a JSON array of `from->to` strings (agent tools) and/or `{from,to}` objects (studio config). Optional regex mode. ReDoS timeout on regex.
+How it works
 
+Set the settings, then send one object on the input port. If the input includes operation, that value overrides the setting. The node returns one object on the output port. Operation names: rename.
 
-## Operations (`operation` config values)
+Input port: input
 
-| operation | Kind | Path / RPC | When to use |
-|---|---|---|---|
-| `rename` | in-process | RFC 8259 | Rename keys |
+This port is required. Send one object. One Rename Keys operation. Set operation (or rely on config). Secrets stay in settings. Example operation: 'rename'.
 
-## Configuration parameters
+item
+Object or array of objects. Required.
+Required.
+Allowed values: an object.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | rename | no | Verb |
-| `mappings` | string | no | | no | from/to |
-| `regex` | select | no | false | no | Regex from |
-| `timeout_seconds` | number | no | 25 | no | Run budget |
+mappings
+JSON array of from-to strings (e.g. ["name-fullName"]) or {from,to} objects.
+Optional.
+Allowed values: a list.
 
-## Ports
+Output port: output
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Failures never include secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | JSON string from the handler |
+You receive one object on this port when the node finishes. Result as JSON (status/data). Secrets redacted. File-producing ops also set file (type file). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status error, REQUEST_FAILED); secrets are redacted.
 
-FUNCTION ports: none.
+status
+Present on success.
+Optional.
+Allowed values: ok.
 
-## Legal
+data
+Operation payload (parsed JSON or engine result). Absent when unused.
+Optional.
+Allowed values: an object.
 
-- No third-party API.
+http_status
+HTTP status when the op is an official HTTP call. Absent for in-process ops.
+Optional.
+Allowed values: a number.
 
-## Implementation notes
+Settings
 
-- Regex time-budget. Do not evaluate replacement as code.
-- Timeouts from `timeout_seconds` (default 25). Size-cap payloads.
-- Errors map to `{ error }` on OUTPUT; never throw past dispatch; never echo secrets.
-- Do not write a new Java class; `OfficialApiNode` loads this folder.
+Operation
+Which capability to run. Required. Example: 'rename'.
+Required.
+Default: rename.
+Allowed values: rename.
+
+Mappings
+JSON array of from-to strings or {from,to} objects. Example: '["n-name"]' or '[{"from":"n","to":"name"}]'.
+Optional.
+Allowed values: text.
+
+Regex
+Treat from as a regex. Default false.
+Optional.
+Default: false.
+Allowed values: false or true.
+
+Timeout Seconds
+Connect+read / run budget in seconds. Positive integer. Blank/0/negative becomes 25. Keep at or below the sandbox request budget. Example: 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+This work runs in the engine and does not call a remote service. INVALID_INPUT means the object you sent is missing a field or has the wrong shape. REQUEST_FAILED means the work did not finish, including a timeout. The error does not include secrets. http_status is absent because there is no HTTP call.

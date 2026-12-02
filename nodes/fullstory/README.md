@@ -1,40 +1,108 @@
-# FullStory
+FULLSTORY
 
-Official Fullstory **Server API V2**. Handler: `OfficialApiNode` via `api_spec.json`.
+What this node is for
+This node uses the official Fullstory Server API V2 at https://api.fullstory.com/v2. Auth:
+Authorization: Basic {apiKey}. Fullstory Server API V2 . users (session replay default-deny).
 
-- **Docs:** https://developer.fullstory.com/server/getting-started/ · Users https://developer.fullstory.com/server/users/introduction/ · Sessions https://developer.fullstory.com/server/sessions/list-sessions/
-- **Base:** `https://api.fullstory.com`
-- **Auth:** `Authorization: Basic {apiKey}` (V2 Users intro). Customer owns the Fullstory org and DPA.
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is
+https://api.fullstory.com. The node sends API key in the Authorization header, after Basic. A
+successful call returns status ok, the HTTP status, and the provider body in data.
 
-**Session replay = highly sensitive.** This node does not download raw replay video; `session.search` returns replay URLs and `event.search` returns event JSON (Anywhere: Activation). `segment.list` is omitted (V1 Segment Export only).
+Operations
 
-`session.search` / `event.search` return replay URLs / event JSON. OfficialApiNode cannot refuse the HTTP call — select those operations only when the customer DPA covers recordings/events.
+user.get
+The node sends GET /v2/users/id. Required: id.
 
-## Operations
+user.search
+The node sends GET /v2/users. No extra field is required.
 
-| operation | HTTP | Path |
-|---|---|---|
-| `user.get` | GET | `/v2/users/{id}` |
-| `user.search` | GET | `/v2/users` |
-| `session.search` | GET | `/v2/sessions` |
-| `event.search` | GET | `/v2/sessions/{sessionId}/events` |
+session.search
+The node sends GET /v2/sessions. No extra field is required.
 
-## Config
+event.search
+The node sends GET /v2/sessions/sessionId/events. Required: sessionId.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Default verb |
-| `apiKey` | password | yes | Basic token |
-| `timeout_seconds` | number | no | Default 25; use 60 for `event.search` |
+Input port: input
+This port is required. Send one object.
 
-## Ports
+operation
+Overrides config operation when non-blank. Accepted values: 'user.get', 'user.search',
+'session.search', 'event.search'. segment.list is not offered.
+Optional. Text.
+Allowed values: user.get, user.search, session.search, event.search.
 
-`input` / `output` only. Failures raise a BPMN error — never includes `apiKey`. Never log session URLs, emails, `uid`, or event bodies.
+id
+Fullstory-generated user id for user.get. Required for user.get.
+Optional. Text.
 
-## Legal
+sessionId
+Provider session id for event.search (userId:sessionId form; path-encoded). Required for
+event.search.
+Optional. Text.
 
-- Terms: https://www.fullstory.com/legal/terms-of-service/
-- Privacy / DPA: https://www.fullstory.com/legal/privacy-policy/ (operator must have a DPA for session data)
-- Recordings may include health, financial, or authentication data if the customer’s privacy rules failed. StudioQuack must not retain replay URLs in logs or long-lived stores.
-- Official API only (`api.fullstory.com`). ToS forbids scraping the replay player.
-- Region follows the key prefix / login host (`app.fullstory.com` vs `app.eu1.fullstory.com`).
+email
+user.search / session.search email filter. Official email. Used by user.search, session.search.
+Optional. Text.
+
+uid
+Customer user id for user.search / session.search. Used by user.search, session.search.
+Optional. Text.
+
+session_uid
+Mutually exclusive with uid/email on session.search. Used by session.search.
+Optional. Text.
+
+limit
+Page size. session.search default 20; single page only. Used by user.search, session.search,
+event.search.
+Optional. A number.
+
+paginationToken
+Next page token for user.search when the 200 body includes one. Used by user.search.
+Optional. Text.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+Exact 'ok' on HTTP 2xx.
+Optional. Text.
+
+http_status
+Upstream status code.
+Optional. A number.
+
+data
+Provider JSON. Highly sensitive for session.search / event.search . do not log.
+Optional. An object.
+
+Settings
+
+Operation
+Default operation when input.operation is blank. Accepted values: user.get, user.search,
+session.search, event.search. session.search / event.search return replay URLs / event JSON .
+operator DPA must allow.
+Required. A choice.
+Allowed values: user.get, user.search, session.search, event.search.
+
+API key
+Fullstory Server API key (StudioQuack secret). Sent as Authorization: Basic {apiKey} per V2
+Users. Never log or place on INPUT. Admin/Architect required for many reads. Store this as a
+secret. Do not send it on the input.
+Required. A secret.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; 0 or less becomes 25. Use 60 for event.search. Keep
+below the engine invoke budget.
+Optional. A number.
+Default: 25.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

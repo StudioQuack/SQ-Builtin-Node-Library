@@ -1,151 +1,277 @@
-# Heroku
+HEROKU
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/heroku/`
-- **Researched:** 2026-08-20
-- **Official API:** Heroku Platform API **v3** (`Accept: application/vnd.heroku+json; version=3`)
-- **Docs:** https://devcenter.heroku.com/articles/platform-api-reference
-- **Auth:** api_key — secret binding: `apiKey`
+What this node is for
 
-## Scope
+This node is for Heroku. Heroku Platform API.
+Heroku Platform API v3 at https://api.heroku.com.
+Accept: application/vnd.heroku+json; version=3.
+Auth: Bearer api_key (Heroku API token).
+config_set sends a flat JSON map as the whole body.
+Docs: https://devcenter.heroku.com/articles/platform-api-reference.
 
-One node for the customer’s Heroku account via the **Platform API** at `https://api.heroku.com`. Apps, one-off dynos, dyno restart, config vars, releases, builds, and app webhooks (`listen`). JDK HTTP.
+How it works
 
-**Liveness (2026-08-20):** The Platform API v3 reference is live and is the current (only) supported version. Heroku is in a Salesforce **sustaining-engineering** posture (no new Enterprise contracts; dashboard credit-card plans continue). That is **not** a Platform API shutdown. Separately, **Heroku Status API v4** (`status.heroku.com/api/v4`) is being deprecated in favor of Salesforce Trust — this node must **not** call the Status API. Incident UI: https://status.salesforce.com/products/Heroku (dual-post with https://status.heroku.com during migration).
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the Authorization header as Bearer, then the token.
+The base address is https://api.heroku.com.
+Every request also sends Accept set to application/vnd.heroku+json; version=3.
+Choosing listen waits for an incoming webhook and does not use the input port.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `app_get` | GET | `/apps/{app_id_or_name}` | Get one app |
-| `app_list` | GET | `/apps` | List apps |
-| `app_create` | POST | `/apps` | Create an app |
-| `dyno_create` | POST | `/apps/{app_id_or_name}/dynos` | Run a one-off dyno |
-| `dyno_restart` | DELETE | `/apps/{app_id_or_name}/dynos/{dyno_id_or_name}` | Restart one dyno; omit dyno name → `DELETE /apps/{id}/dynos` (all) |
-| `config_get` | GET | `/apps/{app_id_or_name}/config-vars` | Read config vars |
-| `config_set` | PATCH | `/apps/{app_id_or_name}/config-vars` | Set/unset config vars (`null` deletes) |
-| `release_list` | GET | `/apps/{app_id_or_name}/releases` | List releases |
-| `build_create` | POST | `/apps/{app_id_or_name}/builds` | Create a build from a source blob URL |
-| `listen` | POST | `/apps/{app_id_or_name}/webhooks` | App webhook subscription |
+app_get
+GET https://api.heroku.com/apps/{app_id_or_name}
+Required fields: app_id_or_name.
 
-## Configuration parameters
+app_list
+GET https://api.heroku.com/apps
+Required fields: none.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `app_list` | no | Chooses the row above |
-| `apiKey` | password | yes | — | **yes** | Platform API token. `Authorization: Bearer` |
-| `timeoutSeconds` | number | no | `30` | no | HTTP timeout. Cap `120` |
-| `maxResponseBytes` | number | no | `8388608` | no | Body cap 8 MiB |
+app_create
+POST https://api.heroku.com/apps
+Required fields: none.
+Body fields: name, region, stack.
 
-## Ports
+dyno_create
+POST https://api.heroku.com/apps/{app_id_or_name}/dynos
+Required fields: app_id_or_name.
+Body fields: command, attach, size, type, env, time_to_live.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Config var **values** are secrets in transit — never log |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | `config_get` returns keys; values are customer secrets — still return them to OUTPUT (operator asked) but **never log**. `listen` secret: do not put HMAC secret on OUTPUT |
+dyno_restart
+DELETE https://api.heroku.com/apps/{app_id_or_name}/dynos
+Required fields: app_id_or_name.
 
-FUNCTION ports: none.
+config_get
+GET https://api.heroku.com/apps/{app_id_or_name}/config-vars
+Required fields: app_id_or_name.
 
-## Input fields (by operation)
+config_set
+PATCH https://api.heroku.com/apps/{app_id_or_name}/config-vars
+Required fields: app_id_or_name, config_vars.
+Body fields: config_vars.
+config_vars is sent as $.
 
-### Shared app-scoped ops
+release_list
+GET https://api.heroku.com/apps/{app_id_or_name}/releases
+Required fields: app_id_or_name.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `app` | string | yes (except `app_list` / `app_create`) | App id or name |
+build_create
+POST https://api.heroku.com/apps/{app_id_or_name}/builds
+Required fields: app_id_or_name.
+Body fields: source_blob.
 
-### `operation = app_list`
+listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `range` | string | no | `Range` header for pagination (id lists) |
 
-### `operation = app_create`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | no | App name; Heroku generates if omitted |
-| `region` | string | no | Region name (`us`, `eu`, …) |
-| `stack` | string | no | Stack name |
-| `team` | string | no | Team name when creating in a team |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-### `operation = dyno_create`
+operation
+Optional. Text. Which official API call to run. Prefer the instance config operation select. Example: 'app_get'.
+Allowed values:
+app_get (App Get)
+app_list (App List)
+app_create (App Create)
+dyno_create (Dyno Create)
+dyno_restart (Dyno Restart)
+config_get (Config Get)
+config_set (Config Set)
+release_list (Release List)
+build_create (Build Create)
+listen (Listen (Incoming))
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `command` | string | yes | Process command |
-| `size` | string | no | Dyno size (e.g. `standard-1X`) |
-| `type` | string | no | Process type, default `run` |
-| `timeToLive` | number | no | Seconds, max 86400 |
-| `env` | object | no | Extra env for this dyno only |
+app_id_or_name
+Optional. Text. App uuid or name.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is app_get, dyno_create, dyno_restart, config_get, config_set, release_list, or build_create.
 
-### `operation = dyno_restart`
+name
+Optional. Text. Request-body parameter name for operation: app_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on app_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `dyno` | string | no | Dyno id or name. Blank → restart **all** dynos |
+region
+Optional. Text. Request-body parameter region for operation: app_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on app_create as body.
 
-### `operation = config_set`
+stack
+Optional. Text. Request-body parameter stack for operation: app_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on app_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `vars` | object | yes | Map of name → string value, or JSON `null` to unset |
+command
+Optional. Text. Request-body parameter command for operation: dyno_create.
+Allowed values: text. Leave it empty to omit it.
+Also sent on dyno_create as body.
 
-### `operation = release_list`
+attach
+Optional. Yes or no. dyno_create attach. true attaches this request to the dyno (one-off). Default false.
+Allowed values: yes or no.
+Stored default: no.
+Also sent on dyno_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `range` | string | no | Pagination `Range` header |
+source_blob
+Optional. An object. build_create source_blob {url, checksum?, version?}. url is a gzip tarball URL. Example: {"url":"https:// and similar values/source.tgz"}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on build_create as body.
 
-### `operation = build_create`
+config_vars
+Optional. An object. PATCH /apps/{app}/config-vars whole-body map of NAME→value (bodyMap $). Set a value to null to delete. config_set.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is config_set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `sourceBlobUrl` | string | yes | HTTPS URL of source tarball (`source_blob.url`) |
-| `sourceBlobChecksum` | string | no | `source_blob.checksum` |
-| `sourceBlobVersion` | string | no | `source_blob.version` |
-| `buildpacks` | array | no | Optional buildpack URLs |
+size
+Optional. Text. dyno_create size.
+Allowed values:
+standard-1x
+standard-2x
+performance-m
+performance-l
+eco
+basic
+private-s
+private-m
+private-l
+and similar values
+Also sent on dyno_create as body.
 
-Do not upload tarball bytes through this node; pass a URL Heroku can GET.
+type
+Optional. Text. dyno_create type (process type). Example: web or worker or run.
+Allowed values: text. Leave it empty to omit it.
+Also sent on dyno_create as body.
 
-### `operation = listen`
+env
+Optional. An object. dyno_create env overlay (NAME→value) for this one-off only.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on dyno_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `url` | string | yes | HTTPS StudioQuack message-event ingress |
-| `include` | array of string | yes | Entities, e.g. `api:release`, `api:build`, `api:dyno`, `api:app` |
-| `level` | string | yes | `notify` or `sync` |
-| `authorization` | string | no | Custom `Authorization` header Heroku will send to the callback (secret — never log) |
+time_to_live
+Optional. A number. dyno_create time_to_live, seconds until the one-off is killed. Example: 1800.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on dyno_create as body.
 
-## Output fields (by operation)
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `app` | object | app_get/create | App resource (id, name, web_url, region, stack) |
-| `apps` | array | `app_list` | App summaries |
-| `dyno` | object | `dyno_create` | Dyno id, name, state, attach_url |
-| `restarted` | boolean | `dyno_restart` | `true` on 202 |
-| `config` | object | `config_get` / `config_set` | Config map. Values are secrets — OUTPUT only, never logs |
-| `releases` | array | `release_list` | Release summaries (version, status, description) |
-| `build` | object | `build_create` | Build id, status, output_stream_url |
-| `webhook` | object | `listen` | Webhook `id`, `include`, `level`, `url` — omit `secret` |
-| `error` | string | failure | HTTP status + Heroku `id`/`message`. Never apiKey |
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
+Inbound webhook events (:listen) emit normalized event data on output.
 
-## Legal
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-- Terms: https://www.salesforce.com/company/legal/agreements/
-- Platform API: https://devcenter.heroku.com/articles/platform-api-reference
-- Compatibility: https://devcenter.heroku.com/articles/api-compatibility-policy — v3 is current; no v4 Platform API.
-- Rate limit: `RateLimit-Remaining` (examples use 4500). HTTP 429 → jitter retry, max 3.
-- Config vars and dyno env may contain credentials — treat as secrets in logs.
-- Official Platform API only. No dashboard scrape. No Status API.
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-## Implementation notes
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
 
-- JDK HTTP. Host `api.heroku.com`. TLS verify on.
-- Headers: `Authorization: Bearer {apiKey}`, `Accept: application/vnd.heroku+json; version=3`, `Content-Type: application/json` on writes, `User-Agent: StudioQuack/1.0`.
-- Pagination: id-range `Range` / `Next-Range` headers (not page numbers).
-- `dyno_restart` all: `DELETE /apps/{app}/dynos` with empty body.
-- `{ error }` on OUTPUT. Never throw past dispatch. Never log `apiKey`, webhook HMAC, or config values.
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+app_get (App Get)
+app_list (App List)
+app_create (App Create)
+dyno_create (Dyno Create)
+dyno_restart (Dyno Restart)
+config_get (Config Get)
+config_set (Config Set)
+release_list (Release List)
+build_create (Build Create)
+listen (Listen (Incoming))
+Default: app_get.
+Choosing listen waits for an incoming webhook and does not use the input port.
+
+Api Key
+Required. Secret text. Heroku API key. Authorization: Bearer. Accept: application/vnd.heroku+json; version=3 is sent on every request via extraHeaders.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Default app
+Optional. Text. Stored name: app_id_or_name. Default Heroku app uuid or name when INPUT app_id_or_name is empty.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Region
+Optional. Text. Request-body parameter region for operation: app_create.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Stack
+Optional. Text. Request-body parameter stack for operation: app_create.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Name
+Optional. Text. Request-body parameter name for operation: app_create.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+TTL seconds
+Optional. A number. Stored name: time_to_live. dyno_create time_to_live, seconds until the one-off is killed. Example: 1800.
+Allowed values: a number.
+Default: empty.
+
+Dyno size
+Optional. Text. Stored name: size. dyno_create size.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Attach
+Optional. Yes or no. dyno_create attach. true attaches this request to the dyno (one-off). Default false.
+Allowed values: yes or no.
+Default: empty.
+
+Command
+Optional. Text. Request-body parameter command for operation: dyno_create.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Dyno env
+Optional. An object. Stored name: env. dyno_create env overlay (NAME→value) for this one-off only.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Dyno type / process
+Optional. Text. Stored name: type. dyno_create type (process type). Example: web or worker or run.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Config vars
+Optional. An object. PATCH /apps/{app}/config-vars whole-body map of NAME→value (bodyMap $). Set a value to null to delete. config_set. Example: {"LOG_LEVEL":"info","OLD_VAR":null}.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Source Blob
+Optional. An object. build_create source_blob {url, checksum?, version?}. url is a gzip tarball URL. Example: {"url":"https:// and similar values/source.tgz"}.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

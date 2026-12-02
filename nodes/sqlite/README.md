@@ -1,45 +1,143 @@
-# SQLite
+SQLite
 
-Run SQL on a SQLite database file. Handler: `SqlDatabaseNode` (shared with the other SQL nodes) using the SQLite JDBC driver (sqlite-jdbc). Failures raise a BPMN error (`INVALID_INPUT`, `REQUEST_FAILED`) with `sql_state` and `vendor_code` in the error data.
+What this node is for
 
-## How the database file flows
+Run SQL on a SQLite database file. With the SQLite JDBC driver (sqlite-jdbc). The database arrives as a file value (max 8 MiB) or starts empty; execute and insert return the updated database on output file, query never changes it. Values bind as ? parameters; ATTACH and extension loading are disabled.
 
-The node runs in the sandbox and never reads host paths, so the database travels as a **file value**:
+How it works
 
-1. Wire a file into `database` (from Files, an HTTP download, a storage node, …) or leave it blank to start a new, empty database.
-2. The node opens a private temporary copy (max 8 MiB) and deletes it after the call.
-3. `execute` and `insert` return the updated database on output `file` (`application/vnd.sqlite3`). Wire it to a storage node to keep the change. `query` never changes the database and returns no file.
+Set the settings, then send one object on the input port. If the input includes operation, that value overrides the setting. The node returns one object on the output port. Operation names: query, execute, or insert.
 
-## Operations
+SQLite runs the SQL you send. A query does not change the file. Execute and insert return the updated database file. This node disables ATTACH and extension loading.
 
-| operation | What it does | Output |
-|---|---|---|
-| `query` | Runs one SELECT with `?` parameters (writes are refused via `PRAGMA query_only`) | `rows`, `columns`, `row_count`, `truncated` |
-| `execute` | Runs INSERT / UPDATE / DELETE / DDL | `affected_rows`, `file`, plus `rows` when the statement returns a result set |
-| `insert` | Batch-inserts `rows` into `table` in one transaction | `affected_rows`, `columns`, `file` |
+Input port: input
 
-Values are always bound as `?` parameters. Put flow data in `parameters` (or `rows`), never into the SQL text. Identifiers for `insert` are validated against `[A-Za-z_][A-Za-z0-9_$#]*` and quoted, for example `"orders"`.
+This port is required. Send one object. One SQL call. Non-blank fields override the node configuration. Wire the database file from an upstream node. Example: {"operation":"query","query":"SELECT FROM orders WHERE id = ?","parameters":[42],"database":}.
 
-## Configuration parameters
+operation
+Overrides config operation when non-blank.
+Optional.
+Allowed values: query, execute, or insert.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | query | no | What to run. EXACT: query (SELECT, returns rows) / execute (INSERT/UPDATE/DELETE/DDL or a call; returns affected_rows, plus rows when the statement returns a result set) / inser... |
-| `database` | file | no |  | no | SQLite database file (path, ContentBlock or $fileRef from an upstream node), max 8 MiB. Input database overrides this. Blank starts a new empty database. execute and insert retu... |
-| `query` | longtext | no |  | no | SQL statement for query and execute. Purpose: one statement; use ? placeholders for values and put them in parameters — never concatenate input into SQL. Example: SELECT id, tot... |
-| `parameters` | list | no |  | no | Positional values for the ? placeholders, in order. Accepted: JSON array of strings, numbers, booleans or null; objects/arrays are sent as JSON text. Example: [42, 100.5]. |
-| `max_rows` | number | no | 1000 | no | Row cap for returned result sets. Purpose: bound memory and output size. Default 1000, max 10000. truncated=true when more rows existed. |
-| `table` | string | no |  | no | Target table for insert: table, schema.table or database.schema.table. Accepted: identifiers [A-Za-z_][A-Za-z0-9_$#]*; each part is quoted. Example: 'sales.orders'. |
-| `rows` | list | no |  | no | Rows for insert. Accepted: JSON array of objects (column → value), up to 10000. Columns are the union of all keys; a missing key inserts NULL. All rows commit together or roll b... |
-| `timeout_seconds` | number | no | 30 | no | Statement timeout (and lock wait for SQLite). Default 30, max 300. |
+database
+SQLite database file (path, ContentBlock or a file reference). Overrides the config Database File. Blank starts a new database.
+Optional.
+Allowed values: a file.
 
-## Limits and safety
+query
+SQL for query/execute with ? placeholders. Alias: sql.
+Optional.
+Allowed values: text.
 
-- `ATTACH DATABASE` and extension loading are disabled, so SQL cannot open other files in the container.
-- The database is capped at 8 MiB (`PRAGMA max_page_count`); a write that would exceed it fails with `REQUEST_FAILED`.
-- A file that is not a SQLite database fails with `INVALID_INPUT`.
-- Result sets are capped by `max_rows` (default 1000, max 10000); BLOB values are base64 and capped at 1 MiB.
+parameters
+Positional values for the ? placeholders. Alias: params.
+Optional.
+Allowed values: a list.
 
-## Legal
+table
+Target table for insert.
+Optional.
+Allowed values: text.
 
-SQLite is in the public domain; the node uses sqlite-jdbc (Apache-2.0). The database file is customer data supplied by the workflow; StudioQuack stores no copy. The customer is the controller of the data in the file (may include PHI).
+rows
+Array of column becomes value objects for insert.
+Optional.
+Allowed values: a list.
+
+Output port: output
+
+You receive one object on this port when the node finishes. Success: {status:'ok', operation, rows?, columns?, row_count?, truncated?, affected_rows?, file?, data:{value}}. file is the updated SQLite database after execute or insert. Errors raise a workflow error for the error boundary event (INVALID_INPUT, REQUEST_FAILED) with data {sql_state, vendor_code} for SQL errors.
+
+status
+Present on success.
+Optional.
+Allowed values: ok.
+
+operation
+The operation that ran.
+Optional.
+Allowed values: text.
+
+rows
+Result rows as column becomes value objects (query, or execute with a result set). Binary values are base64; LOBs are capped at 1 MiB.
+Optional.
+Allowed values: a list.
+
+columns
+Column labels in result order (insert: the inserted columns).
+Optional.
+Allowed values: a list.
+
+row_count
+Number of rows returned.
+Optional.
+Allowed values: a number.
+
+truncated
+true when max_rows cut the result set.
+Optional.
+Allowed values: true or false.
+
+affected_rows
+Rows changed by execute or insert.
+Optional.
+Allowed values: a number.
+
+file
+Updated database (application/vnd.sqlite3, max 8 MiB) after execute or insert. Absent for query. Wire it to a storage node to keep the changes.
+Optional.
+Allowed values: a file.
+
+data
+data.value = rows for queries, affected_rows otherwise. Never includes secrets.
+Optional.
+Allowed values: an object.
+
+Settings
+
+Operation
+What to run. Input operation overrides this when non-blank.
+Required.
+Default: query.
+Allowed values: query, execute, or insert.
+
+Database File
+SQLite database file (path, ContentBlock or a file reference from an upstream node), max 8 MiB. Input database overrides this. Blank starts a new empty database. execute and insert return the updated database on output file; query never changes it.
+Optional.
+Allowed values: a file.
+
+SQL
+SQL statement for query and execute. Purpose: one statement; use ? placeholders for values and put them in parameters. never concatenate input into SQL. Example: SELECT id, total FROM "orders" WHERE customer_id = ? AND total ?.
+Optional.
+Allowed values: long text.
+
+Parameters
+Positional values for the ? placeholders, in order. Accepted: JSON array of strings, numbers, booleans or null; objects/arrays are sent as JSON text. Example: [42, 100.5].
+Optional.
+Allowed values: a list.
+
+Max Rows
+Row cap for returned result sets. Purpose: bound memory and output size. Default 1000, max 10000. truncated=true when more rows existed.
+Optional.
+Default: 1000.
+Allowed values: a number.
+
+Table
+Target table for insert: table, schema.table or database.schema.table. Accepted: identifiers [A-Za-z_][A-Za-z0-9_$]; each part is quoted. Example: 'sales.orders'.
+Optional.
+Allowed values: text.
+
+Rows
+Rows for insert. Accepted: JSON array of objects (column becomes value), up to 10000. Columns are the union of all keys; a missing key inserts NULL. All rows commit together or roll back together. Example: [{"id":1,"total":9.5}].
+Optional.
+Allowed values: a list.
+
+Timeout (seconds)
+Statement timeout (and lock wait for SQLite). Default 30, max 300.
+Optional.
+Default: 30.
+Allowed values: a number.
+
+When the call fails
+
+If the SQL is invalid or a placeholder is missing a value, the run fails with INVALID_INPUT. A query does not change the database file. Execute and insert fail without returning a partial file when the statement is rejected. The error does not include secrets. http_status is absent because there is no HTTP call.

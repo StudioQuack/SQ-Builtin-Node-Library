@@ -1,130 +1,201 @@
-# Hunter
+HUNTER
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/hunter/`
-- **Researched:** 2026-08-20
-- **Official API:** Hunter REST API **v2** (`api.hunter.io`)
-- **Docs:** https://hunter.io/api-documentation/v2
-- **Auth:** api_key — secret binding: `api_key`. Send `X-API-KEY` (preferred) or `Authorization: Bearer`. Do **not** put the key on the query string (leaks in logs/proxies).
+What this node is for
 
-## Scope
+Official Hunter REST API v2 at https://api.hunter.io. api_key sent as header X-API-KEY
+(never as a query string). Catalog: domain.search, email.finder, email.verifier only (no
+Discover/Sequences). Returned professional emails are personal data, the operator is an
+independent controller and must have a lawful basis.
 
-Email discovery and verification against Hunter’s official v2 HTTP API: domain search, email finder, email verifier. Catalog does **not** include Discover, Enrichment, or Sequences — omit those verbs.
+How it works
 
-Hunter returns professional emails and sources scraped from public web pages. **GDPR:** for personal data obtained via the API, the workflow operator is an independent controller and must have a lawful basis (typically legitimate interest for B2B prospecting, plus suppression/opt-out). StudioQuack does not supply that basis.
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-## Operations (`operation` config values)
+The node sends the API key on the X-API-KEY header.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `domain.search` | GET | `/v2/domain-search` | Emails found for a domain or company name |
-| `email.finder` | GET | `/v2/email-finder` | Most likely email for a person at a domain |
-| `email.verifier` | GET | `/v2/email-verifier` | Deliverability check for one address |
+Calls go to https://api.hunter.io.
 
-Retired / unofficial: v1 paths, HTML scrape of hunter.io UI.
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-## Configuration parameters
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `domain.search` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Hunter API key. Header only. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout |
-| `default_limit` | number | no | `10` | no | Domain Search page size (Hunter max **100**) |
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-Test key `test-api-key` is documented by Hunter (dummy payloads, no credits). Allow it; do not special-case logging.
+Operations
 
-## Ports
+domain.search
+Emails found for a domain or company name. The node calls GET
+https://api.hunter.io/v2/domain-search. The query string includes domain, company,
+limit, offset, type, seniority, department, and required_field.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | Domain, name, or email. PII. |
-| `output` | OUTPUT | `{ status, data, meta }` or `{ error }` | Strip nothing Hunter returned except never echo `api_key` |
+email.finder
+Most likely email for a person at a domain. The node calls GET
+https://api.hunter.io/v2/email-finder. The query string includes domain, company,
+first_name, last_name, full_name, and linkedin_handle.
 
-FUNCTION ports: none.
+email.verifier
+Deliverability check for one address. The node calls GET
+https://api.hunter.io/v2/email-verifier. Required: email. The query string includes
+email.
 
-## Input fields (by operation)
+Input port: input
 
-### `operation = domain.search`
+This port is required. Send one object.
+Query fields matching Hunter v2 names. domain.search needs domain or company.
+email.finder needs domain, company plus a name. email.verifier requires email. Do not
+put api_key here.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `domain` | string | one of `domain`/`company` | e.g. `stripe.com` |
-| `company` | string | one of `domain`/`company` | Company name if domain unknown |
-| `limit` | number | no | 1–100 (Hunter max) |
-| `offset` | number | no | Pagination offset |
-| `type` | string | no | `personal` \| `generic` |
-| `seniority` | string | no | Comma-separated: `junior`, `senior`, `executive` |
-| `department` | string | no | Comma-separated Hunter department slugs |
-| `required_field` | string | no | Comma-separated fields that must be present |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: domain.search, email.finder, and email.verifier. Default is
+domain.search.
 
-### `operation = email.finder`
+domain
+Company domain e.g. example.com. e.g. stripe.com. Company domain. Used when the
+operation is domain.search and email.finder.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `domain` | string | yes unless `company` | Company domain |
-| `company` | string | yes unless `domain` | Company name |
-| `first_name` | string | yes unless `full_name` or `linkedin_handle` | Given name |
-| `last_name` | string | yes unless `full_name` or `linkedin_handle` | Family name |
-| `full_name` | string | no | Alternative to first+last |
-| `linkedin_handle` | string | no | LinkedIn public identifier (operator must comply with LinkedIn ToS for how they obtained it) |
+company
+Company name if domain unknown. Company name. Used when the operation is domain.search
+and email.finder.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = email.verifier`
+limit
+domain.search page size 1, 100 (Hunter max 100). Used when the operation is
+domain.search.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Address to verify. Empty → `{ error }`, no HTTP. |
+offset
+domain.search pagination offset (0, 10000). Used when the operation is domain.search.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-## Output fields (by operation)
+type
+personal, generic. Used when the operation is domain.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = domain.search`
+seniority
+Comma-separated: junior, senior, executive. Used when the operation is domain.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | object | 2xx | Hunter `data`: `domain`, `organization`, `pattern`, `emails[]` (`value`, `type`, `confidence`, `first_name`, `last_name`, `position`, `department`, `linkedin`, `verification`) |
-| `meta` | object | 2xx | `results`, `limit`, `offset` |
-| `error` | string | failure | Missing domain/company, 401, 429 |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Prefer `Retry-After` if present else 60 |
+department
+Comma-separated slugs: executive, it, finance, management, sales, legal, support, hr,
+marketing, communication, education, design, health, operations, product, research,
+consulting, administrative, procurement. Used when the operation is domain.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = email.finder`
+required_field
+Comma-separated: full_name, position, phone_number (each email must include listed
+fields). Used when the operation is domain.search.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | object | 2xx | `email`, `score`, `first_name`, `last_name`, `position`, `twitter`, `linkedin_url`, `sources[]`, `verification` |
-| `meta` | object | 2xx | Hunter `meta.params` echo (no key) |
-| `error` | string | failure | Missing name+domain |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | |
+first_name
+email.finder given name unless full_name or linkedin_handle. Used when the operation is
+email.finder.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = email.verifier`
+last_name
+email.finder family name unless full_name or linkedin_handle. Used when the operation is
+email.finder.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `data` | object | 2xx | `status` (`valid`/`invalid`/`accept_all`/`webmail`/`disposable`/`unknown`), `score`, `email`, `regexp`, `gibberish`, `disposable`, `webmail`, `mx_records`, `smtp_server`, `smtp_check`, `block`, `sources[]` |
-| `meta` | object | 2xx | |
-| `error` | string | failure | |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | |
+full_name
+Alternative to first_name+last_name. Alternative to first+last. Used when the operation
+is email.finder.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+linkedin_handle
+Public identifier. Operator must comply with that network's ToS for how they obtained
+it. Used when the operation is email.finder.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- API v2: https://hunter.io/api-documentation/v2
-- Overview: https://hunter.io/api
-- Terms (API section §4): https://hunter.io/terms-of-service
-- Privacy: https://hunter.io/privacy-policy
-- GDPR help: https://help.hunter.io/en/articles/1890029-gdpr-compliance
-- DPA: https://hunter.io/data-processing-agreement
-- Rate limits (published): Domain Search / Email Finder **15 rps / 500 rpm**; Email Verifier **10 rps / 300 rpm**. 403 = rate; 429 = usage/credits.
-- Operator remains independent controller for names, emails, titles, phone numbers obtained from Hunter. Legitimate-interest assessments, B2B vs consumer, and CAN-SPAM/CASL for any subsequent send are **caller duties**. Do not use this node to build a redistributed email database.
+email
+email.verifier address. Empty to local required error, no HTTP. Required for
+email.verifier.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+Output port: output
 
-- JDK HTTP GET to `https://api.hunter.io`. Header `X-API-KEY`. Query params for filters only.
-- Timeout 25 s. Response cap 1 MiB. TLS verified. `Redirect.NEVER`.
-- Clamp `limit` to 1–100. Missing required combo → `{ error }` without HTTP.
-- 4xx/5xx → `{ error }` on OUTPUT. No inner retry. Never log `api_key`, emails, or `sources` URIs.
+You receive one object. Success: status=ok, http_status, data (Hunter data+meta).
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code. Provider status.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Secrets never included. Hunter data: domain, organization, pattern,
+emails[] (value, type, confidence, first_name, last_name, position, department,
+linkedin, verification). email, score, first_name, last_name, position, twitter,
+linkedin_url, sources[], verification. status
+(valid/invalid/accept_all/webmail/disposable/unknown), score, email, regexp, gibberish,
+disposable, webmail, mx_records, smtp_server, smtp_check, block, sources[].
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: domain.search, email.finder, and email.verifier. Default is
+domain.search.
+
+API key
+Stored as api_key. Hunter API key. Sent only as header X-API-KEY. Never query-string.
+Test key test-api-key is allowed (dummy payloads). Dashboard: hunter.io API. This is a
+secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

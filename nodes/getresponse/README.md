@@ -1,58 +1,183 @@
-# GetResponse
+GETRESPONSE
 
-Official GetResponse **API 3.0** (`/v3`). Handler: `OfficialApiNode` via `api_spec.json`.
+What this node is for
+This node uses the official GetResponse API 3.0 at https://api.getresponse.com/v3. Auth:
+X-Auth-Token: api-key (retail). GetResponse API 3.0 . contacts, lists, newsletters.
 
-- **Docs:** https://apidocs.getresponse.com/v3 · auth https://apidocs.getresponse.com/v3/authentication · contacts https://apidocs.getresponse.com/v3/case-study/adding-contacts
-- **Base:** `https://api.getresponse.com/v3` (retail)
-- **Auth:** `X-Auth-Token: api-key <apiKey>`. Customer owns the GetResponse account. Unused keys expire after 90 days.
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is
+https://api.getresponse.com/v3. The node sends API key in the X-Auth-Token header, after
+api-key. A successful call returns status ok, the HTTP status, and the provider body in data.
+Listen or trigger operations wait for an incoming event instead of calling out. The vendor sends
+the key in X-Auth-Token with the prefix api-key, which matches this node. Unused keys expire
+after 90 days. Retail calls use https://api.getresponse.com/v3.
 
-In GetResponse a **campaign is a list**. Use `{ "campaign": { "campaignId": "<token>" } }` — not the 8-digit UI number.
+Operations
 
-## Operations
+contact.create
+Contact Create. The node sends POST /contacts. Required: email, campaign.
 
-| operation | HTTP | Path |
-|---|---|---|
-| `contact.create` | POST | `/contacts` (`202` = queued) |
-| `contact.get` | GET | `/contacts/{contactId}` |
-| `contact.list` | GET | `/contacts` |
-| `contact.update` | POST | `/contacts/{contactId}` (POST, not PUT) |
-| `contact.delete` | DELETE | `/contacts/{contactId}` |
-| `campaign.list` | GET | `/campaigns` |
-| `newsletter.send` | POST | `/newsletters` |
-| `tag.add` | POST | `/contacts/{contactId}` |
-| `trigger.listen` | — | ingress — BPMN message event; also configure GetResponse Webhooks UI |
+contact.get
+Contact Get. The node sends GET /contacts/contactId. Required: contactId.
 
-Newer Webhooks (subscribe/unsubscribe/click/open) are configured in the GetResponse Webhooks UI. Ingress must return **2xx and JSON `{"status":"OK"}`**.
+contact.list
+Contact List. The node sends GET /contacts. No extra field is required.
 
-## Config
+contact.update
+Contact Update. The node sends POST /contacts/contactId. Required: contactId.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Default verb |
-| `apiKey` | password | yes | `X-Auth-Token` |
-| `timeout_seconds` | number | no | Default 25 |
+contact.delete
+Contact Delete. The node sends DELETE /contacts/contactId. Required: contactId.
 
-OAuth Bearer is an official alternate; this node uses api-key (one auth type).
+campaign.list
+Campaign List. The node sends GET /campaigns. No extra field is required.
 
-`newsletter.send` requires `subject`, `fromField`, `campaign`, `content` and `sendSettings` (audience: `selectedCampaigns` / `selectedSegments` / `selectedContacts`); optional `sendOn` is written into `sendSettings.sendOn`.
+newsletter.send
+Newsletter Send. The node sends POST /newsletters. Required: name, subject, campaign, content,
+fromField, sendSettings.
 
-## GetResponse MAX
+tag.add
+Tag Add. The node sends POST /contacts/contactId. Required: contactId, tags.
 
-This node packages **retail** ops only (`https://api.getresponse.com/v3`). MAX is the same `/v3` resources on a different host plus `X-Domain`:
+trigger.listen
+Listen (Incoming). This waits for an incoming event and does not call out.
 
-- Hosts: `https://api3.getresponse360.com/v3` (US) or `https://api3.getresponse360.pl/v3` (PL) — confirm with the MAX account manager (https://apidocs.getresponse.com/v3/quick-start).
-- Header: `X-Domain: example.com` (domain only, no `https://` or `www.`) on every request (https://apidocs.getresponse.com/v3/authentication).
+Input port: input
+This port is required. Send one object.
 
-There are no MAX-specific operations in this node. Operators on MAX must point `baseUrl` at the 360 host and send `X-Domain` themselves; this retail package does not inject that header.
+operation
+Overrides config operation when non-blank. Accepted values: 'contact.create', 'contact.get',
+'contact.list', 'contact.update', 'contact.delete', 'campaign.list', 'newsletter.send',
+'tag.add', 'trigger.listen'.
+Optional. Text.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete), campaign.list
+(Campaign List), newsletter.send (Newsletter Send), tag.add (Tag Add), trigger.listen (Listen
+(Incoming)).
 
-## Ports
+contactId
+Contact id for get/update/delete/tag.add. Required for contact.get, contact.update,
+contact.delete, tag.add.
+Optional. Text.
 
-`input` / `output` only. Failures raise a BPMN error — never includes `apiKey`.
+email
+Contact email for contact.create. PII. Operator must have consent. Required for contact.create.
+Optional. Text.
 
-## Legal
+campaign
+Campaign reference {campaignId} for contact.create / newsletter.send. Required for
+contact.create, newsletter.send.
+Optional. An object.
 
-- Operator must have GDPR/CCPA/CAN-SPAM/CASL basis before `contact.create` / `newsletter.send`.
-- Legal: https://www.getresponse.com/legal · Privacy: https://www.getresponse.com/legal/privacy
-- Rate limits: 30,000 calls / 10 minutes and 80 calls/second; 10 parallel. HTTP `429`.
-- Official API only. Do not scrape the app UI.
-- `trigger.listen` is not a StudioQuack Webhook node — use a BPMN message event.
+name
+Display name (contact) or internal newsletter name. Required for newsletter.send.
+Optional. Text.
+
+subject
+Subject line for newsletter.send. Required for newsletter.send.
+Optional. Text.
+
+content
+newsletter.send content {html, plain}. Official GetResponse content (not a generic blob).
+Required for newsletter.send.
+Optional. An object.
+
+fromField
+Sender for newsletter.send (required): {fromFieldId} from GET /from-fields. Example:
+{"fromFieldId":"V"}. Required for newsletter.send.
+Optional. An object.
+
+tags
+Tag ids for contact.create/update or tag.add. Required for tag.add.
+Optional. A list.
+
+customFieldValues
+[{ customFieldId, value[] }] on contact create/update. Used by contact.create, contact.update.
+Optional. A list.
+
+page
+List page for contact.list / campaign.list. Used by contact.list, campaign.list.
+Optional. A number.
+
+perPage
+Page size for list operations. Used by contact.list, campaign.list.
+Optional. A number.
+
+sendOn
+ISO 8601 datetime to schedule newsletter.send, sent as sendSettings.sendOn. Omit to send
+immediately. Example: 2026-12-01T09:00:00+0000. Used by newsletter.send.
+Optional. Text.
+
+sendSettings
+Audience for newsletter.send (required by GetResponse): selectedCampaigns, selectedSegments,
+selectedContacts, selectedSuppressions, excludedCampaigns, excludedSegments, timeTravel,
+perfectTiming. sendOn is merged in. Example:
+{"selectedCampaigns":["V"],"timeTravel":"false","perfectTiming":"false"}. Required for
+newsletter.send.
+Optional. An object.
+
+dayOfCycle
+Sent with the call as dayOfCycle. Used by contact.create.
+Optional. Text.
+
+ipAddress
+Sent with the call as ipAddress. Used by contact.create.
+Optional. Text.
+
+fields
+Sent with the call as fields. Used by contact.list.
+Optional. An object.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+Exact 'ok' on HTTP 2xx (including 202).
+Optional. Text.
+
+http_status
+Upstream status code. 202 means queued.
+Optional. A number.
+
+data
+Provider JSON (PII . do not log).
+Optional. An object.
+
+Settings
+
+Operation
+Default operation when input.operation is blank. Accepted values: contact.create, contact.get,
+contact.list, contact.update, contact.delete, campaign.list, newsletter.send, tag.add,
+trigger.listen.
+Required. A choice.
+Allowed values: contact.create (Contact Create), contact.get (Contact Get), contact.list
+(Contact List), contact.update (Contact Update), contact.delete (Contact Delete), campaign.list
+(Campaign List), newsletter.send (Newsletter Send), tag.add (Tag Add), trigger.listen (Listen
+(Incoming)).
+
+API key
+GetResponse API key (StudioQuack secret). Sent as X-Auth-Token: api-key . Unused keys expire
+after 90 days. Never log or place on INPUT. OAuth Bearer is an alternate official mode; this
+node uses api-key (one auth type). Store this as a secret. Do not send it on the input.
+Required. A secret.
+
+Timeout (seconds)
+Per-request HTTP timeout. Positive number; 0 or less becomes 25. Keep below the engine invoke
+budget.
+Optional. A number.
+Default: 25.
+
+Webhook Key
+Identifies the incoming address for this node so an outside service can deliver events here. Use
+it with a listen or trigger operation. Do not send this value on the input.
+Optional. A webhook binding.
+Shown when the operation is trigger.listen.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

@@ -1,188 +1,272 @@
-# Bitbucket
+BITBUCKET
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/bitbucket/`
-- **Researched:** 2026-08-20
-- **Official API:** Bitbucket Cloud REST API 2.0
-- **Docs:** https://developer.atlassian.com/cloud/bitbucket/rest/intro/
-- **Auth:** `oauth2` | `api_token` — secret binding: `accessToken` (and `email` for Basic). App passwords are **retired** (fully disabled **2026-07-28**) and must not be the primary auth.
+What this node is for
 
-## Scope
+This node is for Bitbucket. Bitbucket Cloud REST 2.0.
+Bitbucket Cloud REST 2.0.
+Docs: https://developer.atlassian.com/cloud/bitbucket/rest/ pr_create takes title, source {branch:{name}}, destination {branch:{name}}, description.
+pr_merge takes type, message, merge_strategy, close_source_branch.
+pipeline_run takes target + variables.
+Auth: HTTP Basic email + access_token (app password).
 
-One node for **Bitbucket Cloud** only (`https://api.bitbucket.org/2.0`). Repository metadata, source files, pull requests, issues, Pipelines, commits, and webhook `listen`. Not Bitbucket Data Center / Server (different product and REST). Not HTML scrape. Distinct from GitHub and GitLab nodes.
+How it works
 
-## Operations (`operation` config values)
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+HTTP Basic uses the setting email as the username and access_token as the password.
+The base address is https://api.bitbucket.org/2.0.
+Choosing listen waits for an incoming webhook and does not use the input port.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `repo_get` | GET | `/2.0/repositories/{workspace}/{repo_slug}` | Load one repository |
-| `repo_list` | GET | `/2.0/repositories/{workspace}` | List workspace repositories |
-| `file_get` | GET | `/2.0/repositories/{workspace}/{repo_slug}/src/{commit}/{path}` | Read file bytes at a commit; store as type `file` |
-| `pr_create` | POST | `/2.0/repositories/{workspace}/{repo_slug}/pullrequests` | Open a pull request |
-| `pr_get` | GET | `/2.0/repositories/{workspace}/{repo_slug}/pullrequests/{id}` | Get one PR |
-| `pr_merge` | POST | `/2.0/repositories/{workspace}/{repo_slug}/pullrequests/{id}/merge` | Merge a PR |
-| `issue_create` | POST | `/2.0/repositories/{workspace}/{repo_slug}/issues` | Create a repository issue |
-| `issue_get` | GET | `/2.0/repositories/{workspace}/{repo_slug}/issues/{id}` | Get one issue |
-| `pipeline_run` | POST | `/2.0/repositories/{workspace}/{repo_slug}/pipelines` | Start a Pipeline |
-| `pipeline_get` | GET | `/2.0/repositories/{workspace}/{repo_slug}/pipelines/{uuid}` | Get pipeline status (`{uuid}` includes braces, URL-encoded) |
-| `commit_list` | GET | `/2.0/repositories/{workspace}/{repo_slug}/commits` | List commits (`include`/`exclude` refs) |
-| `listen` | POST | `/2.0/repositories/{workspace}/{repo_slug}/hooks` | Register repository webhook; inbound maps onto `output` |
+Operations
 
-Dropped: app-password auth as a first-class `authType`. Workspace/team webhook subject types that Bitbucket marks deprecated — register on the **repository** (or current workspace resource), not legacy team URLs.
+repo_get
+GET https://api.bitbucket.org/2.0/repositories/{workspace}/{repo_slug}
+Required fields: workspace, repo_slug.
 
-## Configuration parameters
+repo_list
+GET https://api.bitbucket.org/2.0/repositories/{workspace}
+Required fields: workspace.
+Query fields: pagelen, page, q, role.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `repo_get` | no | Chooses the row above |
-| `workspace` | string | yes | | no | Workspace slug (also overridable on input) |
-| `authType` | select | yes | `api_token` | no | `api_token` (Atlassian email + token Basic) or `oauth2` (Bearer) |
-| `email` | string | when `api_token` | | no | Atlassian account email (username for Basic). **Not** Bitbucket username |
-| `accessToken` | password | yes | | yes | API token or OAuth access token. Never logged |
-| `timeoutSeconds` | number | no | `30` | no | Connect + request timeout |
-| `webhookSecret` | password | no | | yes | HMAC secret for `listen` (`X-Hub-Signature`) |
-| `defaultRepoSlug` | string | no | | no | Default repository slug |
+file_get
+GET https://api.bitbucket.org/2.0/repositories/{workspace}/{repo_slug}/src/{commit}/{path}
+Required fields: workspace, repo_slug, commit, path.
 
-Do **not** add `appPassword` as a recommended config. If a legacy graph still names it, treat as `accessToken` only after documenting that Bitbucket returns **401** for app passwords after 2026-07-28.
+pr_create
+POST https://api.bitbucket.org/2.0/repositories/{workspace}/{repo_slug}/pullrequests
+Required fields: workspace, repo_slug, title, source.
+Body fields: title, source, destination, description, close_source_branch.
 
-## Ports
+pr_get
+GET https://api.bitbucket.org/2.0/repositories/{workspace}/{repo_slug}/pullrequests/{id}
+Required fields: workspace, repo_slug, id.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status: "ok", … }` or `{ error }` | Failures never include secrets |
+pr_merge
+POST https://api.bitbucket.org/2.0/repositories/{workspace}/{repo_slug}/pullrequests/{id}/merge
+Required fields: workspace, repo_slug, id.
+Body fields: type, message, close_source_branch, merge_strategy.
 
-FUNCTION ports: none.
+pipeline_run
+POST https://api.bitbucket.org/2.0/repositories/{workspace}/{repo_slug}/pipelines
+Required fields: workspace, repo_slug.
+Body fields: target, variables.
 
-## Input fields (by operation)
+pipeline_get
+GET https://api.bitbucket.org/2.0/repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}
+Required fields: workspace, repo_slug, pipeline_uuid.
 
-Shared: `workspace` (optional override), `repoSlug` (required except `repo_list`).
+commit_list
+GET https://api.bitbucket.org/2.0/repositories/{workspace}/{repo_slug}/commits
+Required fields: workspace, repo_slug.
+Query fields: include, exclude, pagelen, page.
 
-### `operation = repo_get`
+listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repoSlug` | string | yes* | Repository slug |
 
-### `operation = repo_list`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `role` | string | no | `member` / `admin` / `contributor` |
-| `q` | string | no | Query filter (Bitbucket `q` syntax) |
-| `page` | number | no | Page number |
-| `pagelen` | number | no | Page length (Cloud max typically 100) |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-### `operation = file_get`
+operation
+Optional. Text. Official Bitbucket Cloud 2.0 verb. Example: pr_create.
+Allowed values:
+repo_get (Repo Get)
+repo_list (Repo List)
+file_get (File Get)
+pr_create (PR Create)
+pr_get (PR Get)
+pr_merge (PR Merge)
+pipeline_run (Pipeline Run)
+pipeline_get (Pipeline Get)
+commit_list (Commit List)
+listen (Listen (Incoming))
+Leave this blank to use the Operation setting.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repoSlug` | string | yes* | Repository |
-| `commit` | string | yes | SHA, branch, or tag |
-| `path` | string | yes | File path in the tree |
+workspace
+Optional. Text. Workspace slug (path). Example: acme.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is repo_get, repo_list, file_get, pr_create, pr_get, pr_merge, pipeline_run, pipeline_get, or commit_list.
 
-### `operation = pr_create`
+repo_slug
+Optional. Text. Repository slug (path). Example: api.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is repo_get, file_get, pr_create, pr_get, pr_merge, pipeline_run, pipeline_get, or commit_list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repoSlug` | string | yes* | Repository |
-| `title` | string | yes | PR title |
-| `sourceBranch` | string | yes | Source branch name |
-| `destinationBranch` | string | yes | Destination branch name |
-| `description` | string | no | Markdown description |
-| `closeSourceBranch` | boolean | no | Close source after merge |
+path
+Optional. Text. file_get file path. Example: README.md.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is file_get.
 
-### `operation = pr_get` / `pr_merge`
+commit
+Optional. Text. file_get commit/revision. Example: main.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is file_get.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repoSlug` | string | yes* | Repository |
-| `pullRequestId` | number | yes | PR id |
-| `message` | string | no | `pr_merge` commit message |
-| `mergeStrategy` | string | no | `merge_commit`, `squash`, `fast_forward` |
-| `closeSourceBranch` | boolean | no | `pr_merge` |
+pagelen
+Optional. A number. Page size for repo_list / commit_list. Example: 25.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on repo_list as query, commit_list as query.
 
-### `operation = issue_create` / `issue_get`
+page
+Optional. A number. Page number for repo_list / commit_list. Example: 1.
+Allowed values: a number. Leave it empty when you are not setting it.
+Stored default: 0.
+Also sent on repo_list as query, commit_list as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repoSlug` | string | yes* | Repository |
-| `title` | string | yes | `issue_create` |
-| `content` | string | no | `issue_create` markup |
-| `kind` | string | no | `bug` / `enhancement` / `proposal` / `task` |
-| `priority` | string | no | `trivial` … `critical` |
-| `issueId` | number | yes | `issue_get` |
+q
+Optional. Text. repo_list query filter. Example: name="api".
+Allowed values: text. Leave it empty to omit it.
+Also sent on repo_list as query.
 
-### `operation = pipeline_run` / `pipeline_get`
+title
+Optional. Text. pr_create body title. Example: Fix login timeout.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pr_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repoSlug` | string | yes* | Repository |
-| `targetRefType` | string | no | `branch`, `tag`, `commit` (default `branch`) |
-| `refName` | string | yes | `pipeline_run` — branch/tag/SHA |
-| `variables` | array | no | `{ key, value, secured }` |
-| `pipelineUuid` | string | yes | `pipeline_get` — UUID with or without `{}` |
+source
+Optional. An object. pr_create official source {branch:{name}}. Example: {"branch":{"name":"feature/login"}}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Required when the operation is pr_create.
 
-### `operation = commit_list`
+destination
+Optional. An object. pr_create official destination {branch:{name}}. Example: {"branch":{"name":"main"}}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on pr_create as body.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `repoSlug` | string | yes* | Repository |
-| `include` | string | no | Ref to include |
-| `exclude` | string | no | Ref to exclude |
-| `pagelen` | number | no | Page size |
+description
+Optional. Text. pr_create body description (markdown).
+Allowed values: text. Leave it empty to omit it.
+Also sent on pr_create as body.
 
-### `operation = listen`
+id
+Optional. Text. Pull request id for pr_get / pr_merge. Example: 42.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pr_get or pr_merge.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | string | no | `register` (default) or `map` |
-| `repoSlug` | string | yes* | Repository |
-| `ingressUrl` | string | yes when `register` | StudioQuack message-event ingress URL |
-| `events` | array | no | Default `repo:push`, `pullrequest:created`, `pullrequest:updated`, `pullrequest:fulfilled`, `issue:created` |
-| `description` | string | no | Hook description |
-| `secret` | password | no | Prefer config `webhookSecret`; HMAC required |
+target
+Optional. An object. pipeline_run official target {type, ref_type, ref_name} or {type: pipeline_commit_target, commit:{hash, type}}. Example: {"type":"pipeline_ref_target","ref_type":"branch","ref_name":"main"}.
+Allowed values: an object. Leave it empty when you are not setting it.
+Stored default: an empty object.
+Also sent on pipeline_run as body.
 
-## Output fields (by operation)
+pipeline_uuid
+Optional. Text. pipeline_get path UUID (with braces). Example: {1a2b- and similar values}.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is pipeline_get.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `error` | string | failure | Never secrets |
-| `httpStatus` | number | HTTP error | Status |
-| `repository` | object | `repo_get` | `uuid`, `full_name`, `links.html.href`, `mainbranch.name` |
-| `repositories` | array | `repo_list` | Page of repo summaries + `next` URL stripped of credentials |
-| `file` | file | `file_get` | File store ref |
-| `path` | string | `file_get` | Path |
-| `pullRequest` | object | PR ops | `id`, `title`, `state`, `links.html.href` |
-| `issue` | object | issue ops | `id`, `title`, `state`, `priority` |
-| `pipeline` | object | pipeline ops | `uuid`, `state.name`, `target.ref_name` |
-| `commits` | array | `commit_list` | `hash`, `message` (truncated 500), `date`, `author.raw` |
-| `hook` | object | `listen` register | `uuid`, `url` (no secret), `events` |
-| `event` | string | inbound | `X-Event-Key` |
-| `payload` | object | inbound | Sanitized JSON |
+include
+Optional. Text. commit_list query include (ref to include, e.g. a branch). Example: master.
+Allowed values: text. Leave it empty to omit it.
+Also sent on commit_list as query.
 
-## Legal
+exclude
+Optional. Text. commit_list query exclude (ref to exclude). Example: develop.
+Allowed values: text. Leave it empty to omit it.
+Also sent on commit_list as query.
 
-- [Atlassian Cloud Terms of Service](https://www.atlassian.com/legal/cloud-terms-of-service) and [Bitbucket Cloud documentation](https://support.atlassian.com/bitbucket-cloud/)
-- REST intro / auth: https://developer.atlassian.com/cloud/bitbucket/rest/intro/
-- API tokens: https://support.atlassian.com/bitbucket-cloud/docs/using-app-passwords/ (page now documents **API tokens**; app passwords deprecated)
-- App password EOL: brownouts through 2026-07-27; **fully removed 2026-07-28** — https://community.atlassian.com/forums/Bitbucket-articles/Deprecation-notice-Bitbucket-Cloud-app-password-brownout/ba-p/3237429
-- Webhooks + HMAC: https://support.atlassian.com/bitbucket-cloud/docs/manage-webhooks/
-- Rate limits: Bitbucket Cloud applies per-user / per-integration throttling and returns **HTTP 429** with `Retry-After`. Paginated resources use `pagelen` (max 100). Treat 429 as retryable; other 4xx are not.
-- PII: repository issues, PRs, and file contents may include personal data. Operator owns the Atlassian account.
-- Official-API-first. Not Data Center scrape.
+close_source_branch
+Optional. Yes or no. pr_create / pr_merge close_source_branch. Example: true.
+Allowed values: yes or no.
+Also sent on pr_create as body, pr_merge as body.
 
-## Implementation notes
+type
+Optional. Text. pr_merge body type (must be pullrequest). Example: pullrequest.
+Allowed values: text. Leave it empty to omit it.
+Also sent on pr_merge as body.
 
-- JDK HTTP only. Base `https://api.bitbucket.org/2.0`. `Accept: application/json`.
-- `authType=api_token`: `Authorization: Basic base64(email + ":" + token)`. Email **must** be the Atlassian account email, not the Bitbucket username. `authType=oauth2`: `Authorization: Bearer <accessToken>`.
-- Timeouts default 30s. Response cap **8 MiB**. `file_get` streams into the file store up to that cap.
-- Retry 429/5xx with jitter; honor `Retry-After`. No retry on other 4xx.
-- TLS verify on. Cloud only — no `insecureTls`.
-- Success `{ status: "ok", … }`; failures `{ error }`. Never throw past dispatch. Never log `accessToken` / `webhookSecret`.
-- Pipeline UUID in path: if the operator omits braces, wrap as `{uuid}` then URL-encode.
-- `listen` register: `POST .../hooks` with `url`, `active=true`, `events`, `secret`. Ingress URL is StudioQuack message-event ingress (not a second node).
-- Inbound: require `X-Hub-Signature` `sha256={hex}` HMAC of **raw** body with `webhookSecret`. Constant-time compare. Reject if missing/mismatch. Map `X-Event-Key` + body onto `output` and correlate as a BPMN message event.
-- Pagination: follow `next` only when the operator asks for another page via input; do not silently walk unbounded lists.
+message
+Optional. Text. pr_merge commit message.
+Allowed values: text. Leave it empty to omit it.
+Also sent on pr_merge as body.
+
+merge_strategy
+Optional. Text. pr_merge merge_strategy. Example: squash.
+Allowed values: merge_commit, squash, or fast_forward.
+Also sent on pr_merge as body.
+
+variables
+Optional. A list. pipeline_run body variables: [{key, value, secured}].
+Allowed values: a list. Leave it empty when you are not setting it.
+Stored default: an empty list.
+Also sent on pipeline_run as body.
+
+role
+Optional. Text. repo_list query role.
+Allowed values: owner, admin, contributor, or member.
+Also sent on repo_list as query.
+
+pull_request_id
+Optional. Text. Pull request id for pr_get / pr_merge (alias of path id). Example: 42.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
+Inbound webhook events (:listen) emit normalized event data on output.
+
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
+
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
+
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
+
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+repo_get (Repo Get)
+repo_list (Repo List)
+file_get (File Get)
+pr_create (PR Create)
+pr_get (PR Get)
+pr_merge (PR Merge)
+pipeline_run (Pipeline Run)
+pipeline_get (Pipeline Get)
+commit_list (Commit List)
+listen (Listen (Incoming))
+Default: repo_get.
+Choosing listen waits for an incoming webhook and does not use the input port.
+
+Access Token
+Required. Secret text. Atlassian API token (app passwords retired 2026-07-28). Basic auth with Atlassian account email. OAuth Bearer is an alternative the engine cannot switch at runtime, prefer API token.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Email
+Required. Text. Atlassian account email (Basic username). Not the Bitbucket username.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
+
+Pull Request Id
+Optional. Text. Pull request id for pr_get / pr_merge (alias of path id). Example: 42.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

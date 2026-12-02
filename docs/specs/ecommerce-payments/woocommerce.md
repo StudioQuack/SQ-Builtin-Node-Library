@@ -1,267 +1,214 @@
-# WooCommerce
+WOOCOMMERCE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/woocommerce/`
-- **Researched:** 2026-08-20
-- **Official API:** WooCommerce REST API namespace `wc/v3` (current recommended). Store API is a separate customer-facing surface and is **not** this node.
-- **Docs:** https://developer.woocommerce.com/docs/apis/rest-api/v3/ — authentication: https://developer.woocommerce.com/docs/apis/rest-api/authentication/ — customers: https://developer.woocommerce.com/docs/apis/rest-api/v3/customers — orders: https://developer.woocommerce.com/docs/apis/rest-api/v3/orders — products: https://developer.woocommerce.com/docs/apis/rest-api/v3/products — webhooks: https://developer.woocommerce.com/docs/apis/rest-api/v3/webhooks — merchant key UI: https://woocommerce.com/document/woocommerce-rest-api/
-- **Auth:** HTTPS HTTP Basic (consumer key as username, consumer secret as password) — secret binding: `consumer_key` + `consumer_secret`
+What this node is for
+This node creates, reads, lists, updates, and deletes customers, orders, and products on a WooCommerce shop through the REST API version wc/v3. The shop must be yours. Card capture is not this node.
 
-## Scope
+How it works
+Set the store hostname, the consumer key, and the consumer secret. The hostname has no scheme. Calls use HTTPS at https:// that host /wp-json/wc/v3/. WooCommerce documents that base path. The key is the HTTP Basic username and the secret is the password, which is the REST key pair from the WordPress admin.
 
-One node for a merchant-owned WooCommerce store. The customer supplies the store HTTPS URL and REST API keys generated in WooCommerce → Settings → Advanced → REST API (tied to a WordPress user). All calls use `/wp-json/wc/v3/…`. Storefront webhooks are the `trigger` operation on this same node (`POST /wp-json/wc/v3/webhooks`).
+Customers live under /customers. Orders live under /orders. Products live under /products. Create is POST. Read one is GET with the id. List is GET on the collection. Update is PUT with the id. Delete is DELETE with the id. Delete accepts a force query. WooCommerce documents force as text: true deletes the record permanently, and the default false moves it to the trash.
 
-HTTPS is required. HTTP Basic over plaintext HTTP is forbidden; WooCommerce documents OAuth 1.0a only as an HTTP fallback — this node rejects non-HTTPS `url` instead of implementing one-legged OAuth.
+If you choose trigger, the node does not call the shop. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-Card capture is **not** this node — payment gateways on the store remain the merchant’s PSP. Cross-ref Finance nodes in `docs/catalog/finance-accounting.md`. Marketing lists belong on the Klaviyo node (`docs/catalog/crm-marketing.md`) when used.
+If the input leaves operation blank, the operation setting is used.
 
-The WP REST Store API (`/wc/store/v1`) is omitted (shopper cart/checkout, not Admin CRUD). Legacy REST (`wc-api/v3`) is removed from WooCommerce core and is omitted.
+Input port: input
+This port is required for the HTTP calls. Send one object. Send only the fields that operation uses.
 
-## Operations (`operation` config values)
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: customer_create, customer_get, customer_list, customer_update, customer_delete, order_create, order_get, order_list, order_update, order_delete, product_create, product_get, product_list, product_update, product_delete, trigger.
 
-Base path: `{url}/wp-json/wc/v3`.
+id
+The customer, order, or product id. Optional on the port. Required for every get, update, and delete.
+Allowed values: the id from the shop.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `customer_create` | POST | `/customers` | Create a customer (`email` mandatory) |
-| `customer_get` | GET | `/customers/{id}` | Load one customer |
-| `customer_list` | GET | `/customers` | Paginated customers |
-| `customer_update` | PUT | `/customers/{id}` | Update name, email, addresses |
-| `customer_delete` | DELETE | `/customers/{id}?force=true` | Permanently delete (WooCommerce requires `force=true`; there is no trash) |
-| `order_create` | POST | `/orders` | Create an order (line items + billing) |
-| `order_get` | GET | `/orders/{id}` | Load one order |
-| `order_list` | GET | `/orders` | Paginated orders |
-| `order_update` | PUT | `/orders/{id}` | Update status, addresses, note |
-| `order_delete` | DELETE | `/orders/{id}?force=true` | Permanently delete |
-| `product_create` | POST | `/products` | Create a product |
-| `product_get` | GET | `/products/{id}` | Load one product |
-| `product_list` | GET | `/products` | Paginated products |
-| `product_update` | PUT | `/products/{id}` | Update catalog fields |
-| `product_delete` | DELETE | `/products/{id}?force=true` | Permanently delete |
-| `trigger` | POST/GET/DELETE | `/webhooks` / `/webhooks/{id}` | Subscribe, list, or delete webhooks. Delivery URL is the environment message-event ingress |
+email
+Customer email. Optional on the port. Required for customer_create. Also sent on customer_update. This is personal data. Do not log it. WooCommerce marks email as mandatory when you create a customer.
+Allowed values: an email address.
 
-## Configuration parameters
+first_name
+Customer first name. Optional. Sent on customer_create and customer_update.
+Allowed values: text.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `order_get` | no | Chooses the row above |
-| `url` | string | yes | | no | Store origin only (`https://shop.example.com`). No path, no query, no credentials. Must be `https://`. SSRF-guarded by the daemon |
-| `consumer_key` | password | yes | | yes | REST consumer key (`ck_…`). HTTP Basic username |
-| `consumer_secret` | password | yes | | yes | REST consumer secret (`cs_…`). HTTP Basic password |
-| `verify_ssl` | boolean | no | `true` | no | Leave true. Off only for local trusted stores with a broken chain — never default off |
-| `timeout_seconds` | number | no | `25` | no | Per-request timeout |
+last_name
+Customer last name. Optional. Sent on customer_create and customer_update.
+Allowed values: text.
 
-If a host strips `Authorization`, WooCommerce allows `consumer_key` / `consumer_secret` query params. Do **not** implement that fallback (keys would land in access logs). Fail with `{ error }` asking the merchant to fix HTTPS Basic Auth.
+username
+The WordPress username. Optional. Sent on customer_create and customer_update. WooCommerce does not let you change the username later, so set it on create.
+Allowed values: text.
 
-File payloads: product `images[].src` is a URL string, not platform `file`.
+billing
+Billing address. Optional. The port type is text. Sent on customer_create, customer_update, order_create, and order_update. WooCommerce documents billing as an object. This node accepts the value as text.
+Allowed values: text that carries first_name, last_name, company, address_1, address_2, city, state, postcode, country, email, and phone. Country is an ISO code on the shop.
 
-## Ports
+shipping
+Shipping address. Optional. The port type is text. Sent on the same create and update calls as billing.
+Allowed values: text that carries first_name, last_name, company, address_1, address_2, city, state, postcode, and country.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | Secrets never on this port |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include keys. Order/customer PII may appear on success |
+page
+Which page to read. Optional. Sent on customer_list, order_list, and product_list. WooCommerce defaults this to 1.
+Allowed values: a number.
 
-FUNCTION ports: none.
+per_page
+How many rows on a page. Optional. Sent on customer_list, order_list, and product_list. WooCommerce defaults this to 10.
+Allowed values: a number.
 
-## Input fields (by operation)
+search
+A text filter. Optional. Sent on customer_list and product_list.
+Allowed values: text. Leave it empty to skip the filter.
 
-### `operation = customer_create`
+force
+Whether delete is permanent. Optional. Sent on customer_delete, order_delete, and product_delete. The port type is text.
+Allowed values: true or false. WooCommerce uses true to delete permanently. The default is false, which trashes the record instead.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `email` | string | yes | Customer email (official `MANDATORY`) |
-| `first_name` | string | no | First name |
-| `last_name` | string | no | Last name |
-| `username` | string | no | WP login; auto-generated if omitted |
-| `password` | string | no | Write-only account password — never echo on output |
-| `billing` | object | no | `first_name`, `last_name`, `company`, `address_1`, `address_2`, `city`, `state`, `postcode`, `country`, `email`, `phone` |
-| `shipping` | object | no | Same address fields without email/phone |
+status
+Order or product status. Optional. Sent on order_create, order_update, order_list, product_create, and product_update.
+Allowed values: for an order, pending, processing, on-hold, completed, cancelled, refunded, failed, or trash. WooCommerce defaults a new order to pending. For a product, draft, pending, private, or publish. WooCommerce defaults a new product to publish.
 
-### `operation = customer_get`
+password
+The customer password. Optional. Sent on customer_create and customer_update. Write-only. Never log it.
+Allowed values: text. Use a generated secret.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Customer id |
+currency
+Order currency. Optional. Sent on order_create and order_update.
+Allowed values: an ISO 4217 code, such as USD.
 
-### `operation = customer_list`
+customer_id
+The WordPress user on the order. Optional. Sent on order_create and order_update. The stored default is 0.
+Allowed values: a number, the user id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Default `1` |
-| `per_page` | number | no | Default `10`, max `100` |
-| `search` | string | no | Search string |
-| `email` | string | no | Exact email filter |
-| `role` | string | no | WP role filter |
-| `orderby` | string | no | `id` / `include` / `name` / `registered_date` |
-| `order` | string | no | `asc` / `desc` |
+payment_method
+The payment method id. Optional. Sent on order_create and order_update.
+Allowed values: a method id the shop has enabled, such as bacs.
 
-### `operation = customer_update`
+payment_method_title
+The payment method title shown on the order. Optional. Sent on order_create and order_update.
+Allowed values: text, such as Direct Bank Transfer.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Customer id |
-| `email` | string | no | New email |
-| `first_name` | string | no | First name |
-| `last_name` | string | no | Last name |
-| `billing` | object | no | Billing address |
-| `shipping` | object | no | Shipping address |
+set_paid
+Whether to mark the order paid. Optional. Sent on order_create and order_update. Default false. WooCommerce documents the same default. True sets the status to processing and reduces stock. It is write-only on the shop.
+Allowed values: true or false.
 
-### `operation = customer_delete`
+line_items
+The products on the order. Optional. Sent on order_create and order_update.
+Allowed values: a list. Each item has product_id and quantity, and can have variation_id.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Customer id |
-| `reassign` | number | no | WP user id to reassign posts |
+shipping_lines
+Shipping charges on the order. Optional. Sent on order_create and order_update.
+Allowed values: a list. Each item has method_id, method_title, and total.
 
-### `operation = order_create`
+fee_lines
+Fees on the order. Optional. Sent on order_create and order_update.
+Allowed values: a list. Each item has a name and a total.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `status` | string | no | `pending` / `processing` / `on-hold` / `completed` / `cancelled` / `refunded` / `failed` (default `pending`) |
-| `currency` | string | no | ISO currency |
-| `customer_id` | number | no | `0` = guest |
-| `customer_note` | string | no | Checkout note |
-| `billing` | object | no | Billing address + email/phone |
-| `shipping` | object | no | Shipping address |
-| `line_items` | array | yes | `{ product_id, quantity, variation_id? }` |
-| `shipping_lines` | array | no | `{ method_id, method_title, total }` |
-| `coupon_lines` | array | no | `{ code }` |
-| `set_paid` | boolean | no | If true, status becomes processing and stock decreases |
-| `payment_method` | string | no | Gateway id (not PAN) |
-| `payment_method_title` | string | no | Gateway title |
+coupon_lines
+Coupons on the order. Optional. Sent on order_create and order_update.
+Allowed values: a list. Each item has a code.
 
-### `operation = order_get`
+customer_note
+A note from the customer. Optional. Sent on order_create and order_update.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Order id |
+name
+Product name. Optional. Sent on product_create and product_update.
+Allowed values: text.
 
-### `operation = order_list`
+type
+Product type. Optional. Sent on product_create and product_update. WooCommerce defaults this to simple.
+Allowed values: simple, grouped, external, or variable.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Default `1` |
-| `per_page` | number | no | Default `10`, max `100` |
-| `search` | string | no | Search |
-| `after` / `before` | string | no | ISO 8601 created window |
-| `status` | string | no | Status filter (`any` for all) |
-| `customer` | number | no | Customer id |
-| `product` | number | no | Product id |
-| `orderby` | string | no | `date` / `id` / `include` / `title` / `slug` |
-| `order` | string | no | `asc` / `desc` |
+regular_price
+The regular price. Optional. Sent on product_create and product_update.
+Allowed values: a decimal written as text, such as 29.99.
 
-### `operation = order_update`
+sale_price
+The sale price. Optional. Sent on product_create and product_update.
+Allowed values: a decimal written as text, or empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Order id |
-| `status` | string | no | New status |
-| `customer_note` | string | no | Note |
-| `billing` | object | no | Billing |
-| `shipping` | object | no | Shipping |
-| `line_items` | array | no | Line updates (include `id` to change existing) |
+description
+The long product description. Optional. Sent on product_create and product_update. HTML is allowed by the shop.
+Allowed values: text.
 
-### `operation = order_delete`
+short_description
+The short product description. Optional. Sent on product_create and product_update.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Order id |
+sku
+The product SKU. Optional. Sent on product_create and product_update.
+Allowed values: text, unique on the shop.
 
-### `operation = product_create`
+manage_stock
+Whether this product tracks a stock count. Optional. Sent on product_create and product_update. Default false. WooCommerce documents the same default.
+Allowed values: true or false.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Product name |
-| `type` | string | no | `simple` / `grouped` / `external` / `variable` (default `simple`) |
-| `status` | string | no | `draft` / `pending` / `private` / `publish` |
-| `sku` | string | no | SKU |
-| `regular_price` | string | no | Price as string |
-| `sale_price` | string | no | Sale price |
-| `description` | string | no | HTML description |
-| `short_description` | string | no | Short HTML |
-| `manage_stock` | boolean | no | Stock management |
-| `stock_quantity` | number | no | Qty when managing stock |
-| `stock_status` | string | no | `instock` / `outofstock` / `onbackorder` |
-| `categories` | array | no | `{ id }` |
-| `images` | array | no | `{ src }` HTTPS URLs |
+stock_quantity
+The stock count. Optional. Sent on product_create and product_update. Used when manage_stock is true. The stored default is 0.
+Allowed values: a number.
 
-### `operation = product_get`
+stock_status
+Whether the product can be bought. Optional. Sent on product_create and product_update. WooCommerce defaults this to instock.
+Allowed values: instock, outofstock, or onbackorder.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Product id |
+categories
+Product categories. Optional. Sent on product_create and product_update.
+Allowed values: a list of objects with an id.
 
-### `operation = product_list`
+images
+Product images. Optional. Sent on product_create and product_update.
+Allowed values: a list of objects with a src address.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `page` | number | no | Default `1` |
-| `per_page` | number | no | Default `10`, max `100` |
-| `search` | string | no | Search |
-| `sku` | string | no | SKU |
-| `status` | string | no | Product status |
-| `type` | string | no | Product type |
-| `category` | string | no | Category id |
-| `stock_status` | string | no | Stock filter |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-### `operation = product_update`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when the shop returns a status from 200 to 299.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Product id |
-| Same optional body as `product_create` | | | Partial update |
+http_status
+The status code from the shop.
+Allowed values: a number. The stored default before a call is 0.
 
-### `operation = product_delete`
+data
+The parsed body, or the webhook event. Orders and customers contain personal data. Do not write those values to a log.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `id` | number | yes | Product id |
+Settings
 
-### `operation = trigger`
+Operation
+Required. The call used when input operation is blank. Default customer_create.
+Allowed values: customer_create, customer_get, customer_list, customer_update, customer_delete, order_create, order_get, order_list, order_update, order_delete, product_create, product_get, product_list, product_update, product_delete, trigger.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | select | yes | `subscribe` / `unsubscribe` / `list` |
-| `name` | string | when subscribe | Friendly name |
-| `topic` | string | when subscribe | Core: `order.created`, `order.updated`, `order.deleted`, `product.created`, `product.updated`, `product.deleted`, `customer.created`, `customer.updated`, `customer.deleted` |
-| `delivery_url` | string | when subscribe | HTTPS message-event ingress |
-| `secret` | string | no | HMAC secret (write-only). Prefer generating and storing as a StudioQuack secret — never log |
-| `status` | string | no | `active` / `paused` / `disabled` (default `active`) |
-| `id` | number | when unsubscribe | Webhook id |
-| `page` / `per_page` | number | when list | Pagination |
+Consumer Secret
+Required. The REST consumer secret. Sent as the HTTP Basic password. Never log it.
+Allowed values: the consumer secret from WooCommerce, under Settings, then Advanced, then REST API.
 
-## Output fields (by operation)
+Consumer Key
+Required. The REST consumer key. Sent as the HTTP Basic username. Never log it.
+Allowed values: the consumer key from the same REST API key.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | Exact `ok` |
-| `customer` | object | customer write/get | `id`, `email`, `first_name`, `last_name`, `username` (no password), `billing`, `shipping`, `date_created_gmt` |
-| `customers` | array | `customer_list` | Page of customer summaries |
-| `order` | object | order write/get | `id`, `number`, `status`, `currency`, `total`, `customer_id`, `billing`, `shipping`, `line_items`, `date_created_gmt` |
-| `orders` | array | `order_list` | Page of order summaries |
-| `product` | object | product write/get | `id`, `name`, `sku`, `type`, `status`, `regular_price`, `stock_status`, `stock_quantity`, `permalink` |
-| `products` | array | `product_list` | Page of product summaries |
-| `webhook` | object | `trigger` subscribe | `id`, `name`, `topic`, `status`, `delivery_url` (never `secret`) |
-| `webhooks` | array | `trigger` list | Subscription summaries |
-| `deleted` | object | delete ops | `{ id }` of removed resource |
-| `total` / `total_pages` | number | list ops | From `X-WP-Total` / `X-WP-TotalPages` headers |
-| `error` | string | failure | Mapped error. Never keys or passwords |
+Store Host
+Required. The shop hostname only.
+Allowed values: a hostname such as shop.example.com. The shop must serve HTTPS.
 
-## Legal
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
 
-- WooCommerce.com terms: https://woocommerce.com/terms-and-conditions/ — WordPress.org community support for core: https://woocommerce.com/document/woocommerce-rest-api/
-- Rate limits: WooCommerce does **not** publish a global REST quota. Limits are those of WordPress / the host (often nginx 429). Honor `Retry-After` when present; otherwise back off 1s then 4s on 429. Batch webhook create is capped at 100 objects by the official docs.
-- PII: customers and orders include emails, phones, and addresses. Keys inherit the WordPress user’s capabilities — scope the WP user. Never log `consumer_secret`, customer passwords, or order PII.
-- PCI: `payment_method` is a gateway id, not a card. Do not send PAN. Cross-ref `docs/catalog/finance-accounting.md`.
-- Official-API-first: `wc/v3` only. No HTML scrape of `/wp-admin`. No Store API checkout impersonation.
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
 
-## Implementation notes
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the keys are removed from the message.
 
-- JDK HTTP only. HTTP Basic: `Authorization: Basic base64(consumer_key:consumer_secret)`. Header `Content-Type: application/json` on writes. Header `User-Agent: StudioQuack-WooCommerce`.
-- Reject `url` that is not `https://`, that contains userinfo, or that is not allowed by daemon SSRF/egress policy.
-- Timeouts 25s default. Response cap 8 MiB. Pagination via `page` + `per_page` (max 100).
-- HTTP 4xx/5xx → `{ error }` on OUTPUT (`401` missing/invalid key, `403` capability, `404`, `409`, `429`, `5xx`). Never throw past dispatch.
-- `trigger`: WooCommerce signs the body with HMAC-SHA256 (`X-WC-Webhook-Signature`, base64). Verify with the webhook `secret`. After 5 consecutive non-2xx deliveries WooCommerce disables the webhook. Ingress must 200 quickly.
-- Never log consumer keys/secrets, Basic auth headers, `password`, emails, or addresses. Log HTTP method, path (no query secrets), status, and resource ids.
+INVALID_INPUT means a required field is missing or a status or product type is not one of the values above. Customer create needs email. Get, update, and delete need id.
+
+AUTH_FAILED means the consumer key or secret was rejected, or the host is not HTTPS. WooCommerce also rejects the key when the WordPress user behind it cannot perform that action.
+
+RATE_LIMITED means the shop asked you to slow down.
+
+A name that starts with HTTP_ and a status number means the shop returned an error status. Read http_status. A 404 often means the id does not exist. A delete without force true can look like a trash rather than a removal.
+
+REQUEST_FAILED means the call did not finish, such as a timeout or a certificate problem on the shop.

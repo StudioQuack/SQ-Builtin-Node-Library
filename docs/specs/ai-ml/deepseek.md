@@ -1,112 +1,306 @@
-# DeepSeek
+DEEPSEEK
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ai-ml.md`
-- **Folder when built:** `nodes/deepseek/`
-- **Researched:** 2026-08-20
-- **Official API:** DeepSeek API **1.0.0** (docs OpenAPI). OpenAI-compatible Chat Completions at `https://api.deepseek.com` (HTTP path `POST /chat/completions`, **no** `/v1` prefix on the official curl). Anthropic-compatible twin at `https://api.deepseek.com/anthropic` is out of scope.
-- **Docs:** [Your first API call](https://api-docs.deepseek.com/), [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion), [List models](https://api-docs.deepseek.com/api/list-models), [Thinking mode](https://api-docs.deepseek.com/guides/thinking_mode), [Rate limit](https://api-docs.deepseek.com/quick_start/rate_limit), [Pricing](https://api-docs.deepseek.com/quick_start/pricing), [Change log](https://api-docs.deepseek.com/updates/)
-- **Auth:** api_key — secret binding: `api_key`
+What this node is for
+Official DeepSeek Chat Completions on the v2 agent model contract (INPUT llm_input →
+OUTPUT llm_output). operation selects chat (POST /chat/completions) or list_models (GET
+/models).
 
-## Scope
+How it works
+There is no reason RPC, thinking is a chat body (thinking + reasoning_effort) on
+deepseek-v4-flash / deepseek-v4-pro / deepseek-v4-flash-vision-exp. Catalog reason is
+dropped. Legacy deepseek-reasoner / deepseek-chat were discontinued 2026-07-24. Auth is
+StudioQuack secret api_key sent as Bearer. Docs: https://api-docs.deepseek.com/. Terms:
+https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html.
+Never log api_key. The host comes from the settings, because the definition does not fix
+a single address. The api_key setting is sent in the Authorization header as a bearer
+token. If timeout_seconds is empty, the call waits 300 seconds. Each operation does one
+call. The public DeepSeek docs name deepseek-flash as the current flash model. They
+still accept the older ids deepseek-v4-flash and deepseek-v4-flash-vision-exp, and they
+serve those requests with the current flash model. This node accepts the model ids in
+its settings, including those older flash ids.
 
-One StudioQuack node for Hangzhou DeepSeek Artificial Intelligence Co., Ltd. cloud inference. JDK `HttpClient` to **`https://api.deepseek.com`**. Ports: v2 `llm_input` → `llm_output`.
+chat
+Sends POST /chat/completions. This call needs messages.
 
-**There is no `reason` RPC.** Catalog verb `reason` is **dropped**. Reasoning is thinking mode on `POST /chat/completions` (`thinking` + `reasoning_effort`) on the current models `deepseek-v4-flash` and `deepseek-v4-pro`. Legacy ids `deepseek-chat` and `deepseek-reasoner` were aliases and **discontinued 2026-07-24**. Do not invent a second operation.
+list_models
+Sends GET /models. This call has no required input fields of its own.
 
-Do not ship FIM `POST /completions`, Responses API, or Anthropic Messages on this node (not catalog verbs). Do not scrape chat.deepseek.com.
+Input port: llm_input
+This port is required. v2 LLM request so this node can sit on the AI Agent model
+FUNCTION port. Shape: {messages, tools?, stream?, model?, thinking?, reasoning_effort?}.
+Text on deepseek-v4-flash / deepseek-v4-pro; image input on deepseek-v4-flash-vision-exp
+(released 2026-08-21). Do not put api_key here.
 
-## Operations (`operation` config values)
+messages
+chat messages [{role, content}]. Required for chat. Official messages.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `chat` | POST | `/chat/completions` | All chat, tools, JSON, and thinking. Agent `model` port. |
-| `list_models` | GET | `/models` | Discover current ids (`deepseek-v4-flash`, `deepseek-v4-pro`). |
+tools
+Optional function tools (max 128). Omit or [] sends no tools.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-Dropped catalog verb: **`reason`** — not a distinct endpoint; thinking is a request body on `chat`. Added `list_models` (documented).
+thinking
+Thinking mode object {type: enabled, disabled}. Platform default is enabled. Not a
+separate HTTP operation.
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-## Configuration parameters
+inputFiles
+user-uploaded files and voice clips for the model
+This field is optional.
+Allowed values: a file.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `chat` | no | Row above |
-| `api_key` | password | yes | — | **yes** | `Authorization: Bearer`. Never on INPUT. Never log. |
-| `model` | string | runtime yes except `list_models` | `deepseek-v4-pro` | no | Official enum: `deepseek-v4-flash` (DeepSeek-V4-Flash-0731), `deepseek-v4-pro` (DeepSeek-V4-Pro-0813). Reject `deepseek-reasoner` / `deepseek-chat` with a migration error. |
-| `base_url` | string | no | `https://api.deepseek.com` | no | OfficialApiNode `baseUrl` (`{base_url}`). HTTPS. Prefer official no-`v1` path. Do not default Anthropic base. |
-| `thinking` | select | no | `enabled` | no | `{type: enabled\|disabled}`. Platform default is **enabled**. |
-| `reasoning_effort` | select | no | `high` | no | `low` \| `high` \| `max`. Compatibility: `medium` and `xhigh` map to `high`. |
-| `temperature` | number | no | omit | no | 0–2, default 1 when sent. **No effect in thinking mode** (accepted, ignored). |
-| `top_p` | number | no | omit | no | 0–1. Ignored in thinking mode. |
-| `max_tokens` | number | no | omit | no | Output cap. Context 1M; max output 384K (pricing page). |
-| `response_format` | string | no | empty | no | `{type: text\|json_object}`. JSON mode requires instructing JSON in the prompt. |
-| `user_id` | string | no | empty | no | `[a-zA-Z0-9_-]+`, max 512. Isolation / safety. **Not PII.** |
-| `stream` | select | no | `true` for `chat` | no | SSE. Keep-alives are `: keep-alive` comments — ignore them. |
-| `timeout_seconds` | number | no | `300` | no | Connect 15s. Server may keep the socket open up to **10 minutes** before inference starts. |
+kind
+Part of inputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
 
-`frequency_penalty` / `presence_penalty` are **deprecated** on this API (no effect). Do not send them.
+mime_type
+Part of inputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
 
-## Ports
+source
+Part of inputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `llm_input` | INPUT | v2 LLM object | Unwrap like OpenAI Models. |
-| `llm_output` | OUTPUT | `{ result: … }` | HTTP 200. `result.error` on failure. |
+data
+Part of inputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
 
-FUNCTION ports: none. File payloads: none on this API (text chat only as of this research).
+name
+Part of inputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
 
-## Input fields (by operation)
+tool_choice
+Request-body parameter tool_choice for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-### `operation = chat`
+reasoning_effort
+Request-body parameter reasoning_effort for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | list | yes | `system` / `user` / `assistant` / `tool`. Assistant turns in a tool loop **must** echo `reasoning_content` or the API returns **400**. |
-| `tools` | list | no | Max **128** functions. `{type:function, function:{name, description, parameters, strict?}}`. `strict` is Beta. |
-| `tool_choice` | string/object | no | `none` \| `auto` \| `required` \| named function |
-| `stream` | boolean | no | Per-call override |
-| `thinking` | object | no | `{type: enabled\|disabled}` if not using config |
-| `reasoning_effort` | string | no | Per-call override |
-| `user_id` | string | no | Per-call override of config |
-| `logprobs` / `top_logprobs` | bool / int | no | `top_logprobs` 0–20 |
+temperature
+chat sampling temperature 0 to 2. Official temperature. Example: 0.7.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-POST JSON required: `model`, `messages`. Official curl also sends `thinking` and `reasoning_effort` at the top level (raw HTTP). OpenAI SDKs stuff `thinking` in `extra_body`; this handler sends it as a JSON field.
+top_p
+chat nucleus sampling 0 to 1. Official top_p.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-### `operation = list_models`
+max_tokens
+chat max_tokens (completion budget).
+This field is optional. The default is 0.
+Allowed values: a number.
 
-No body.
+response_format
+Request-body parameter response_format for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-## Output fields (by operation)
+user_id
+Request-body parameter user_id for operation: chat.
+This field is optional.
+Allowed values: any text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `role` | string | always | `"assistant"` |
-| `content` | list | success | Final answer text |
-| `thoughts` / `thinking` | list | thinking mode | Map `message.reasoning_content` |
-| `tool_calls` | list | tool use | `{id, name, args, type:"tool_call"}` |
-| `finish_reason` | string | chat | `stop` \| `length` \| `content_filter` \| `tool_calls` \| `insufficient_system_resource` |
-| `usage` | object | when present | `prompt_tokens`, `completion_tokens`, `total_tokens`, `prompt_cache_hit_tokens`, `prompt_cache_miss_tokens`, `completion_tokens_details.reasoning_tokens` |
-| `models` | list | `list_models` | `{id, object, owned_by}` |
-| `error` | string | failure | Redact secrets |
+logprobs
+Request-body parameter logprobs for operation: chat.
+This field is optional. The default is false.
+Allowed values: yes or no.
 
-Between two user turns **without** tools, `reasoning_content` need not be resent (API ignores it). **With** `tools`, it must be resent.
+top_logprobs
+Request-body parameter top_logprobs for operation: chat.
+This field is optional. The default is 0.
+Allowed values: a number.
 
-## Legal
+stop
+chat stop sequences, strings. Official stop.
+This field is optional. The default is an empty list.
+Allowed values: a list.
 
-- ToS: [DeepSeek Open Platform Terms of Service](https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html) (developer-specific; supplements [Terms of Use](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html)). Privacy: [DeepSeek Privacy Policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html).
-- Rate limits: account concurrency — **500** (`deepseek-v4-pro`), **2500** (`deepseek-v4-flash`). HTTP **429** when exceeded. Optional per-`user_id` caps at the same numbers for expanded-quota accounts. No published RPM/TPM table. Do not retry 429.
-- PII / residency: prompts leave the host to DeepSeek (PRC operator). Customer is controller for end-user data (Open Platform §3.3 / §5.5). Terms allow de-identified use of Inputs/Outputs to improve the service unless the account opts out of **“Improve the model for everyone”**. Do not put PHI in `user_id` or prompts.
-- Official-API-first: `api.deepseek.com` only.
+operation
+Which call to run. EXACT: chat, list_models. Blank uses config.
+This field is optional.
+Allowed values: any text.
 
-## Implementation notes
+Output port: llm_output
+This port is required. v2 LLM response envelope. Thinking mode maps
+message.reasoning_content. Errors raise a BPMN error for the error boundary event
+(INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_status, REQUEST_FAILED); secrets are
+redacted.
 
-- JDK HTTP only. Full URL default: `POST https://api.deepseek.com/chat/completions`. If `base_url` already ends with `/v1`, POST `{base_url}/chat/completions` (some clients use that alias — if 404, retry without `/v1` once).
-- Non-stream keep-alives: empty lines. Stream: ignore SSE comments. `stream_options.include_usage` is documented.
-- Thinking on → strip temperature/top_p from the body or leave them (API ignores). Map `reasoning_content` deltas to `emitPartial("thinking")`.
-- Empty `api_key` → `Missing api_key configuration.`
-- Egress: `api.deepseek.com:443`.
+status
+ok on HTTP 2xx. Absent on failure.
+This field is optional.
+Allowed values: any text.
 
-## Unverified
+data
+Parsed DeepSeek JSON (chat message with optional reasoning_content, or models list).
+This field is optional. The default is an empty object.
+Allowed values: an object.
 
-- Whether `https://api.deepseek.com/v1/chat/completions` is a guaranteed alias (official examples omit `/v1`).
-- Exact peak/off-peak pricing hours (pricing page; not needed to call).
-- FIM `/completions` exists (Beta, non-thinking only) — not an operation here.
+result
+canonical assistant payload {role,content,tool_calls?,output_files?,…}
+This field is optional. The default is an empty object.
+Allowed values: an object.
+
+outputFiles
+files produced by the model, e.g. generated images/audio
+This field is optional.
+Allowed values: a file.
+
+kind
+Part of outputFiles. File kind: image, document, audio, or video.
+This field is optional.
+Allowed values: image, document, audio, or video.
+
+mime_type
+Part of outputFiles. RFC 1521 media type, e.g. application/pdf, image/png
+This field is optional.
+Allowed values: any text.
+
+source
+Part of outputFiles. How the payload is carried: base64 or url.
+This field is optional. The default is base64.
+Allowed values: base64 or url.
+
+data
+Part of outputFiles. base64-encoded payload (when source=base64) or absolute URL (when
+source=url)
+This field is optional.
+Allowed values: any text.
+
+name
+Part of outputFiles. Original filename, surfaced as the upload name
+This field is optional.
+Allowed values: any text.
+
+Settings
+
+Operation
+Official DeepSeek verb. EXACT values: chat, list_models. Default chat = POST
+/chat/completions. There is no reason operation.
+This setting is required. The default is chat.
+Allowed values: chat or list_models.
+
+API Key
+Stored name: api_key. DeepSeek Open Platform API key. Sent as Authorization: Bearer.
+StudioQuack secret binding only. Never logged. Empty → error 'api_key is required'.
+This setting is required.
+Allowed values: a secret value.
+
+Model
+Official ids: deepseek-v4-pro (DeepSeek-V4-Pro-0813, default), deepseek-v4-flash
+(DeepSeek-V4-Flash-0731), deepseek-v4-flash-vision-exp (experimental vision,
+2026-08-21). Do not default discontinued deepseek-reasoner / deepseek-chat (cutoff
+2026-07-24). Docs: https://api-docs.deepseek.com/quick_start/pricing .
+This setting is optional. The default is deepseek-v4-pro.
+Allowed values: deepseek-v4-pro, deepseek-v4-flash, or deepseek-v4-flash-vision-exp.
+
+Base URL
+Stored name: base_url. HTTPS origin substituted as this node baseUrl. Default
+https://api.deepseek.com (official curl has no /v1 prefix). Do not default the Anthropic
+twin https://api.deepseek.com/anthropic.
+This setting is optional. The default is https://api.deepseek.com.
+Allowed values: any text.
+
+Temperature
+chat sampling temperature 0 to 2. Official temperature. Example: 0.7.
+This setting is optional.
+Allowed values: a number.
+
+Response Format
+Stored name: response_format. Request-body parameter response_format for operation:
+chat.
+This setting is optional.
+Allowed values: any text.
+
+User ID
+Stored name: user_id. Request-body parameter user_id for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Messages
+chat messages [{role, content}]. Required for chat. Official messages.
+This setting is optional.
+Allowed values: a list.
+
+Reasoning Effort
+Stored name: reasoning_effort. Request-body parameter reasoning_effort for operation:
+chat.
+This setting is optional.
+Allowed values: any text.
+
+Stop
+chat stop sequences, strings. Official stop.
+This setting is optional.
+Allowed values: a list.
+
+Logprobs
+Request-body parameter logprobs for operation: chat.
+This setting is optional.
+Allowed values: yes or no.
+
+Thinking
+Thinking mode object {type: enabled, disabled}. Platform default is enabled. Not a
+separate HTTP operation.
+This setting is optional.
+Allowed values: an object.
+
+Max Tokens
+Stored name: max_tokens. chat max_tokens (completion budget).
+This setting is optional.
+Allowed values: a number.
+
+Tool Choice
+Stored name: tool_choice. Request-body parameter tool_choice for operation: chat.
+This setting is optional.
+Allowed values: any text.
+
+Top Logprobs
+Stored name: top_logprobs. Request-body parameter top_logprobs for operation: chat.
+This setting is optional.
+Allowed values: a number.
+
+Tools
+Optional function tools (max 128). Omit or [] sends no tools.
+This setting is optional.
+Allowed values: a list.
+
+Top P
+Stored name: top_p. chat nucleus sampling 0 to 1. Official top_p.
+This setting is optional.
+Allowed values: a number.
+
+Timeout (seconds)
+Stored name: timeout_seconds. HTTP timeout. Default 300. Floor 1. Server may keep the
+socket open up to 10 minutes before inference starts.
+This setting is optional. The default is 300.
+Allowed values: a number.
+
+Stream
+Purpose: controls whether DeepSeek requests a streamed completion and fans live deltas
+through helper emitPartial. Canonical flag. When true the node POSTs stream:true, parses
+SSE data: lines, emitPartial("thinking", delta) for reasoning/thinking and
+emitPartial("answer", delta) for content; thoughts also appear on
+llm_output.result.thoughts / thinking; finish_reason, usage and tool_calls are assembled
+at the end. Accepted: select true, false. Default: true. Invalid/blank → true. Example:
+true.
+This setting is optional. The default is true.
+Allowed values: true or false.
+
+When the call fails
+When the call fails, read the output and the run error. A success includes status. The
+vendor body is in data when the call succeeds. Check every required setting, every
+required input field, the host, and the credential. A rate limit or an HTTP error from
+the vendor stops the call. The error text should not contain the secret.

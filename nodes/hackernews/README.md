@@ -1,131 +1,138 @@
-# Hacker News Search
+HACKER NEWS SEARCH
 
-## Overview
+What this node is for
 
-In-process StudioQuack builtin (`templateId` `ea8652a8-a1f5-4101-aa7d-65a2f9c097d4`, override `SQ_TEMPLATE_ID_HACKERNEWS`). Handler: `HackernewsNode`. It searches Hacker News stories and comments through the public, sanctioned [HN Search API](https://hn.algolia.com/api) (Algolia) at `http://hn.algolia.com/api/v1` (**HTTP**, not HTTPS — that is the documented endpoint).
+This node searches Hacker News stories and comments through the Algolia index at http://hn.algolia.com/api/v1. It does not use an API key. The call is plain HTTP. Algolia generally exposes only the first 1,000 hits per query, use created_at_i numericFilters for time-windowed monitoring. Errors land on output.error; there is no separate error port.
 
-No API key. Use this when you already know a search phrase; it is not a full HN scrape and it does not call `news.ycombinator.com` HTML.
+How it works
 
-Provider docs: [HN Algolia API](https://hn.algolia.com/api), [HN Search](https://hn.algolia.com/).
+Send a query. The default action is search, which ranks by relevance. search_by_date returns the newest matches first. The default tag filter is story. hits per page is capped at 50. Page numbers start at 0. Algolia usually exposes only the first 1000 hits, so narrow a long window with numeric filters on created_at_i.
 
-## Ports
+Input port: input
 
-| Port | Direction | Type | Required | Schema / flow |
-|---|---|---|---|---|
-| `input` | INPUT | object | yes | `inputVariables.input`. **Required:** `query` (or alias `q`). Optional: `action`, `tags`, `numeric_filters`, `hits_per_page`, `page`. Empty query fails before any HTTP call. |
-| `output` | OUTPUT | object | yes | Success: `{status, total_hits, total_pages, stories_returned, stories}`. Failure: `{error}` only. No error OUTPUT port. |
+This port is required. Send one object. One Hacker News Algolia search. REQUIRED: query (or alias q). Optional: action, tags, numeric_filters, hits_per_page, page. The daemon delivers this object as the input (or the input. Empty/missing query fails with output.error='query is required.' before any HTTP call. Example: {"query":"workflow","action":"search_by_date","tags":"story","page":0,"hits_per_page":30}.
 
-### Input fields
+query
+Search query string sent as Algolia query. REQUIRED unless alias q is set (handler uses query, then q). Empty/missing both then output.error 'query is required.' Searches titles, URLs, story text, and comment text depending on tags. Not an HTTP URL. Example: 'workflow engine'. Example: 'automation rate limit'.
+Required. Text.
+Allowed values: Text this field accepts.
 
-Incoming `query` is sent as Algolia `query`. `action` selects relevance vs recency. `tags` and `numeric_filters` narrow the index; `page` / `hits_per_page` walk the first ~1,000 hits.
+action
+Which Algolia endpoint to call. EXACT accepted values: 'search' or 'search_by_date' (case-sensitive). Default when omitted/empty: 'search' then GET http://hn.algolia.com/api/v1/search (relevance ranking). 'search_by_date' then GET http://hn.algolia.com/api/v1/search_by_date (recency, most recent first). Any other string still hits /search (not an error). Example: 'search'. Example recency: 'search_by_date'.
+Optional. Text.
+Allowed values: 'search' or 'search_by_date' (case-sensitive).
 
-| Field | Type | Required | Default | Accepted values | How it is used |
-|---|---|---|---|---|---|
-| `query` | string | **yes** | — | search phrase (titles, URLs, story text, comments depending on tags) | Sent as Algolia `query`. Alias `q` when `query` is blank. Both empty → `query is required.` |
-| `action` | string | no | `search` | `search` \| `search_by_date` (case-sensitive) | `search` → `GET /search` (relevance). `search_by_date` → `GET /search_by_date` (newest first). Any other string still hits `/search` (not an error). |
-| `tags` | string | no | `story` | `story`, `comment`, `show_hn`, `ask_hn`, `poll`, `front_page`; `author_USERNAME`; `story_ID`; comma = AND; `(a,b)` = OR | Sent as Algolia `tags`. Example: `story,author_pg`. Example comments on a thread: `comment,story_123`. |
-| `numeric_filters` | string | no | omitted | Algolia `numericFilters` on `points`, `num_comments`, `created_at_i` (Unix seconds); operators `<` `<=` `>` `>=` `=`; commas AND | Omitted when blank. Use `created_at_i` windows to stay under the ~1,000-hit ceiling. |
-| `hits_per_page` | number | no | config `default_hits_per_page` (30) | integer; **hard-capped at 50** | Wire name `hitsPerPage`. Values above 50 are clamped, not rejected. |
-| `page` | number | no | `0` | integer `>= 0` | **0-indexed** (page `0` is the first page). Do not send `1` expecting the first page. Keep `page * hits_per_page < 1000`. |
+tags
+Algolia tags filter. Default when omitted/empty: 'story'. EXACT tokens (use as-is): 'story', 'comment', 'show_hn', 'ask_hn', 'poll', 'front_page'. Author/story filters: 'author_USERNAME' (replace USERNAME, e.g. 'author_pg'), 'story_ID' (replace ID with the numeric HN item id, e.g. 'story_12345678'). Combinations: comma = AND ('story,show_hn', 'story,author_pg'); parentheses = OR ('(story,comment)', '(show_hn,ask_hn)'). Mixed: 'author_pg,(story,comment)'. Example front page: 'front_page'. Example comments on a thread: 'comment,story_123'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-### Output fields
+numeric_filters
+Optional Algolia numericFilters expression. Omitted/empty/falsey is not sent. Fields: points, num_comments, created_at_i (Unix timestamp seconds). Operators:, <=,, >=, =. Multiple comma-separated clauses are ANDed. Use created_at_i ranges to stay under the ~1,000-hit pagination ceiling. Example high-signal: 'points>100,num_comments>50'. Example last 24h (replace the timestamp): 'created_at_i>1700000000'. Example window: 'created_at_i>1700000000,created_at_i<1700086400'.
+Optional. Text.
+Allowed values: Text this field accepts. Leave it empty to omit it.
 
-| Field | Type | When present | Meaning |
-|---|---|---|---|
-| `status` | string | success | Exact `ok`. |
-| `total_hits` | number | success | Algolia `nbHits`. May exceed 1,000 even though later pages are empty. |
-| `total_pages` | number | success | Algolia `nbPages` for the current `hitsPerPage`. Indexes run `0 .. total_pages-1`. |
-| `stories_returned` | number | success | `stories.length` on this page (0 is a valid ok response). |
-| `stories` | array | success | Mapped hits in API order. |
-| `error` | string | failure | See error mapping. |
+hits_per_page
+Algolia hitsPerPage for this call. Optional. When omitted, configuration default_hits_per_page is used (default 30). this node sends min(hits_per_page, 50), 50 is the hard cap. Accepted values: integers. Example: 10. Example max page: 50. Values above 50 are clamped to 50; they are not rejected.
+Optional. Number.
+Allowed values: A number. Leave it empty to omit it.
 
-Each `stories[]` item:
+page
+Algolia page index. 0-indexed (page 0 is the first page, not 1). Default: 0. Optional. Accepted values: integers >= 0. Combined with hits_per_page this is offset pagination; Algolia typically will not return hits past the first 1,000 matches (page hits_per_page < 1000). Example first page: 0. Example second page: 1. Do not send 1 expecting the first page.
+Optional. Number.
+Allowed values: A number. Leave it empty to omit it.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `object_id` | string | Algolia `objectID` (HN item id). |
-| `title` | string | `title` if non-empty, else `story_title`, else `""`. |
-| `url` | string | External article URL, or `""` for Ask/Show text posts. Not the HN discussion URL. |
-| `points` | number | Score; `0` when omitted. |
-| `num_comments` | number | Comment count; `0` when omitted. |
-| `author` | string | HN username. |
-| `created_at` | string | Algolia timestamp (typically ISO-8601 UTC). For filters use `created_at_i`, not this field. |
-| `story_text` | string | Self-post body, truncated to 500 characters (no ellipsis). |
-| `comment_text` | string | Comment text, truncated to 500 characters. |
-| `hn_url` | string | `https://news.ycombinator.com/item?id={objectID}`. |
+Output port: output
 
-## Configuration parameters
+This port is required. You receive one object. On success: status='ok' plus total_hits (Algolia nbHits), total_pages (nbPages), stories_returned, stories[]. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
 
-| Name | Type | Required | Default | Accepted values | Purpose |
-|---|---|---|---|---|---|
-| `timeout_seconds` | number | no | `25` | positive int; `<= 0` → 25 | Connect+read timeout for the Algolia GET. |
-| `default_hits_per_page` | number | no | `30` | 1–50 (still clamped to 50) | Used when input `hits_per_page` is omitted. |
+status
+Present on success only. EXACT accepted value: 'ok' (the Algolia call returned HTTP 2xx and hits were mapped). Absent when output.error is set. Use this as the success gate together with a missing error key. Example: 'ok'.
+Present on success. Text.
+Allowed values: 'ok' (the Algolia call returned HTTP 2xx and hits were mapped).
 
-No API key parameter exists.
+total_hits
+Algolia nbHits: reported total matches for this query+tags+numericFilters. Integer. May exceed 1,000 even though later pages are empty, treat values above ~1000 as a ceiling signal and narrow with created_at_i. Not the same as stories_returned (that is this page only). Example: 842. Absent on failure.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-## How it works
+total_pages
+Algolia nbPages for the current hitsPerPage. Integer. Page indexes run 0 .. total_pages-1. Because of the ~1,000-hit ceiling, total_pages may not be fully walkable. Example: 28. Absent on failure.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-1. The catalog registers `HackernewsNode` under `ea8652a8-a1f5-4101-aa7d-65a2f9c097d4` (or `SQ_TEMPLATE_ID_HACKERNEWS`).
-2. `handle` requires `query`/`q`, defaults `action` to `search` and `tags` to `story`, clamps `hits_per_page` to 50, and treats `page` as 0-based (so `0` is not replaced by a default).
-3. `GET http://hn.algolia.com/api/v1/search` or `…/search_by_date` through the shared JDK `HttpClient` (`DataNodeSupport.get`: HTTP/1.1, redirects, request timeout, 8 MiB body cap). Query params: `query`, `tags`, `hitsPerPage`, `page`, and optional `numericFilters`.
-4. Headers: `User-Agent: StudioQuack/1.0` (same product UA as the other data nodes). No `Authorization`.
-5. Pagination is 0-based `page` + `hitsPerPage`. Algolia generally exposes only the first **1,000 hits** per query — narrow with `numeric_filters` on `created_at_i`.
-6. Failures stay on `output.error`; `handle` never throws:
-   - `query is required.`
-   - `HackerNews Algolia API Error: HTTP {status} for url: {url}`
-   - `HackerNews Algolia API Error: {detail}` (timeout / transport; timeout detail is `timed out after {n}s`)
-   - `Error: {simpleName}: {message}`
-7. Helper logs record `hackernews start` / `done` plus `action` and `stories_returned` — never the query text, never `helperToken`.
+stories_returned
+Length of the stories array on this response page (after mapping hits). Integer 0..hits_per_page. Can be 0 on a valid ok response (no matches, or a page past the ceiling). Example: 30. Absent on failure.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-## Security & legal
+stories
+Mapped Algolia hits for this page, in API order. Each element is an object with object_id, title (title or story_title or ''), url, points, num_comments, author, created_at, story_text (truncated to 500 chars), comment_text (truncated to 500 chars), hn_url ('https://news.ycombinator.com/item?id={objectID}'). Empty array when there are no hits. Absent on failure. Example item: {"object_id":"123","title":"Show HN: …","url":"https://…","points":42,"num_comments":7,"author":"pg","created_at":"2026-01-01T00:00:00.000Z","story_text":"","comment_text":"","hn_url":"https://news.ycombinator.com/item?id=123"}.
+Present when the result includes it. List.
+Allowed values: A list.
 
-- No customer secret is involved. Do not log query text in custom wrappers; this handler does not.
-- Use the [official HN Search API](https://hn.algolia.com/api) (this node). Do not scrape `news.ycombinator.com`. [HN Guidelines](https://news.ycombinator.com/newsguidelines.html) and YC’s site terms still apply to how you reuse content.
-- There is no published API key quota; keep `hits_per_page` modest and avoid tight polling loops. The 1,000-hit ceiling is an Algolia/HN Search limit, not a StudioQuack cap.
-- Traffic is identifiable via `User-Agent: StudioQuack/1.0`.
+object_id
+On each item in stories, algolia objectID of the item (HN item id as a string). Used to build hn_url. Empty string when the hit omitted objectID. Example: '39926122'.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-## Examples
+title
+On each item in stories, display title: hit.title if non-empty, else hit.story_title, else ''. Comments often have a null title and a story_title of the parent submission. Example: 'Ask HN: Who is hiring?'.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-### Recency search with filters
+url
+On each item in stories, external article URL from the hit, or '' for text-only Ask/Show posts and most comments. This is not the HN discussion URL (see hn_url). Example: 'https://example.com/blog'.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-Input:
+points
+On each item in stories, hN score (upvotes). Integer; 0 when the hit omitted points (common on some comment records). Example: 256.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-```json
-{
-  "query": "workflow rate limit",
-  "action": "search_by_date",
-  "tags": "story",
-  "numeric_filters": "points>10,created_at_i>1700000000",
-  "hits_per_page": 30,
-  "page": 0
-}
-```
+num_comments
+On each item in stories, comment count on the submission. Integer; 0 when omitted (typical for comment hits). Example: 84.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-Output (shape):
+author
+On each item in stories, hN username of the item author. Empty string when omitted. Example: 'pg'.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-```json
-{
-  "status": "ok",
-  "total_hits": 12,
-  "total_pages": 1,
-  "stories_returned": 12,
-  "stories": [
-    {
-      "object_id": "39926122",
-      "title": "…",
-      "url": "https://…",
-      "points": 42,
-      "num_comments": 7,
-      "author": "pg",
-      "created_at": "2026-01-01T00:00:00.000Z",
-      "story_text": "",
-      "comment_text": "",
-      "hn_url": "https://news.ycombinator.com/item?id=39926122"
-    }
-  ]
-}
-```
+created_at
+On each item in stories, algolia created_at timestamp string (typically ISO-8601 UTC). Empty string when omitted. Example: '2026-03-15T12:04:00.000Z'. For numeric filters use created_at_i (Unix seconds), not this field.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-### Relevance search, first page
+story_text
+On each item in stories, self-post body text, truncated to 500 characters (no ellipsis). Empty string when the hit has no story_text. Example: first 500 chars of an Ask HN body.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-Input: `{"query":"workflow automation","action":"search","tags":"story","hits_per_page":10,"page":0}` → same envelope, ranked by relevance instead of recency.
+comment_text
+On each item in stories, comment HTML/text, truncated to 500 characters (no ellipsis). Empty string for story hits. Example: first 500 chars of a comment when tags includes 'comment'.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
+
+hn_url
+On each item in stories, canonical HN discussion URL: 'https://news.ycombinator.com/item?id={objectID}'. Always https. Built even when object_id is empty (then '...id='). Example: 'https://news.ycombinator.com/item?id=39926122'.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
+
+Settings
+
+Timeout (seconds)
+Stored as timeout_seconds. HTTP request timeout in seconds (connect+read) for the Algolia GET. Default: 25. Accepted values: positive integers. 0 or negative fall back to 25. Example: 25. Example for a slow path: 45. On expiry output.error is 'HackerNews Algolia API Error: timed out after {n}s'. Keep this at or below the daemon sandbox request budget.
+Optional. Number. Default is 25.
+Allowed values: A number. Leave it empty to omit it.
+
+Default Hits Per Page
+Stored as default_hits_per_page. Default Algolia hitsPerPage when input.hits_per_page is omitted. Range: 1-50. Default: 30. this node still clamps the value sent to min(n, 50). Example: 30. Example compact pages: 10. Instance-editable so a workflow can lower payload size without changing every input.
+Optional. Number. Default is 30. From 1 to 50.
+Allowed values: A number. Leave it empty to omit it.
+
+When the call fails
+
+A missing query fails before the call, with the error query is required. A timeout fails the run. The success object has status ok. A failure is a workflow error and leaves secrets out.

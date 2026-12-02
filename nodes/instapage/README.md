@@ -1,31 +1,61 @@
-# Instapage
+INSTAPAGE
 
-Instapage **form-submit webhooks**. Handler: `OfficialApiNode` via `api_spec.json`. This package is **ingress-only**: the sole operation is `trigger.listen` (`kind: ingress`). OfficialApiNode does not open a socket — paste the StudioQuack BPMN message-event URL in Instapage (Settings → Integrations / page webhook).
+What this node is for
 
-- **Webhook help:** https://help.instapage.com/hc/en-us/articles/360001722428-Integrating-with-Webhooks
-- **Public API (not called by this node):** https://devdocs.instapage.com/ · https://api.instapage.com · changelog newest entry 2026-06-10
-- **Auth:** none on this node (webhook optional bearer is configured in Instapage toward the StudioQuack ingress key, not here)
+This node receives an Instapage form-submit webhook. Instapage also publishes a REST API for pages and leads. This node does not call that API. Instapage inbound form-submit webhook ingress. Inbound webhooks: selecting the :listen operation (trigger.listen) via webhook_key (the webhook key) + provider signing/verification config (webhook_secret, webhook_header_name) hides the input port and compiles as a webhook-triggered Message Start (or binds to any Activity's MESSAGE Boundary Event).
 
-A Public API with Bearer personal token exists (pages, submissions). This OfficialApiNode ships **webhook-only** so operators are not pointed at builder scrape. Do **not** scrape the page builder, published HTML, or heatmaps. Page JSON import/export is out of catalog scope.
+How it works
 
-Instapage rejects localhost webhook URLs. Their handler SLA is **20 seconds**.
+Select the listen operation, set the webhook key, and set the secret Instapage sends in the Authorization header. You can change that header name. The input port is not used for the incoming form event. The event arrives on the output port. Do not log the form contents.
 
-## Operations
+trigger.listen
+Incoming webhook. The node does not call the provider. Set the webhook key and the provider secret in settings. The event arrives on the output port.
 
-| operation | HTTP | Path |
-|---|---|---|
-| `trigger.listen` | n/a | **ingress** — form-submit POST (`ip`, `page_id`, `page_name`, `page_url`, mapped fields) correlates onto a BPMN message event |
+Input port: input
 
-## Config
+This port is required. Send one object. Blocked on the canvas when trigger.listen (:listen role) is active; inbound Instapage webhooks route via webhook_key (the webhook key) and emit normalized event data on output.
 
-None — the node is ingress-only and makes no outbound call, so it has no credentials or timeout.
+Output port: output
 
-## Ports
+This port is required. You receive one object. Inbound Instapage webhook events (:listen) emit normalized event data on output. Secrets never appear. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error that includes the status code, REQUEST_FAILED); secrets are redacted.
 
-`input` / `output` only. Selecting `trigger.listen` returns the standard OfficialApiNode ingress message (use a message start / catch / boundary event).
+status
+Exact 'ok' on HTTP 2xx.
+Present when the result includes it. Text.
+Allowed values: Text this field accepts.
 
-## Legal
+http_status
+Upstream status code.
+Present when the result includes it. Number.
+Allowed values: A number.
 
-- Public API help: https://help.instapage.com/hc/en-us/articles/27634951739287-Public-API
-- Lead `fields` are personal data. Customer owns the Instapage account.
-- Official webhook/API only. Do not crawl builder or published landing HTML.
+data
+Provider JSON. Secrets never included.
+Present when the result includes it. Object.
+Allowed values: One object.
+
+Settings
+
+Operation
+Stored as operation. Operation to run. Selecting trigger.listen (:listen role) reveals webhook_key (the webhook key) and provider verification fields (webhook_secret, webhook_header_name), hides the input port, and compiles as a webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. Choice. Default is trigger.listen.
+Allowed values: trigger.listen (Listen (Incoming)).
+
+Webhook Key
+Stored as webhook_key. Engine Node-scoped API Key binding (the webhook key) routing inbound HTTP webhooks to this node via full URL key (.../the webhook address for this node webhook key) or X-SQ-WEBHOOK-KEY header (verified alongside the provider's secret header).
+Optional. Webhook key.
+Allowed values: The webhook key issued for this node.
+
+Webhook Bearer Token
+Stored as webhook_secret. Provider webhook secret verified in constant time against inbound header Authorization. Never logged.
+Optional. Secret text.
+Allowed values: Secret text. Keep it in settings.
+
+Webhook Auth Header Name
+Stored as webhook_header_name. HTTP header name carrying the provider webhook secret (default: Authorization).
+Optional. Text. Default is Authorization.
+Allowed values: Text this field accepts. Leave it empty to omit it.
+
+When the call fails
+
+A webhook secret that does not match the Authorization header is rejected. Check the header name if Instapage is not using Authorization. The form body is left out of logs.

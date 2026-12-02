@@ -1,164 +1,264 @@
-# Microsoft Ads
+MICROSOFT ADS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/microsoft-ads/`
-- **Researched:** 2026-08-20
-- **Official API:** Microsoft Advertising API **v13** REST (Campaign Management + Reporting). SOAP still exists but new features REST-only from **2026-10-01**; SOAP full deprecation **2027-01-31**. This node is **REST-only**.
-- **Docs:** https://learn.microsoft.com/en-us/advertising/guides/?view=bingads-13 · REST migrate https://learn.microsoft.com/en-us/advertising/guides/migrate-to-rest?view=bingads-13 · OAuth https://learn.microsoft.com/en-us/advertising/guides/authentication-oauth?view=bingads-13 · Add campaigns https://learn.microsoft.com/en-us/advertising/campaign-management-service/addcampaigns?view=bingads-13
-- **Auth:** oauth2 (Entra ID / Microsoft identity; Google OAuth is an alternate IdP) **plus** developer token — secret bindings: `client_secret`, `refresh_token` / `access_token`, `developer_token`.
+What this node is for
 
-## Scope
+Official Microsoft Advertising REST v13 (Campaign Management + Reporting). SOAP is not
+used (full deprecation 2027-01-31). Auth: OAuth Bearer access_token. extraHeaders send
+DeveloperToken, CustomerId, CustomerAccountId from config developer_token and
+customer_id and account_id.
 
-One node for Microsoft Advertising (search/shopping campaigns, ad groups, ads, async reports, offline conversions, audiences). Handler uses REST hosts `campaign.api.bingads.microsoft.com` and `reporting.api.bingads.microsoft.com` with path `/…/v13/…`. Do not ship SOAP `CampaignManagementService.svc`. Do not scrape ads.microsoft.com.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-Campaign host (prod): `https://campaign.api.bingads.microsoft.com/CampaignManagement/v13`  
-Reporting host (prod): `https://reporting.api.bingads.microsoft.com/Reporting/v13`  
-Sandbox: `*.sandbox.bingads.microsoft.com` when `environment=sandbox`.
+The node sends the Access token on the Authorization header, with the prefix Bearer.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `campaign.get` | POST | `/Campaigns/QueryByIds` | Up to 100 campaign ids |
-| `campaign.list` | POST | `/Campaigns/QueryByAccountId` | All campaigns of types in `CampaignType` (default Search) |
-| `campaign.mutate` | POST or PUT | `/Campaigns` | POST add; PUT update. Max 100 campaigns per call |
-| `adGroup.list` | POST | `/AdGroups/QueryByCampaignId` | Ad groups in a campaign |
-| `ad.list` | POST | `/Ads/QueryByAdGroupId` | Ads in an ad group (`AdGroupId` + `AdTypes`) |
-| `report.submit` | POST | `/GenerateReport/Submit` | Queue async report (e.g. CampaignPerformance) |
-| `report.poll` | POST | `/GenerateReport/Poll` | Poll `ReportRequestId`; download URL when Success |
-| `conversion.upload` | POST | `/OfflineConversions/Apply` | Offline conversions (max 1000 / request) |
-| `audience.mutate` | POST or PUT | `/Audiences` | Add or update RemarketingList / CustomAudience (max 100) |
+Calls go to https://campaign.api.bingads.microsoft.com/CampaignManagement/v13.
 
-REST header names (verified): `Authorization: Bearer {token}`, `DeveloperToken`, `CustomerId`, `CustomerAccountId`. Optional `IdentityProvider: Google` when the token is from Google OAuth.
+Every call also sends DeveloperToken from the Developer token setting, CustomerId from
+the Customer id setting, and CustomerAccountId from the Account id setting.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 45
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `campaign.list` | no | Chooses the row above |
-| `environment` | select | no | `prod` | no | `prod` \| `sandbox` (sandbox universal developer token `BBD37VB98` is public; still treat as config) |
-| `developer_token` | password | yes | empty | yes | Production token from https://ads.microsoft.com/cc/Settings/DevSettings |
-| `client_id` | string | yes | empty | no | Entra app (or Google OAuth client) |
-| `client_secret` | password | yes | empty | yes | OAuth client secret |
-| `tenant` | string | no | `common` | no | Entra tenant for work accounts |
-| `access_token` | password | yes | empty | yes | Bearer. Refresh outside the hot path |
-| `customer_id` | string | yes | empty | no | Manager account (CustomerId header) |
-| `account_id` | string | yes | empty | no | Ad account (CustomerAccountId + body AccountId) |
-| `timeout_seconds` | number | no | `45` | no | Reports may need a long read timeout on poll only; cap 120 |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No tokens |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never log developer token or Bearer |
+Operations
 
-FUNCTION ports: none.
+campaign.get
+Up to 100 campaign ids. The node calls POST
+https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/Campaigns/QueryByIds.
+Required: account_id and CampaignIds. The body also includes CampaignType and
+ReturnAdditionalFields when those values are set. Placement: account_id is placed at
+AccountId.
 
-## Input fields (by operation)
+campaign.list
+All campaigns of types in CampaignType (default Search). The node calls POST
+https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/Campaigns/QueryByAccountId.
+Required: account_id. The body also includes CampaignType and ReturnAdditionalFields
+when those values are set. Placement: account_id is placed at AccountId.
 
-### `campaign.get`
+campaign.mutate
+The node calls POST
+https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/Campaigns. Required:
+account_id and Campaigns. Placement: account_id is placed at AccountId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_ids` | array | yes | Long ids, max 100 |
-| `campaign_type` | string | no | Space-delimited flags e.g. `Search Shopping`; default Search |
+adGroup.list
+Ad groups in a campaign. The node calls POST
+https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/AdGroups/QueryByCampaignId.
+Required: CampaignId. The body also includes ReturnAdditionalFields when those values
+are set.
 
-### `campaign.list`
+ad.list
+Ads in an ad group (AdGroupId + AdTypes). The node calls POST
+https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/Ads/QueryByAdGroupId.
+Required: AdGroupId and AdTypes. The body also includes ReturnAdditionalFields when
+those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_type` | string | no | Same flags as get |
-| `return_additional_fields` | string | no | As QueryByAccountId docs |
+report.submit
+Queue async report (e.g. CampaignPerformance). The node calls POST
+https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit.
+Required: ReportRequest. This operation uses its own base address, shown above.
 
-### `campaign.mutate`
+report.poll
+Poll ReportRequestId; download URL when Success. The node calls POST
+https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Poll. Required:
+ReportRequestId. This operation uses its own base address, shown above.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | select | yes | `add` (POST) or `update` (PUT) |
-| `campaigns` | array | yes | Campaign objects (Name, BudgetType, DailyBudget, CampaignType, …). Max 100 |
+conversion.upload
+Offline conversions (max 1000 and request). The node calls POST
+https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/OfflineConversions/Apply.
+Required: OfflineConversions.
 
-### `adGroup.list`
+audience.mutate
+The node calls POST
+https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/Audiences. Required:
+Audiences.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaign_id` | string | yes | Parent campaign |
-| `ad_group_type` | string | no | Filter as documented |
+Input port: input
 
-### `ad.list`
+This port is required. Send one object.
+Per-operation Campaign Management / Reporting REST JSON fields (PascalCase provider
+keys). Do not put secrets here.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ad_group_id` | string | yes | Body `AdGroupId` |
-| `ad_types` | array | yes | Body `AdTypes` — SOAP/REST required ([GetAdsByAdGroupId](https://learn.microsoft.com/en-us/advertising/campaign-management-service/getadsbyadgroupid?view=bingads-13)); e.g. `["ResponsiveSearch"]` |
-| `return_additional_fields` | string | no | Optional `AdAdditionalField` flags |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: campaign.get, campaign.list, campaign.mutate, adGroup.list, ad.list,
+report.submit, report.poll, conversion.upload, audience.mutate. Leave it empty to omit
+it.
 
-### `report.submit`
+CampaignIds
+campaign.get: long campaign ids, max 100. QueryByIds body key. Required for
+campaign.get.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `report_type` | string | yes | Derived type name, default `CampaignPerformanceReportRequest` |
-| `aggregation` | string | yes | e.g. `Daily` |
-| `columns` | array | yes | Report column enums |
-| `time` | object | yes | `PredefinedTime` or custom start/end dates |
-| `scope` | object | no | Account/campaign/ad group scope |
+CampaignType
+Space-delimited flags e.g. Search Shopping. Default Search when omitted. campaign.get
+and campaign.list. Used when the operation is campaign.get and campaign.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `report.poll`
+ReturnAdditionalFields
+Optional additional field flags for campaign.get, campaign.list, adGroup.list, ad.list.
+Used when the operation is campaign.get, campaign.list, adGroup.list, and ad.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `report_request_id` | string | yes | From submit. Valid ≤ 1 day |
+Campaigns
+campaign.mutate (POST /Campaigns = AddCampaigns): Campaign objects (Name, BudgetType,
+DailyBudget, CampaignType,.). Max 100. Required for campaign.mutate.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-Do not download unbounded report files into memory. When status is Success, return `download_url` on OUTPUT; a follow-up HTTP Request / file node fetches it as type `file` if the operator needs the bytes.
+CampaignId
+adGroup.list: parent campaign id. QueryByCampaignId body key. Required for adGroup.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `conversion.upload`
+AdGroupId
+ad.list: parent ad group id. QueryByAdGroupId body key. Required for ad.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `offline_conversions` | array | yes | Items: `ConversionName`, `ConversionTime` (UTC), `MicrosoftClickId` or hashed email per current docs, optional `ConversionValue`, `ConversionCurrencyCode`. Max 1000 |
+AdTypes
+ad.list: ad type enums e.g. ResponsiveSearch. Required for ad.list.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-### `audience.mutate`
+ReportRequest
+report.submit: derived report request (Type e.g. CampaignPerformanceReportRequest,
+Aggregation, Columns, Time, Scope). Required for report.submit. One submit per node run.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | select | yes | `add` (POST) or `update` (PUT) |
-| `audiences` | array | yes | RemarketingList or CustomAudience JSON. Max 100 |
+ReportRequestId
+report.poll: id from report.submit. Valid at most 1 day. One poll per node run. Do not
+download the report file here. Required for report.poll.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+OfflineConversions
+conversion.upload: ConversionName, ConversionTime UTC, MicrosoftClickId or hashed email.
+Max 1000. Required for conversion.upload.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `campaigns` | array | campaign.* | Campaign objects |
-| `ad_groups` | array | `adGroup.list` | Ad groups |
-| `ads` | array | `ad.list` | Ads |
-| `partial_errors` | array | mutate / conversion | Per-item BatchError; not a thrown failure if HTTP 200 |
-| `report_request_id` | string | `report.submit` | Poll token |
-| `report_status` | string | `report.poll` | e.g. `Success` / `Pending` |
-| `download_url` | string | poll Success | Time-limited file URL — do not log query string |
-| `audiences` | array | `audience.mutate` | Ids / objects returned |
-| `error` | string | failure | No secrets |
-| `http_status` | number | HTTP error | |
-| `retry_after_seconds` | number | 429 / 5xx | 60 / 30 |
+Audiences
+audience.mutate (POST /Audiences = AddAudiences): RemarketingList JSON. Max 100.
+CustomAudience and InMarketAudience and SimilarRemarketingList cannot be added. Required
+for audience.mutate.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-## Legal
+Output port: output
 
-- Product: Microsoft Advertising. Developer token required for all API calls (prod).
-- MFA / Entra: https://learn.microsoft.com/en-us/advertising/guides/authentication-oauth-mfa
-- Policies: Microsoft Advertising policies + customer’s ad account. Ads policy review is the operator’s duty.
-- Customer owns the Microsoft Advertising account. StudioQuack never holds the developer token in logs.
-- Offline conversions and customer-match audiences are PII / click-id sensitive. Hash emails as currently required; never log click ids or emails.
-- SOAP deprecation: do not start a SOAP client. REST is the build contract.
+You receive one object. Success: status=ok, http_status, data (provider JSON).
 
-## Implementation notes
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
 
-- JDK `HttpClient` only. No Bing Ads / msads SDK.
-- Headers on every REST call: `Authorization: Bearer {access_token}`, `DeveloperToken`, `CustomerId`, `CustomerAccountId`, `Content-Type: application/json`, `Accept: application/json`.
-- Sandbox host swap when `environment=sandbox`.
-- Body cap **1_000_000** bytes. Timeout default 45 s.
-- `campaign.mutate` / `audience.mutate`: HTTP method from `mode`; missing mode → `{ error }` no HTTP.
-- Report poll: one HTTP call per node run (BPMN loop if still Pending). Do not busy-wait inside the handler.
-- 429 / 5xx → `{ error }` with `retry_after_seconds`. No inner retry storm.
-- `ad.list`: POST `https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/Ads/QueryByAdGroupId` (REST zone of GetAdsByAdGroupId). Do not invent `QueryByIds` as a list-all-in-group call (that needs AdIds, max 20).
-- Logs: operation, account id, entity counts, HTTP status — never developer token, Bearer, click ids, or conversion emails.
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Size-capped. Never log secrets or raw PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: campaign.get, campaign.list, campaign.mutate, adGroup.list, ad.list,
+report.submit, report.poll, conversion.upload, audience.mutate. Default is
+campaign.list.
+
+Access token
+Stored as access_token. Entra (or documented IdP) OAuth access token. Authorization:
+Bearer. Refresh outside the hot path. Never on INPUT. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Developer token
+Stored as developer_token. Production developer token from ads.microsoft.com
+DevSettings. Sent as header DeveloperToken on every call. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Client ID
+Stored as client_id. Entra app (or documented OAuth client) id. Not a secret. Token
+refresh only; not sent on Advertising REST calls.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Client secret
+Stored as client_secret. OAuth client secret. Token refresh only; not sent on
+Advertising REST calls.
+Optional. The value is a secret.
+Allowed values: a secret. Leave it empty to omit it.
+
+Tenant
+Entra tenant for work accounts. Default common. Token refresh only; not sent on
+Advertising REST calls.
+Optional. The value is text.
+Allowed values: text. Default is common.
+
+Customer id
+Stored as customer_id. Manager account. Sent as header CustomerId on every call. Put
+AccountId on INPUT for QueryByAccountId and AddCampaigns bodies.
+Required. The value is text.
+Allowed values: text. There is no default.
+
+Account id
+Stored as account_id. Ad account. Sent as header CustomerAccountId on every call. Also
+send INPUT AccountId when the REST body requires it.
+Required. The value is text.
+Allowed values: text. There is no default.
+
+Environment
+prod uses campaign.api.bingads.microsoft.com and reporting.api.bingads.microsoft.com.
+Sandbox hosts are not rewritten from this flag, spec paths are production.
+Optional. The value is one of the listed choices.
+Allowed values: prod and sandbox. Default is prod.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 45.
+Optional. The value is a number.
+Allowed values: a number. Default is 45.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

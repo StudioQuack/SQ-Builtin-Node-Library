@@ -1,66 +1,157 @@
-# DeepL
+DEEPL
 
-Official DeepL API node (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_DEEPL`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
+This node uses the official DeepL API (translate v2, glossaries + languages v3) on INPUT input
+becomes OUTPUT output. Default host is Pro https://api.deepl.com.
 
-## Official API
+How it works
+Choose an operation in the settings, or send operation on the input when that field exists. A
+value on the input overrides the matching setting. The service address is https://api.deepl.com.
+The node sends Auth Key in the Authorization header, after DeepL-Auth-Key. A successful call
+returns status ok, the HTTP status, and the provider body in data. The vendor documents a free
+host at api-free.deepl.com and a Pro host at api.deepl.com. This node calls
+https://api.deepl.com. Translate needs text and a target language. When a glossary is applied,
+the vendor requires a source language because it will not auto-detect.
 
-- **Name / version:** DeepL API v2 (translate) + v3 (languages + multilingual glossaries). OpenAPI spec version observed: `3.13.0`. Researched 2026-08-20.
-- **Origin (this node):** Pro `https://api.deepl.com`. OfficialApiNode has a single `baseUrl` — Pro is the default.
-- **Free plan host:** `https://api-free.deepl.com`. Free keys are identifiable by the `:fx` suffix. Point a later `baseUrl` override at the Free host when using a Free key; sending a Free key to `api.deepl.com` typically 403s.
-- **Docs:** [Auth](https://developers.deepl.com/docs/getting-started/auth) · [Translate](https://developers.deepl.com/api-reference/translate/request-translation) · [Languages v3](https://developers.deepl.com/api-reference/languages/retrieve-languages-by-resource) · [Create glossary](https://developers.deepl.com/api-reference/multilingual-glossaries/create-a-glossary)
-- **Auth:** StudioQuack secret `auth_key` → header `Authorization: DeepL-Auth-Key {key}`. Never on INPUT. Never logged.
+Operations
 
-## Scope
+translate
+The node sends POST /v2/translate. Required: text, target_lang.
 
-One node for DeepL text translation, glossary management, and language discovery. Do not scrape deepl.com. Document translation (`POST /v2/document`), Voice API, Write/rephrase/correct, and translation memories are out of scope.
+glossary_create
+The node sends POST /v3/glossaries. Required: name.
 
-Dropped: `GET /v2/languages` and `GET /v2/glossary-language-pairs` (deprecated; v3 replaces them). `POST /v2/glossaries` (monolingual v2; DeepL recommends v3).
+glossary_list
+The node sends GET /v3/glossaries. No extra field is required.
 
-## Operations
+languages
+The node sends GET /v3/languages. No extra field is required.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `translate` | POST | `/v2/translate` | Text translation (JSON body) |
-| `glossary_create` | POST | `/v3/glossaries` | Create a multilingual glossary (201) |
-| `glossary_list` | GET | `/v3/glossaries` | List glossaries (metadata, no entries) |
-| `languages` | GET | `/v3/languages` | Supported languages (`resource` query) |
+Input port: input
+This port is required. Send one object.
 
-## Ports
+operation
+Which official call to run. Accepted values: translate, glossary_create, glossary_list,
+languages. Overrides instance Operation when set. translate = POST /v2/translate;
+glossary_create = POST /v3/glossaries; glossary_list = GET /v3/glossaries; languages = GET
+/v3/languages. Example: languages.
+Optional. Text.
+Allowed values: translate, glossary_create, glossary_list, languages.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `input` | INPUT | object | `operation` (`translate` \| `glossary_create` \| `glossary_list` \| `languages`) overrides the instance select when set. Text only — no `file` on translate. No secrets. |
-| `output` | OUTPUT | object | `{status, http_status, data}` . Errors raise a BPMN error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_<status>, REQUEST_FAILED); secrets are redacted. Secrets redacted. |
+text
+translate body text. String or JSON array of UTF-8 strings. Empty becomes error, no HTTP.
+Provider cap 128 KiB. Required for translate.
+Optional. Text.
 
-FUNCTION ports: none. Document files are not this node.
+target_lang
+translate target, e.g. DE, EN-US, EN-GB, PT-BR, ZH-HANS. Also first-dictionary target on
+glossary_create. Required for translate.
+Optional. Text.
 
-## Configuration parameters
+source_lang
+Optional source. Required by DeepL when glossary_id is set (no auto-detect with glossaries).
+Used by translate, glossary_create.
+Optional. Text.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Verb above. Default `translate`. |
-| `auth_key` | password | **yes** | `Authorization: DeepL-Auth-Key {auth_key}`. |
-| `formality` | select | no | Default for `translate`: `default` \| `more` \| `less` \| `prefer_more` \| `prefer_less`. |
-| `timeout_seconds` | number | no | Default `30`. Floor 1. |
+formality
+Overrides config. Accepted values: default, more, less, prefer_more, prefer_less. Used by
+translate. If you set this, it overrides the setting with the same name.
+Optional. Text.
 
-Plan vs host: this package ships Pro `https://api.deepl.com`. Free: `https://api-free.deepl.com`. OfficialApiNode cannot switch hosts from a `plan` config today.
+glossary_id
+Apply a glossary on translate. Used by translate.
+Optional. Text.
 
-## Legal
+name
+glossary_create name (at most 1024 UTF-8 bytes). Required for glossary_create.
+Optional. Text.
 
-- [DeepL Pro license / API terms](https://www.deepl.com/pro-license)
-- [Developer docs](https://developers.deepl.com/docs)
-- [Privacy](https://www.deepl.com/privacy)
-- Free: 500 000 characters/month. Request 128 KiB. Header 16 KiB.
-- Operator is the DeepL API customer. Translated text and glossary entries may contain personal data; they leave the daemon toward DeepL (EU-based provider). DPIA if the workflow handles identifiable content.
+entries
+TSV (Hello\tGuten Tag) or CSV per entries_format when not sending dictionaries[]. Used by
+glossary_create.
+Optional. Text.
 
-## Implementation notes
+dictionaries
+v3 dictionaries array {source_lang, target_lang, entries, entries_format}. Used by
+glossary_create.
+Optional. A list.
 
-- JDK HTTP via `OfficialApiNode`. Auth type `header` / `Authorization` / prefix `DeepL-Auth-Key `.
-- Do not use `multipart/form-data` on `/v2/translate` (unsupported).
-- HTTP 456 = quota exceeded. 429 / 529 = rate/overload. No in-handler retry loop.
-- Logs: operation, status — never `auth_key`, never source/target text.
+resource
+languages query. Default translate_text. Allowed: translate_text, glossary (other resources
+exist but are out of catalog scope). Used by languages.
+Optional. Text.
 
-## Unverified
+preserve_formatting
+Sent with the call as preserve formatting. Used by translate.
+Optional. Text.
 
-- Whether `GET /v3/glossaries` pagination exists beyond a flat list.
-- Live list of glossary-incompatible languages besides Thai.
+split_sentences
+Sent with the call as split sentences. Used by translate.
+Optional. Text.
+
+tag_handling
+Sent with the call as tag handling. Used by translate.
+Optional. Text.
+
+context
+Sent with the call as context. Used by translate.
+Optional. An object.
+
+show_billed_characters
+Sent with the call as show billed characters. Used by translate.
+Optional. Text.
+
+entries_format
+Sent with the call as entries format. Used by glossary_create.
+Optional. Text.
+
+include
+Sent with the call as include. Used by languages.
+Optional. Text.
+
+Output port: output
+This port is required. You receive one object.
+
+status
+ok on HTTP 2xx/201. Absent on failure.
+Optional. Text.
+
+http_status
+Upstream status code.
+Optional. A number.
+
+data
+Parsed DeepL JSON.
+Optional. An object.
+
+Settings
+
+Operation
+Official DeepL verb. Accepted values: translate, glossary_create, glossary_list, languages.
+Default translate = POST /v2/translate.
+Required. A choice.
+Allowed values: translate, glossary_create, glossary_list, languages.
+
+Auth Key
+DeepL authentication key. Sent as Authorization: DeepL-Auth-Key {auth_key}. StudioQuack secret
+only. Never logged. Free keys end with :fx . use host https://api-free.deepl.com (this node
+defaults to Pro https://api.deepl.com). Store this as a secret. Do not send it on the input.
+Required. A secret.
+
+Formality
+Default translate formality when input omits it. Accepted values: default, more, less,
+prefer_more, prefer_less. The input value overrides this when both are set.
+Optional. A choice.
+Allowed values: default, more, less, prefer_more, prefer_less.
+
+Timeout (seconds)
+HTTP timeout. Default 30. Floor 1.
+Optional. A number.
+
+When the call fails
+If the run fails, status is absent. INVALID_INPUT means a required field is missing or a value
+is not accepted. AUTH_FAILED means the key, token, or signature was rejected. Check the
+credential in settings and that it may call this operation. RATE_LIMITED means the service asked
+you to slow down. A provider status is reported as HTTP_ followed by that status number. Read
+the error text for the provider message. REQUEST_FAILED means the call did not finish, including
+a timeout. Secrets are left out of the error text.

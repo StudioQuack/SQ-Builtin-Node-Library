@@ -1,113 +1,118 @@
-# Datamuse
+DATAMUSE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/news-reference.md`
-- **Folder when built:** `nodes/datamuse/`
-- **Researched:** 2026-08-20
-- **Official API:** Datamuse API v1.1 (`api.datamuse.com`)
-- **Docs:** https://www.datamuse.com/api/
-- **Auth:** none today. **From 2026-08-20 docs: an API key is required starting 1 January 2027** (100 000 requests/day per key). Optional/future secret: `api_key`.
+What this node is for
+This node finds words that match a meaning, a sound, a spelling, or a relation, and it suggests words from a prefix. Use it for autocomplete, word games, or writing help. Datamuse asks for attribution when you can give it.
 
-## Scope
+How it works
+Words are GET https://api.datamuse.com/words. Suggestions are GET https://api.datamuse.com/sug. The suggestion call requires s, the prefix.
 
-One node for Datamuse lexical search: `/words` (constrained word finding) and `/sug` (autocomplete). Read-only HTTPS JSON. Do not scrape datamuse.com or OneLook HTML. Do not vendor a Java SDK (Datamuse4J exists; ignore it — JDK HTTP only).
+The API page says a key is not required today, with a limit of 100,000 requests a day, and that a key will be required starting February 1, 2027. This node says the key is required from 2027-01-01. Until you set a key, the node omits it. When the key is set, it is sent as the query api_key. The page's February date and this node's January date are not the same. The node is what decides when this product expects the key.
 
-## Operations (`operation` config values)
+There is no webhook listener.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `words` | GET | `/words` | Words matching meaning / spelling / sound / related-word constraints |
-| `suggest` | GET | `/sug` | Autocomplete / prefix suggestions (`s`) |
+If the input leaves operation blank, the operation setting is used.
 
-Base origin: `https://api.datamuse.com`. HTTP is documented; **use HTTPS only**.
+Input port: input
+This port is required. Send one object. Do not put the key on this port.
 
-## Configuration parameters
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: words, suggest.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `words` | no | Chooses the row above |
-| `api_key` | password | no | empty | yes | **Optional until 2027-01-01; required on/after that date** once Datamuse publishes the wire format. Until then, if set, attach as query `key` **only if** live docs name that param — otherwise skip the HTTP attachment and still store the secret for the cutover. Never on INPUT. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. |
-| `default_max` | number | no | `100` (`words`) / `10` (`suggest`) | no | Default `max` when input omits it. Clamp 1–1000. |
+ml
+Words with a similar meaning. Optional. Sent on words.
+Allowed values: text, such as ringing in the ears.
 
-## Ports
+sl
+Words that sound like this. Optional. Sent on words.
+Allowed values: text, such as jirraf.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — constraint fields | No secrets |
-| `output` | OUTPUT | object — `{ status, words }` or `{ error }` | Failures never include `api_key` |
+sp
+Words spelled like this, or a spelling pattern. Optional. Sent on words. On the API page, a question mark stands for one letter, and the any-length mark stands for any number of letters. An example with two unknown letters is t, then two question marks, then k.
+Allowed values: text or a pattern.
 
-FUNCTION ports: none.
+rel_syn
+Synonyms of this word. Optional. Sent on words. The page code is syn.
+Allowed values: text, such as ocean.
 
-## Input fields (by operation)
+rel_ant
+Antonyms of this word. Optional. Sent on words. The page code is ant.
+Allowed values: text, such as late.
 
-### `operation = words`
+rel_trg
+Words triggered by this word. Optional. Sent on words. The page code is trg.
+Allowed values: text, such as cow. The page has more relation codes than these three. This node sends only these three.
 
-At least one constraint among `ml`, `sl`, `sp`, or any `rel_*` must be present (Datamuse allows all optional, but an unconstrained call is useless and abusive). If all empty → `{ error }` no HTTP.
+topics
+A topic hint that changes the order of results. Optional. Sent on words. The page says at most 5 words, nouns work best, and you can separate them with spaces or commas.
+Allowed values: text, such as temperature.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `ml` | string | no | Means-like |
-| `sl` | string | no | Sounds-like |
-| `sp` | string | no | Spelled-like / wildcard (`*`, `?`) |
-| `rel_jja` | string | no | Popular nouns modified by this adjective |
-| `rel_jjb` | string | no | Popular adjectives for this noun |
-| `rel_syn` | string | no | Synonyms (WordNet) |
-| `rel_trg` | string | no | Triggers |
-| `rel_ant` | string | no | Antonyms |
-| `rel_spc` | string | no | Kind-of (hypernyms) |
-| `rel_gen` | string | no | More-general-than (hyponyms) |
-| `rel_com` | string | no | Comprises (holonyms) |
-| `rel_par` | string | no | Part-of (meronyms) |
-| `rel_bga` | string | no | Frequent followers |
-| `rel_bgb` | string | no | Frequent predecessors |
-| `rel_hom` | string | no | Homophones |
-| `rel_cns` | string | no | Consonant match |
-| `v` | string | no | Vocabulary id. Omit = English ~550k. `es` = Spanish books vocab. |
-| `topics` | string | no | ≤ 5 topic words, space or comma delimited |
-| `lc` | string | no | Left context (one word) |
-| `rc` | string | no | Right context (one word) |
-| `max` | number | no | 1–1000. Default 100. |
-| `md` | string | no | Metadata flags concatenated, no delimiter: `d` defs, `p` POS, `s` syllables, `r` pronunciation, `f` frequency |
-| `ipa` | boolean | no | `true` → `ipa=1` (IPA instead of Arpabet when `md` includes `r`) |
-| `qe` | string | no | Query echo: name of another param (`sp`, `ml`, …) |
+lc
+The word to the left of the target. Optional. Sent on words. The page says one word.
+Allowed values: text, such as drink.
 
-Map `rel_*` input fields to query params `rel_jja`, `rel_jjb`, … as documented.
+rc
+The word to the right of the target. Optional. Sent on words. Pair it with lc. A blank input uses the Rc setting.
+Allowed values: text, such as milk.
 
-### `operation = suggest`
+max
+How many words to return. Optional. Sent on words and suggest. The stored default is 0. The page says not to exceed 1000. The words default on the page is 100. The suggestion default on the page is 10.
+Allowed values: a number from 1 to 1000.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `s` | string | yes | Prefix hint. Trim. Empty → `{ error }` no HTTP. Alias `query`. |
-| `max` | number | no | 1–1000. Default 10. |
-| `v` | string | no | Same vocabulary id as `/words` |
+md
+Extra facts to include. Optional. Sent on words.
+Allowed values: a string of letters with no separator. d is definitions, p is part of speech, s is syllable count, r is pronunciation, and f is frequency. An example is dp.
 
-## Output fields (by operation)
+s
+The prefix for suggestions. Optional on the port. Required for suggest.
+Allowed values: text, such as rawand. The page says the results are sorted by popularity and may correct spelling.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `words` | array | success | Provider list: `{ word, score, …tags/defs when md requested }`. Empty list is success. |
-| `error` | string | failure | Actionable, no key |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx/timeout |
+v
+Which vocabulary to use. Optional. Sent on suggest. The page also allows v on words. This node sends it only on suggest.
+Allowed values: text. es is the Spanish vocabulary. Leave it empty for the English vocabulary.
 
-## Legal
+Output port: output
+You receive this object when the call succeeds.
 
-- API contract / limits: https://www.datamuse.com/api/
-- Until **2027-01-01**: no key required; **100 000 requests/day**; beyond that may be rate-limited without notice.
-- From **2027-01-01**: API key required; **100 000 requests/day per key**. Current users without a key must request one via Datamuse’s feedback form (as stated on the API page).
-- Attribution appreciated for publicly available apps.
-- Privacy: query logs discarded end of day; long-term they keep request counts by category.
-- Definitions (`md=d`) come from Wiktionary and WordNet — those licences apply to definition text.
-- Do not scrape. Lexical use only; no bulk dump via this node (use `max` ≤ 1000 per call).
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Datamuse returns a status from 200 to 299. It is absent when the call fails.
 
-## Implementation notes
+http_status
+The status code from Datamuse.
+Allowed values: a number. The stored default before a call is 0.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Headers: `Accept: application/json`, `User-Agent: StudioQuack/1.0`.
-- URL-encode all query values. Wildcards in `sp` must still be encoded (`*` → `%2A`).
-- Response body cap **1_000_000** bytes. Timeout default 25 s (floor 1).
-- ⚠️ verify (2027): Datamuse announced the key requirement but **did not document the query/header name** on 2026-08-20. Implement `api_key` as a config secret now; attach it only after the live docs specify the scheme. Do not guess `Authorization: Bearer` vs `?key=`.
-- 429 → `retry_after_seconds: 60`. 5xx / timeout → 30. No auto-retry.
-- Logs: operation, status, result count, sizes — not query strings (may be PII-ish in `ml`/`topics`).
+data
+The parsed body. The page says the body is a list of word objects with a word and a score.
+Allowed values: an object. The list may be inside that object.
+
+Settings
+
+Operation
+Required. The call used when input operation is blank. Default words.
+Allowed values: words, suggest.
+
+API Key
+Optional today. Sent as the query api_key when it is not blank. A blank key is omitted. Never log it. This node says the key is required from 2027-01-01. The API page says February 1, 2027.
+Allowed values: a Datamuse key, or empty.
+
+Rc
+Optional. The right-context word used when the input rc is blank.
+Allowed values: one word, or empty.
+
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses 25 seconds.
+Allowed values: a number of seconds.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the key is removed from the message.
+
+INVALID_INPUT means suggest is missing s, or max is above 1000.
+
+AUTH_FAILED means a key was sent and rejected. Before the key date, leave the key empty.
+
+RATE_LIMITED means Datamuse asked you to slow down. The page names 100,000 requests a day once a key is in use.
+
+A name that starts with HTTP_ and a status number means Datamuse returned an error status. Read http_status.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

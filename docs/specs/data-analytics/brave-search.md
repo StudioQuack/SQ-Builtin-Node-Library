@@ -1,136 +1,152 @@
-# Brave Search
+BRAVE SEARCH
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/data-analytics.md`
-- **Folder when built:** `nodes/brave-search/`
-- **Researched:** 2026-08-20
-- **Official API:** Brave Search API `res/v1` (`api.search.brave.com`)
-- **Docs:** https://api-dashboard.search.brave.com/documentation/quickstart
-- **Auth:** api_key — secret binding: `api_key` (header `X-Subscription-Token`)
+What this node is for
 
-## Scope
+This node is for Brave Search. Brave Search.
+Operations: web_search, news_search, image_search, video_search, suggest, spellcheck, llm_context.
+Docs: https://api-dashboard.search.brave.com/documentation/quickstart.
+Brave Search API terms in the dashboard.
+Header X-Subscription-Token.
+Independent index.
+Brave's web search reference also accepts POST. This node sends GET, which is the method in the node definition. It does not send offset, ui language, or a spellcheck flag, even though Brave documents those.
 
-One node for Brave’s independent search index. The designer picks `operation`; the handler calls the matching `res/v1` REST path. Web / news / images / videos are Search-plan endpoints. `suggest` and `spellcheck` are query-assist endpoints. `llm_context` returns extracted page text for RAG (LLM Context API). `answer` is Brave **Answers / AI Grounding** (`/res/v1/chat/completions`, OpenAI-compatible) and is a **separate paid SKU** — skip the HTTP call with a clear error if the key’s plan does not include it.
+How it works
 
-Do not scrape search.brave.com HTML. Do not call Bing v7.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+The setting api_key is sent on the X-Subscription-Token header.
+The base address is https://api.search.brave.com.
 
-## Operations (`operation` config values)
+Operations
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `web_search` | GET | `/res/v1/web/search` | Organic web results |
-| `news_search` | GET | `/res/v1/news/search` | News articles from Brave’s index |
-| `image_search` | GET | `/res/v1/images/search` | Image results |
-| `video_search` | GET | `/res/v1/videos/search` | Video results |
-| `suggest` | GET | `/res/v1/suggest/search` | Query autocompletion |
-| `spellcheck` | GET | `/res/v1/spellcheck/search` | Spelling correction for a query |
-| `llm_context` | GET or POST | `/res/v1/llm/context` | Extracted source text for an LLM (not an answer) |
-| `answer` | POST | `/res/v1/chat/completions` | Grounded chat answer (Answers plan only) |
+web_search
+GET https://api.search.brave.com/res/v1/web/search
+Required fields: q.
+Query fields: q, count, country, search_lang, freshness, safesearch.
 
-Base origin: `https://api.search.brave.com`. Prefer GET for search endpoints. For `llm_context`, use POST with JSON body when the query or goggles payload may exceed URL limits.
+news_search
+GET https://api.search.brave.com/res/v1/news/search
+Required fields: q.
+Query fields: q, count, country, freshness, safesearch.
 
-## Configuration parameters
+image_search
+GET https://api.search.brave.com/res/v1/images/search
+Required fields: q.
+Query fields: q, count, safesearch.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `web_search` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Subscription token. Header `X-Subscription-Token` only. Never on INPUT, never logged. |
-| `timeout_seconds` | number | no | `25` | no | Connect + request timeout. Floor 1 s. |
-| `default_count` | number | no | `10` | no | Default result cap when input `count` omitted (web/news/images/videos: Brave max per endpoint). |
-| `default_country` | string | no | empty | no | Default 2-letter country (`country`) for search/suggest/spellcheck/llm_context. |
-| `default_search_lang` | string | no | empty | no | Default `search_lang` / `lang` where the endpoint supports it. |
-| `safesearch` | select | no | `moderate` | no | `off` \| `moderate` \| `strict` where supported. |
+video_search
+GET https://api.search.brave.com/res/v1/videos/search
+Required fields: q.
+Query fields: q, count, safesearch.
 
-## Ports
+suggest
+GET https://api.search.brave.com/res/v1/suggest/search
+Required fields: q.
+Query fields: q, count, country.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include `api_key` |
+spellcheck
+GET https://api.search.brave.com/res/v1/spellcheck/search
+Required fields: q.
+Query fields: q, country.
 
-FUNCTION ports: none.
+llm_context
+GET https://api.search.brave.com/res/v1/llm/context
+Required fields: q.
+Query fields: q, count, country, search_lang, freshness.
 
-## Input fields (by operation)
 
-### `operation = web_search` | `news_search` | `image_search` | `video_search`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Search query (`q`). Trim; empty → `{ error }` no HTTP. Alias `q`. |
-| `count` | number | no | Result count. Clamp to Brave’s published max for that endpoint (web typically 20). |
-| `offset` | number | no | Pagination offset where the endpoint documents it. |
-| `country` | string | no | 2-letter country; else config `default_country`. |
-| `search_lang` | string | no | Language preference. |
-| `freshness` | string | no | `pd` / `pw` / `pm` / `py` or `YYYY-MM-DDtoYYYY-MM-DD` as documented. |
-| `safesearch` | string | no | Overrides instance `safesearch`. |
+This port is required. Send one object. Do not put secrets on this port.
+One Brave Search request.
+Set operation plus the fields that operation requires.
 
-### `operation = suggest`
+operation
+Optional. Text. Which official HTTP operation to run. Default: first listed or instance operation. Example: 'web_search'.
+Allowed values:
+web_search
+news_search
+image_search
+video_search
+suggest
+spellcheck
+llm_context
+Leave this blank to use the Operation setting.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Partial query (`q`) |
-| `count` | number | no | Suggestion count |
-| `country` | string | no | 2-letter country |
-| `rich` | boolean | no | `true` → richer suggestion metadata |
+count
+Optional. Text. How many results to ask for. On web search Brave allows a whole number from 1 to 20, and its own default is 20. This node also sends count on news, image, video, suggest, and llm context. It does not fill in that default for you.
+Allowed values: A whole number. For web search, from 1 to 20.
+Also sent on web_search as query, news_search as query, image_search as query, video_search as query, suggest as query, llm_context as query.
 
-### `operation = spellcheck`
+country
+Optional. Text. The country the results should come from. Brave documents two letter codes such as US, GB, DE, FR, JP, and BR, and also ALL. Its own default is US. This node sends only the value you set.
+Allowed values: A two letter country code, or ALL.
+Also sent on web_search as query, news_search as query, suggest as query, spellcheck as query, llm_context as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Query to correct (`q`) |
-| `country` | string | no | 2-letter country |
+freshness
+Optional. Text. How new the pages should be. Brave uses pd for the past day, pw for the past week, pm for the past month, and py for the past year. A custom range is a start date and an end date joined by the word to, with no spaces, such as 2022-04-01to2022-07-30.
+Allowed values: pd, pw, pm, py, or a start date and end date joined by the word to.
+Also sent on web_search as query, news_search as query, llm_context as query.
 
-### `operation = llm_context`
+q
+Optional. Text. The search query. Brave rejects an empty query. On web search a query can be up to 600 characters and 75 words.
+Allowed values: Any non-empty text.
+Required when the operation is web_search, news_search, image_search, video_search, suggest, spellcheck, or llm_context.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `query` | string | yes | Query (`q`), 1–400 chars / max 50 words per Brave docs |
-| `count` | number | no | Max results to consider (1–50, default 20) |
-| `country` | string | no | Country |
-| `search_lang` | string | no | Language |
-| `freshness` | string | no | Same tokens as web search |
-| `context_threshold_mode` | string | no | `strict` \| `balanced` \| `lenient` \| `disabled` |
-| `enable_source_metadata` | boolean | no | Extra source metadata |
+safesearch
+Optional. Text. How strictly adult content is filtered. Brave uses off, moderate, or strict. Its own default is moderate. This node does not apply that default unless you set it.
+Allowed values: off, moderate, or strict.
+Also sent on web_search as query, news_search as query, image_search as query, video_search as query.
 
-### `operation = answer`
+search_lang
+Optional. Text. The language of the results. Brave documents codes such as en, en-gb, fr, de, es, and ja. Its own default on web search is en. This node sends only the value you set.
+Allowed values: A language code.
+Also sent on web_search as query, llm_context as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `messages` | array | yes | OpenAI-style chat messages; at least one `user` turn |
-| `model` | string | no | Model id as published on the Answers SKU; omit → Brave default |
+Output port: output
 
-## Output fields (by operation)
+This port is required. You receive one object when the call succeeds.
+Success: {status:'ok', http_status, data}.
+Secrets never echoed.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `query` | string | search ops | Echo of `q` / original query object from Brave when present |
-| `results` | array | search / suggest | Normalized hits: `title`, `url`, `description` (plus type-specific fields: `thumbnail`, `age`, `source`) |
-| `suggestions` | array | `suggest` | Suggestion strings / rich objects as returned |
-| `corrected` | string | `spellcheck` | Corrected query when Brave returns one |
-| `context` | object | `llm_context` | Provider JSON (sources + extracted text). Cap body; do not flatten into logs. |
-| `answer` | string | `answer` | Assistant message content |
-| `citations` | array | `answer` | Citation URLs if present |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx/timeout |
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: ok on HTTP 2xx.
 
-## Legal
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-- Dashboard / docs: https://api-dashboard.search.brave.com/documentation/quickstart
-- Authentication: https://api-dashboard.search.brave.com/documentation/guides/authentication
-- LLM Context: https://api-dashboard.search.brave.com/documentation/services/llm-context
-- Autosuggest: https://api-dashboard.search.brave.com/app/documentation/suggest
-- Spellcheck: https://api-dashboard.search.brave.com/app/documentation/spellcheck
-- Operator must accept Brave Search API terms in the dashboard. Result snippets are third-party content; fetching a hit URL is a separate node (HTTP Request / Web Browser) and remains subject to that site’s terms.
-- Rate limits and credits are plan-specific; confirm live in the Brave dashboard. HTTP 429 must not tight-loop inside the handler.
+data
+Returned when the call succeeds. An object. Parsed JSON body (or raw text if not JSON). Never includes the API secret.
+Allowed values: an object.
 
-## Implementation notes
+Settings
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Headers: `X-Subscription-Token: {api_key}`, `Accept: application/json`, `Accept-Encoding: gzip`, `User-Agent: StudioQuack/1.0`.
-- Empty `api_key` → `{ error: "Missing Brave API key. Bind api_key in node parameters." }` — no HTTP.
-- Response body cap **1_000_000** bytes. Timeout default 25 s (floor 1).
-- 429 → `{ error, http_status: 429, retry_after_seconds: 60 }` (honor `Retry-After` header if present). 5xx / timeout → `retry_after_seconds: 30`. Other 4xx → `{ error }` with truncated body (240 chars), key redacted to `***`.
-- Do not auto-retry inside the handler.
-- Logs: operation, status, result count, sizes — never `api_key` or query PII beyond length.
+Operation
+Required. A choice. Default operation when input.operation is omitted. EXACT: web_search, news_search, image_search, video_search, suggest, spellcheck, llm_context.
+Allowed values:
+web_search
+news_search
+image_search
+video_search
+suggest
+spellcheck
+llm_context
+Default: web_search.
+
+Api Key
+Required. Secret text. Provider secret. Bind a StudioQuack secret. Never log, never put on INPUT.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Timeout Seconds
+Optional. A number. Connect+read timeout seconds. Default 25. Keep under the daemon sandbox request budget.
+Allowed values: a number.
+Default: 25.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

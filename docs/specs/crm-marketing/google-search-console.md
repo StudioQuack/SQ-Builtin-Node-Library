@@ -1,165 +1,227 @@
-# Google Search Console
+GOOGLE SEARCH CONSOLE
 
-- **Status:** planned — **DO NOT BUILD**
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/google-search-console/`
-- **Researched:** 2026-08-20
-- **Official API:** Search Console API — **Webmasters v3** (sites, sitemaps, searchAnalytics) + **Search Console v1** (URL Inspection)
-- **Docs:** https://developers.google.com/webmaster-tools — API index https://developers.google.com/webmaster-tools/v1/api_reference_index — searchAnalytics.query https://developers.google.com/webmaster-tools/v1/searchanalytics/query — authorize https://developers.google.com/webmaster-tools/v1/how-tos/authorizing
-- **Auth:** OAuth2 — secrets: `clientSecret`, `refreshToken`. Scopes: `https://www.googleapis.com/auth/webmasters.readonly` or `https://www.googleapis.com/auth/webmasters`
+What this node is for
 
-## Scope
+Official Search Console API: Webmasters v3 (www.googleapis.com/webmasters/v3) for sites,
+sitemaps, searchAnalytics; Search Console v1 URL Inspection
+(searchconsole.googleapis.com). Auth: OAuth access token as Bearer (customer supplies a
+current token). Scope webmasters.readonly or webmasters. site.add adds the property to
+the user's list, it does not complete verification.
 
-One node for **Google Search Console**. Sites/sitemaps/search analytics use `https://www.googleapis.com/webmasters/v3`. URL Inspection uses `https://searchconsole.googleapis.com/v1/urlInspection/index:inspect`. The API returns **performance for properties the user has verified** (URL-prefix `https://www.example.com/` or domain `sc-domain:example.com`). `site.add` **adds the property to the user’s Search Console list**; it does **not** complete verification — Google still requires a verification token (DNS/HTML/file). **Customer owns the Search Console property.** This is **not** a general web-search API and must not be used to scrape SERPs. Google APIs ToS apply.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `site.list` | GET | `/webmasters/v3/sites` | List properties the user can access |
-| `site.add` | PUT | `/webmasters/v3/sites/{siteUrl}` | Add a site resource (verification still required) |
-| `searchAnalytics.query` | POST | `/webmasters/v3/sites/{siteUrl}/searchAnalytics/query` | Clicks/impressions/CTR/position |
-| `sitemap.list` | GET | `/webmasters/v3/sites/{siteUrl}/sitemaps` | Listed sitemaps |
-| `sitemap.submit` | PUT | `/webmasters/v3/sites/{siteUrl}/sitemaps/{feedpath}` | Submit sitemap URL |
-| `urlInspection.inspect` | POST | `/v1/urlInspection/index:inspect` | Indexing status for one URL |
+The node sends the OAuth access token on the Authorization header, with the prefix
+Bearer.
 
-## Configuration parameters
+Calls go to https://.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `site.list` | no | Chooses the row above |
-| `clientId` | string | yes | | no | OAuth client |
-| `clientSecret` | password | yes | | yes | OAuth secret |
-| `refreshToken` | password | yes | | yes | Offline token |
-| `siteUrl` | string | most ops | | no | Property URL or `sc-domain:` |
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 60
+seconds.
 
-Path-encode `siteUrl` (e.g. `https://www.example.com/` → `https%3A%2F%2Fwww.example.com%2F`).
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo tokens |
+Operations
 
-FUNCTION ports: none.
+site.list
+List properties the user can access. The node calls GET
+https:/www.googleapis.com/webmasters/v3/sites.
 
-## Input fields (by operation)
+site.add
+Add a site resource (verification still required). The node calls PUT
+https:/www.googleapis.com/webmasters/v3/sites/{siteUrl}. Text in braces is filled from
+the setting or the input field with that name. Required: siteUrl.
 
-### `operation = site.list`
+searchAnalytics.query
+Clicks/impressions/CTR/position. The node calls POST
+https:/www.googleapis.com/webmasters/v3/sites/{siteUrl}/searchAnalytics/query. Text in
+braces is filled from the setting or the input field with that name. Required: siteUrl,
+startDate, and endDate. The body also includes dimensions, type, dimensionFilterGroups,
+aggregationType, rowLimit, startRow, and dataState when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none)* | | | Uses OAuth user |
+sitemap.list
+Listed sitemaps. The node calls GET
+https:/www.googleapis.com/webmasters/v3/sites/{siteUrl}/sitemaps. Text in braces is
+filled from the setting or the input field with that name. Required: siteUrl. The query
+string includes sitemapIndex.
 
-### `operation = site.add`
+sitemap.submit
+Submit sitemap URL. The node calls PUT
+https:/www.googleapis.com/webmasters/v3/sites/{siteUrl}/sitemaps/{feedpath}. Text in
+braces is filled from the setting or the input field with that name. Required: siteUrl
+and feedpath.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `siteUrl` | string | yes | Exact property string Google expects |
+urlInspection.inspect
+Indexing status for one URL. The node calls POST
+https:/searchconsole.googleapis.com/v1/urlInspection/index:inspect. Required:
+inspectionUrl and siteUrl. The body also includes languageCode when those values are
+set.
 
-### `operation = searchAnalytics.query`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `siteUrl` | string | yes | Verified property |
-| `startDate` | string | yes | `YYYY-MM-DD` (PT) |
-| `endDate` | string | yes | `YYYY-MM-DD` inclusive |
-| `dimensions` | string[] | no | `date`, `query`, `page`, `country`, `device`, `searchAppearance`, `hour` |
-| `type` | string | no | `web` (default), `image`, `video`, `news`, `discover`, `googleNews` |
-| `dimensionFilterGroups` | object[] | no | `{ groupType: "and", filters: [{ dimension, operator, expression }] }` |
-| `aggregationType` | string | no | `auto`, `byPage`, `byProperty`, `byNewsShowcasePanel` |
-| `rowLimit` | number | no | 1–25_000; default 1_000; **cap 5_000** in this node |
-| `startRow` | number | no | Offset |
-| `dataState` | string | no | `final` (default), `all`, `hourly_all` |
+This port is required. Send one object.
+Per-operation fields. siteUrl is URL-prefix (https://www.example.com/) or
+sc-domain:example.com; path-encoded. Do not put access_token here.
 
-### `operation = sitemap.list`
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: site.list, site.add, searchAnalytics.query, sitemap.list,
+sitemap.submit, and urlInspection.inspect. Default is site.list.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `siteUrl` | string | yes | Property |
-| `sitemapIndex` | string | no | If listing children of a sitemap index |
+siteUrl
+Verified property string. Path-encoded. Falls back to config siteUrl. Required for
+site.add, searchAnalytics.query, sitemap.list, sitemap.submit, and
+urlInspection.inspect.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = sitemap.submit`
+startDate
+searchAnalytics.query start YYYY-MM-DD (Pacific Time). Required for
+searchAnalytics.query.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `siteUrl` | string | yes | Property |
-| `feedpath` | string | yes | Full sitemap URL (path-encoded in the request URL) |
+endDate
+searchAnalytics.query end YYYY-MM-DD inclusive. Required for searchAnalytics.query.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = urlInspection.inspect`
+dimensions
+date, query, page, country, device, searchAppearance, hour. Used when the operation is
+searchAnalytics.query.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `inspectionUrl` | string | yes | Absolute URL to inspect |
-| `siteUrl` | string | yes | Verified property containing that URL |
-| `languageCode` | string | no | e.g. `en-US` |
+type
+web (default), image, video, news, discover, googleNews. Used when the operation is
+searchAnalytics.query.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+rowLimit
+1, 25000; default 1000; cap 5000 in this node. Used when the operation is
+searchAnalytics.query.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-### `site.list`
+startRow
+Offset for searchAnalytics.query. Used when the operation is searchAnalytics.query.
+Optional. The value is a number.
+Allowed values: a number. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `siteEntry` | object[] | success | `{ siteUrl, permissionLevel }` |
-| `error` | object | failure | `{ status, code, message }` |
+dataState
+final (default), all, hourly_all. Used when the operation is searchAnalytics.query.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `site.add`
+feedpath
+Full sitemap URL for sitemap.submit (path-encoded). Required for sitemap.submit.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `siteUrl` | string | success | Added property |
-| `error` | object | failure | `{ status, code, message }` — 403 if unverified / no permission |
+sitemapIndex
+Optional parent sitemap index when listing children. Used when the operation is
+sitemap.list.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `searchAnalytics.query`
+inspectionUrl
+Absolute URL for urlInspection.inspect. Must belong to siteUrl. Required for
+urlInspection.inspect.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `rows` | object[] | success | `{ keys, clicks, impressions, ctr, position }` |
-| `responseAggregationType` | string | success | How rows were aggregated |
-| `metadata` | object | when present | Incomplete date/hour for fresh data |
-| `error` | object | failure | `{ status, code, message }` |
+languageCode
+Optional inspect language, e.g. en-US. Used when the operation is urlInspection.inspect.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `sitemap.list`
+dimensionFilterGroups
+[{ groupType: "and", filters: [{ dimension, operator, expression }] }]. Used when the
+operation is searchAnalytics.query.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `sitemap` | object[] | success | Sitemap entries |
-| `error` | object | failure | `{ status, code, message }` |
+aggregationType
+auto, byPage, byProperty, byNewsShowcasePanel. Used when the operation is
+searchAnalytics.query.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `sitemap.submit`
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `submitted` | boolean | success | `true` |
-| `error` | object | failure | `{ status, code, message }` |
+You receive one object. Success: status=ok, http_status, data. HTTP 403 often means site
+not verified.
 
-### `urlInspection.inspect`
+status
+HTTP status.
+Returned with the result. The value is text.
+Allowed values: text.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | success | HTTP status |
-| `inspectionResult` | object | success | Index status, crawled-as, verdicts |
-| `error` | object | failure | `{ status, code, message }` |
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
 
-## Legal
+data
+Provider JSON. Search Analytics query strings can be personal, do not log row keys.
+Returned with the result. The value is an object.
+Allowed values: an object.
 
-- Google APIs ToS: https://developers.google.com/terms
-- Search Console / webmaster tools are for **your verified properties only**. Redistributing Search Analytics query strings or scraping third-party rankings violates Google’s terms.
-- Search Analytics does not guarantee all rows — “top ones” only (official query docs).
-- Query dimension values can be personal (search terms). Minimize logging (ids, sizes, status only).
-- Official-API-first: `www.googleapis.com/webmasters/v3` and `searchconsole.googleapis.com` only.
+Settings
 
-## Implementation notes
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
 
-- JDK `HttpClient` only.
-- Timeouts: connect 10s, read 60s (searchAnalytics). Body cap 2 MiB.
-- Retry: `429` honor `Retry-After`; `5xx` backoff + jitter, max 3.
-- Always URL-encode `siteUrl` and `feedpath` path segments.
-- Errors → `{ error }` on OUTPUT. Map 403 “site not verified” to a clear message.
-- **DO NOT BUILD** in this task.
+Operation
+Default operation when input.operation is blank.
+Required. The value is one of the listed choices.
+Allowed values: site.list, site.add, searchAnalytics.query, sitemap.list,
+sitemap.submit, and urlInspection.inspect. Default is site.list.
+
+OAuth access token
+Stored as access_token. Google OAuth access token. Scope
+https://www.googleapis.com/auth/webmasters.readonly or webmasters. Customer supplies a
+current token. Do not put it on the input. This is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Site URL
+Stored as siteUrl. Default property URL or sc-domain: when INPUT omits siteUrl.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 60
+(searchAnalytics).
+Optional. The value is a number.
+Allowed values: a number. Default is 60.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.

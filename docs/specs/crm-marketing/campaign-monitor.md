@@ -1,207 +1,389 @@
-# Campaign Monitor
+CAMPAIGN MONITOR
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/crm-marketing.md`
-- **Folder when built:** `nodes/campaign-monitor/`
-- **Researched:** 2026-08-20
-- **Official API:** Campaign Monitor REST API v3.3 (`https://api.createsend.com/api/v3.3`)
-- **Docs:** https://www.campaignmonitor.com/api/v3-3/getting-started/
-- **Auth:** `api_key` HTTP Basic (`apiKey` as username, dummy password `x`) **or** OAuth 2.0 access token — secret bindings: `apiKey`, `clientSecret`, `accessToken`
+What this node is for
 
-## Scope
+Official Campaign Monitor REST API v3.3 at https://api.createsend.com/api/v3.3. HTTP
+Basic api_key:x (username=API key, password=x). JSON paths only.
 
-One node for Marigold Campaign Monitor: subscribers, lists, draft/send campaigns, and transactional (smart or classic) send. `trigger.listen` creates a **list webhook** (Subscribe / Update / Deactivate) pointing at StudioQuack message-event ingress. JSON only (append `.json`). Do not use XML. Do not scrape the Campaign Monitor UI.
+How it works
 
-## Operations (`operation` config values)
+Choose the operation in the settings. You can send a different operation on the input.
+If the input omits it, or sends it blank, the setting is used.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `subscriber.add` | POST | `/api/v3.3/subscribers/{listId}.json` | Add or update one subscriber on a list |
-| `subscriber.get` | GET | `/api/v3.3/subscribers/{listId}.json?email=` | Fetch one subscriber |
-| `subscriber.update` | PUT | `/api/v3.3/subscribers/{listId}.json` | Update name/fields/consent |
-| `subscriber.unsubscribe` | POST | `/api/v3.3/subscribers/{listId}/unsubscribe.json` | Unsubscribe from the list |
-| `subscriber.delete` | DELETE | `/api/v3.3/subscribers/{listId}.json?email=` | Delete from the list |
-| `list.create` | POST | `/api/v3.3/lists/{clientId}.json` | Create a list under a client |
-| `list.get` | GET | `/api/v3.3/lists/{listId}.json` | List summary |
-| `campaign.create` | POST | `/api/v3.3/campaigns/{clientId}.json` | Create a draft campaign from HTML/template |
-| `campaign.send` | POST | `/api/v3.3/campaigns/{campaignId}/send.json` | Send or schedule a draft |
-| `campaign.unsent` | GET | `/api/v3.3/clients/{clientId}/drafts.json` | List unsent (draft) campaigns |
-| `transactional.send` | POST | `/api/v3.3/transactional/smartEmail/{smartEmailId}/send` **or** `/api/v3.3/transactional/classicEmail/send` | Transactional send (JSON-only family) |
-| `trigger.listen` | POST | `/api/v3.3/lists/{listId}/webhooks.json` | Subscribe / Update / Deactivate callbacks |
+The node sends the Api Key as the username for HTTP basic authentication.
 
-v3.2 paths remain on the host but this node always uses **v3.3**.
+Calls go to https://api.createsend.com/api/v3.3.
 
-## Configuration parameters
+Timeout (seconds) limits how long the node waits. A blank or non-positive value uses 25
+seconds.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `subscriber.add` | no | Chooses the row above |
-| `auth` | select | yes | `apiKeyBasic` | no | `apiKeyBasic` or `oauth2` |
-| `apiKey` | password | if Basic | | yes | Account or client API key (Basic username) |
-| `oauthClientId` | string | if oauth2 | | no | OAuth app client id (Campaign Monitor calls this Client ID for the **app**, distinct from the CM **client**/account id) |
-| `clientSecret` | password | if oauth2 | | yes | OAuth client secret |
-| `accessToken` | password | if oauth2 | | yes | Bearer token |
-| `cmClientId` | string | often | | no | Campaign Monitor **client** (tenant) id — required for list.create, campaign.create, campaign.unsent, classic transactional |
-| `listId` | string | many ops | | no | Subscriber list id |
-| `timeoutMs` | number | no | `30000` | no | HTTP read timeout |
-| `maxResponseBytes` | number | no | `1048576` | no | Response cap |
+Send one object on the input with the fields that operation needs. Leave out fields you
+are not using. Do not put secrets on the input.
 
-## Ports
+A successful call returns status, http_status, and data. status is ok. http_status is
+the vendor status code. data is the vendor body. JSON is parsed into an object. Any
+other body is returned as text.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo Basic/OAuth secrets |
+A listen operation does not call the vendor. Selecting it blocks the input port. The
+inbound event is returned on the output. The workflow starts from a message start or a
+message boundary event.
 
-FUNCTION ports: none.
+Operations
 
-## Input fields (by operation)
+subscriber.add
+Add or update one subscriber on a list. The node calls POST
+https://api.createsend.com/api/v3.3/subscribers/{listId}.json. Text in braces is filled
+from the setting or the input field with that name. Required: listId. The body also
+includes EmailAddress, Name, MobileNumber, CustomFields, Resubscribe, ConsentToTrack,
+ConsentToSendSms, and RestartSubscriptionBasedAutoresponders when those values are set.
 
-### `operation = subscriber.add` / `subscriber.update`
+subscriber.get
+Fetch one subscriber. The node calls GET
+https://api.createsend.com/api/v3.3/subscribers/{listId}.json. Text in braces is filled
+from the setting or the input field with that name. Required: listId and email. The
+query string includes email.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `emailAddress` | string | yes | Subscriber email |
-| `name` | string | no | Display name |
-| `mobileNumber` | string | no | E.164; empty string clears |
-| `customFields` | object[] | no | `{ key, value }` — 250 char limit per value |
-| `resubscribe` | boolean | no | Re-add previously unsubscribed (use with caution) |
-| `consentToTrack` | string | recommended | `Yes` / `No` / `Unchanged` |
-| `consentToSendSms` | string | no | SMS permission; customer’s legal duty |
-| `restartSubscriptionBasedAutoresponders` | boolean | no | Only when resubscribing |
+subscriber.update
+Update name/fields/consent. The node calls PUT
+https://api.createsend.com/api/v3.3/subscribers/{listId}.json. Text in braces is filled
+from the setting or the input field with that name. Required: listId and email. The body
+also includes EmailAddress, Name, MobileNumber, CustomFields, ConsentToTrack, and
+ConsentToSendSms when those values are set. The query string includes email.
 
-### `operation = subscriber.get` / `subscriber.delete` / `subscriber.unsubscribe`
+subscriber.unsubscribe
+Unsubscribe from the list. The node calls POST
+https://api.createsend.com/api/v3.3/subscribers/{listId}/unsubscribe.json. Text in
+braces is filled from the setting or the input field with that name. Required: listId.
+The body also includes EmailAddress when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `emailAddress` | string | yes | Subscriber email |
+subscriber.delete
+Delete from the list. The node calls DELETE
+https://api.createsend.com/api/v3.3/subscribers/{listId}.json. Text in braces is filled
+from the setting or the input field with that name. Required: listId and email. The
+query string includes email.
 
-### `operation = list.create`
+list.create
+Create a list under a client. The node calls POST
+https://api.createsend.com/api/v3.3/lists/{clientId}.json. Text in braces is filled from
+the setting or the input field with that name. Required: clientId. The body also
+includes Title, UnsubscribeSetting, and ConfirmedOptIn when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `title` | string | yes | List name |
-| `unsubscribeSetting` | select | yes | `AllClientLists` (recommended) or `OnlyThisList` |
-| `confirmedOptIn` | boolean | no | Double opt-in |
+list.get
+List summary. The node calls GET
+https://api.createsend.com/api/v3.3/lists/{listId}.json. Text in braces is filled from
+the setting or the input field with that name. Required: listId.
 
-### `operation = list.get`
+campaign.create
+Create a draft campaign from HTML/template. The node calls POST
+https://api.createsend.com/api/v3.3/campaigns/{clientId}.json. Text in braces is filled
+from the setting or the input field with that name. Required: clientId, Name, Subject,
+FromName, FromEmail, ReplyTo, and HtmlUrl. The body also includes ListIDs and SegmentIDs
+when those values are set.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `listId` | string | yes | If not set in config |
+campaign.send
+Send or schedule a draft. The node calls POST
+https://api.createsend.com/api/v3.3/campaigns/{campaignId}/send.json. Text in braces is
+filled from the setting or the input field with that name. Required: campaignId. The
+body also includes ConfirmationEmail and SendDate when those values are set.
 
-### `operation = campaign.create`
+campaign.unsent
+List unsent (draft) campaigns. The node calls GET
+https://api.createsend.com/api/v3.3/clients/{clientId}/drafts.json. Text in braces is
+filled from the setting or the input field with that name. Required: clientId.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | Campaign name |
-| `subject` | string | yes | Subject |
-| `fromName` | string | yes | From name |
-| `fromEmail` | string | yes | From email |
-| `replyTo` | string | yes | Reply-to |
-| `htmlUrl` | string | if no template | Public HTML URL |
-| `listIds` | string[] | yes | Recipient lists |
-| `segmentIds` | string[] | no | Segments |
+transactional.send
+Transactional send (JSON-only family). The node calls POST
+https://api.createsend.com/api/v3.3/transactional/smartEmail/{smartEmailId}/send. Text
+in braces is filled from the setting or the input field with that name. Required:
+smartEmailId. The body also includes To, Data, ConsentToTrack, AddRecipientsToList, CC,
+and BCC when those values are set.
 
-### `operation = campaign.send`
+trigger.listen
+Listen (Incoming). This operation does not call the vendor. An inbound event arrives
+through the webhook key in settings. While this operation is selected, the input port is
+blocked. The event is returned on the output, and the workflow can start from a message
+start or a message boundary event.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `campaignId` | string | yes | Draft campaign id |
-| `confirmationEmail` | string | yes | Send confirmation to this address |
-| `sendDate` | string | no | `Immediately` or `YYYY-MM-DD HH:MM` |
+Input port: input
 
-### `operation = campaign.unsent`
+This port is required. Send one object. A listen operation blocks this port.
+Per-operation fields. Do not put secrets here.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `cmClientId` | string | yes | Client id |
+operation
+Which call to run. A value here overrides the operation setting when it is not blank.
+Optional on this port. When you omit it, the operation setting is used. The value is
+text.
+Allowed values: subscriber.add (Subscriber Add), subscriber.get (Subscriber Get),
+subscriber.update (Subscriber Update), subscriber.unsubscribe (Subscriber Unsubscribe),
+subscriber.delete (Subscriber Delete), list.create (List Create), list.get (List Get),
+campaign.create (Campaign Create), campaign.send (Campaign Send), campaign.unsent
+(Campaign Unsent), transactional.send (Transactional Send), trigger.listen (Listen
+(Incoming)). Default is subscriber.add.
 
-### `operation = transactional.send`
+listId
+Subscriber list id (path). Required for subscriber operations and list.get. Required for
+subscriber.add, subscriber.get, subscriber.update, subscriber.unsubscribe,
+subscriber.delete, and list.get.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `mode` | select | yes | `smart` or `classic` |
-| `smartEmailId` | string | if smart | Smart email id |
-| `to` | string[] | yes | Recipients |
-| `data` | object | no | Merge variables (smart) |
-| `from` | string | if classic | From |
-| `subject` | string | if classic | Subject |
-| `html` | string | if classic | Full HTML |
-| `group` | string | no | Classic grouping |
-| `consentToTrack` | string | recommended | Tracking consent |
+clientId
+Client/tenant id for list.create, campaign.create, campaign.unsent. Required for
+list.create, campaign.create, and campaign.unsent.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+email
+Query email= for get/update/delete. URL-encoded by the engine. Required for
+subscriber.get, subscriber.update, and subscriber.delete.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `url` | string | yes | HTTPS ingress URL |
-| `events` | string[] | yes | Subset of `Subscribe`, `Update`, `Deactivate` |
-| `payloadFormat` | select | no | `json` (required for this node) |
+EmailAddress
+Subscriber email in JSON bodies. Minimize: this address only. Used when the operation is
+subscriber.add, subscriber.update, and subscriber.unsubscribe.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+Name
+Display name: subscriber name on subscriber.add/update, campaign name on campaign.create
+(required there, unique per client). Example: November Newsletter. Required for
+campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = subscriber.add` / `subscriber.update` / `subscriber.get`
+ConsentToTrack
+Yes, No, Unchanged. Customer's consent duty; recommended on add/update/send. Used when
+the operation is subscriber.add, subscriber.update, and transactional.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | 200 | OK |
-| `emailAddress` | string | add | Echo (do not log) |
-| `subscriber` | object | get | Record |
+Resubscribe
+Re-add a previously unsubscribed person. Do not default true. Used when the operation is
+subscriber.add.
+Optional. The value is true or false.
+Allowed values: true or false. Leave it empty to omit it.
 
-### `operation = subscriber.unsubscribe` / `subscriber.delete`
+campaignId
+Draft campaign id for campaign.send. Draft campaign id. New id. Required for
+campaign.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | number | 200 | OK |
+smartEmailId
+Smart transactional email id. Classic send is POST /transactional/classicEmail/send (not
+this verb). Required for transactional.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = list.create` / `list.get`
+To
+Transactional recipients (strings). Consented addresses only. Used when the operation is
+transactional.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `listId` | string | create | New list id |
-| `list` | object | get | Summary |
+Data
+Smart-email merge variables. Minimize PII. Used when the operation is
+transactional.send.
+Optional. The value is an object.
+Allowed values: an object. Leave it empty to omit it.
 
-### `operation = campaign.create` / `campaign.send`
+ConfirmationEmail
+campaign.send confirmation recipient. Used when the operation is campaign.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `campaignId` | string | create | New id |
-| `status` | number | send | 200 |
+SendDate
+Immediately or YYYY-MM-DD HH:MM. Used when the operation is campaign.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = campaign.unsent`
+Title
+list.create name. Used when the operation is list.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `drafts` | object[] | 200 | Unsent campaigns |
+UnsubscribeSetting
+AllClientLists (recommended) or OnlyThisList. Used when the operation is list.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = transactional.send`
+MobileNumber
+Request-body parameter MobileNumber for operations: subscriber.add, subscriber.update.
+Used when the operation is subscriber.add and subscriber.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `messageId` | string | 202/200 | Provider message id when returned |
+CustomFields
+Request-body parameter CustomFields for operations: subscriber.add, subscriber.update.
+Used when the operation is subscriber.add and subscriber.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-### `operation = trigger.listen`
+ConsentToSendSms
+Request-body parameter ConsentToSendSms for operations: subscriber.add,
+subscriber.update. Used when the operation is subscriber.add and subscriber.update.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `webhookId` | string | 201 | List webhook id |
+RestartSubscriptionBasedAutoresponders
+Request-body parameter RestartSubscriptionBasedAutoresponders for operation:
+subscriber.add. Used when the operation is subscriber.add.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-Failures: `{ error }` — never API key / token.
+ConfirmedOptIn
+Request-body parameter ConfirmedOptIn for operation: list.create. Used when the
+operation is list.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Legal
+Subject
+Campaign subject line; required by campaign.create. Example: Our November update.
+Required for campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- API docs: https://www.campaignmonitor.com/api/v3-3/getting-started/
-- Lists/webhooks: https://www.campaignmonitor.com/api/lists/ · https://www.campaignmonitor.com/api/webhooks/
-- Transactional: https://www.campaignmonitor.com/api/v3-3/transactional/
-- Terms: https://www.campaignmonitor.com/legal/terms/
-- Rate limiting is documented on getting-started (HTTP 429). Transactional routes have a separate, stricter limit than the general API.
-- Subscriber emails, custom fields, and webhook payloads are PII. The **customer** is the controller. StudioQuack does not accept Campaign Monitor / Marigold ToS.
-- `ConsentToTrack` / `ConsentToSendSms`, CAN-SPAM, CASL, and GDPR lawful basis are the customer’s duty. `Resubscribe: true` can re-permission previously unsubscribed people — do not default it on.
+FromName
+Sender display name; required by campaign.create. Example: Acme Marketing. Required for
+campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-## Implementation notes
+FromEmail
+Sender email address (must be a verified sender domain); required by campaign.create.
+Example: news@example.com. Required for campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
 
-- JDK HTTP only. Host `api.createsend.com`. Basic: `Authorization: Basic base64(apiKey:x)`. OAuth: `Authorization: Bearer`.
-- Prefer JSON paths. Transactional family is JSON-only.
-- Timeouts, 256 KiB request / `maxResponseBytes` response, retry `429`/`5xx` max 3.
-- 4xx/5xx → `{ error }` on OUTPUT. Never log tokens or subscriber emails.
+ReplyTo
+Reply-to email address; required by campaign.create. Example: reply@example.com.
+Required for campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+HtmlUrl
+Public URL Campaign Monitor imports the campaign HTML from; required by campaign.create.
+Example: https://example.com/newsletter.html. Required for campaign.create.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+ListIDs
+List IDs the campaign is sent to on campaign.create. campaign.create needs ListIDs or
+SegmentIDs (at least one). Example: ["a58ee1d3039b8bec838e6d1482a8a965"]. Used when the
+operation is campaign.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+SegmentIDs
+Segment IDs the campaign is sent to on campaign.create; alternative to (or combined
+with) ListIDs. Example: ["9b1d4b1a1e8a4b3c8f0a2c7d5e6f7a8b"]. Used when the operation is
+campaign.create.
+Optional. The value is a list.
+Allowed values: a list. Leave it empty to omit it.
+
+AddRecipientsToList
+Request-body parameter AddRecipientsToList for operation: transactional.send. Used when
+the operation is transactional.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+CC
+Request-body parameter CC for operation: transactional.send. Used when the operation is
+transactional.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+BCC
+Request-body parameter BCC for operation: transactional.send. Used when the operation is
+transactional.send.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Output port: output
+
+You receive one object. Success: status=ok, http_status, data. Inbound webhook events (
+listen) emit normalized event data on output.
+
+status
+Value for this call.
+Returned with the result. The value is text.
+Allowed values: text.
+
+http_status
+Upstream status code.
+Returned with the result. The value is a number.
+Allowed values: a number.
+
+data
+Provider JSON. Log ids only, bodies may contain PII.
+Returned with the result. The value is an object.
+Allowed values: an object.
+
+Settings
+
+Settings stay on the node. A secret is not returned on the output and should not be sent
+on the input.
+
+Operation
+Default operation when input.operation is blank. Selecting trigger.listen reveals
+webhook_key (the webhook key), blocks the input port, and compiles as a
+webhook-triggered Message Start or Activity MESSAGE Boundary Event.
+Required. The value is one of the listed choices.
+Allowed values: subscriber.add (Subscriber Add), subscriber.get (Subscriber Get),
+subscriber.update (Subscriber Update), subscriber.unsubscribe (Subscriber Unsubscribe),
+subscriber.delete (Subscriber Delete), list.create (List Create), list.get (List Get),
+campaign.create (Campaign Create), campaign.send (Campaign Send), campaign.unsent
+(Campaign Unsent), transactional.send (Transactional Send), trigger.listen (Listen
+(Incoming)). Default is subscriber.add.
+
+Api Key
+Stored as api_key. Campaign Monitor API key, sent as the HTTP Basic username with an
+empty password (Campaign Monitor ignores the password). Do not put it on the input. This
+is a secret.
+Required. The value is a secret.
+Allowed values: a secret. There is no default.
+
+Clientid
+Campaign Monitor client (tenant) id. Path {clientId} for list.create, campaign.create,
+campaign.unsent. Also accepted on INPUT.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Listid
+Default list id for subscriber ops when INPUT listId is blank.
+Optional. The value is text.
+Allowed values: text. Leave it empty to omit it.
+
+Timeout (seconds)
+Stored as timeout_seconds. Per-request HTTP timeout. Positive number; <=0 to 25.
+Optional. The value is a number.
+Allowed values: a number. Default is 25.
+
+Webhook Key
+Stored as webhook_key. The webhook key that routes an inbound call to this node.
+Optional. The value is a webhook key.
+Allowed values: a webhook key. Leave it empty to omit it.
+
+When the call fails
+
+The output does not include secret settings. A failure is a workflow error you can catch
+with an error boundary event.
+
+Invalid input means a required value is missing or a value is not one this node accepts.
+The node does not call the vendor.
+
+Authentication failed means the vendor rejected the credential. Check the secret
+settings, the account permissions, and the host.
+
+Rate limited means the vendor is throttling the account. Wait, then try again.
+
+An HTTP error means the vendor returned an error status. The error name includes that
+status, such as HTTP_400, HTTP_401, or HTTP_422. Read the vendor message to see which
+field it rejected.
+
+Request failed means the call did not finish. Check the timeout setting, the address,
+and that the vendor can be reached.
+
+A listen operation fails closed when the shared secret or signature does not match. The
+event is not delivered.

@@ -1,175 +1,175 @@
-# Dailymotion
+Dailymotion
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/social-media.md`
-- **Folder when built:** `nodes/dailymotion/`
-- **Researched:** 2026-08-20
-- **Official API:** Dailymotion API **v2** (`2.0.0` OpenAPI)
-- **Docs:** https://developers.dailymotion.com/reference/perform-an-api-call · https://developers.dailymotion.com/docs/authenticate · https://developers.dailymotion.com/docs/upload-videos
-- **Auth:** oauth2 (Bearer) — secret bindings: `client_secret`, `access_token` (`client_id` is not a secret)
+What this node is for
 
-## Scope
+Dailymotion API v2. Docs: https://developers.dailymotion.com/api/ video_create is form-urlencoded (title, channel, published, tags, description, language, private). Bearer access_token.
 
-One node for Dailymotion Studio content. Primary surface is REST **API v2** at `https://api.dailymotion.com/v2`. Tokens come from `POST https://oauth2.dailymotion.com/v2/token` (client credentials documented; authorization-code also exists). Access tokens expire in **1800 seconds**. Do **not** implement the Legacy API as the primary path (no `/video/` without `/v2`, no Graph-style `fields` on the old host as the default).
+How it works
 
-Covers videos (including `file` upload), livestreams, playlists, and profile (channel) read. `trigger` patches the nested `webhook` object on a Profile (`profile.manage`).
+Choose the operation in the settings. You can also send operation on the input. When that value is not empty, it overrides the setting. Put secrets in the settings. Do not send secrets on the input. The setting access_token is sent as Authorization Bearer. The service address starts at https://api.dailymotion.com/v2.
 
-## Operations (`operation` config values)
+The calls you can run
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `video_get` | GET | `/v2/videos/{video_id}` | One video (`video.read`) |
-| `video_list` | GET | `/v2/profiles/{profile_id}/videos` | List profile videos (`video.read`) |
-| `video_create` | POST (+ upload session) | `/v2/files/upload_sessions` then POST file then `/v2/profiles/{profile_id}/videos` | Create + publish. Media type `file` or `source.file_url` |
-| `livestream_get` | GET | `/v2/livestreams/{livestream_id}` | One livestream (`live.read`) |
-| `livestream_create` | POST | `/v2/profiles/{profile_id}/livestreams` | Create livestream (`live.manage`) |
-| `playlist_get` | GET | `/v2/playlists/{playlist_id}` | One playlist (`playlist.read`) |
-| `playlist_add` | POST | `/v2/playlists/{playlist_id}/videos` | Add a video to a playlist (`playlist.manage`) |
-| `channel_get` | GET | `/v2/profiles/{profile_id}` or `/v2/me` | Profile = channel. `/v2/me` lists manageable profiles (`account.read`) |
-| `trigger` | PATCH / GET | `/v2/profiles/{profile_id}` (`webhook` object) | Subscribe / clear / read webhook; `ingest` for inbound POST |
+video_get
+Video Get. Method GET. Path /videos/{video_id}. The call requires video_id. Query fields: fields.
 
-Base origin: `https://api.dailymotion.com/v2`. Prefer `fields` query for sparse JSON.
+video_list
+Video List. Method GET. Path /videos. Query fields: limit, fields, search, and sort.
 
-Legacy API is omitted, not listed as “later”.
+video_create
+Video Create. Method POST. Path /videos. The call requires title, visibility, is_for_kids, and source.file_url. Body fields: title, channel, published, tags, description, language, private, visibility, is_for_kids, and source.file_url.
 
-## Configuration parameters
+channel_get
+Channel Get. Method GET. Path /profiles/{profile_id}. The call requires profile_id. Query fields: fields.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `video_get` | no | Chooses the row above |
-| `client_id` | string | yes | empty | no | OAuth API key from Dailymotion Studio. Not a secret. |
-| `client_secret` | password | yes | empty | yes | OAuth API secret. Never on INPUT. |
-| `access_token` | password | yes | empty | yes | Bearer. Handler may refresh via client credentials using `client_id`/`client_secret` + `scope` when `expires_in` elapsed — store refresh only in the secret store, never on OUTPUT. |
-| `oauth_scope` | string | no | `bundle.publisher` | no | Space-separated scopes or a documented bundle (`video.manage live.manage playlist.manage profile.manage account.read …`) |
-| `default_profile_id` | string | no | empty | no | Default `profile_id` when input omits it |
-| `timeout_seconds` | number | no | `30` | no | JSON calls. Floor 1 s |
-| `upload_timeout_seconds` | number | no | `300` | no | Multipart POST to `upload_url`. Floor 30 s |
+trigger
+Trigger (Incoming). This waits for an incoming webhook instead of calling the service. Set the webhook key. The event arrives on the output. This operation does not use the input port.
 
-## Ports
+Input port: input
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Failures never include tokens |
+This port is required. Send one object. Per-operation fields. video_get needs video_id. video_list accepts limit. video_create needs title. channel_get needs profile_id. Do not put access_token here. Example: {"operation":"video_get","video_id":"xID"}.
 
-FUNCTION ports: none.
+operation
+Official Dailymotion API verb. Accepted values: video_get, video_list, video_create, channel_get, trigger. trigger (incoming webhook) is configured on the node via webhook_key (the webhook key) for inbound webhooks (does not use the input port). Example: video_create.
+Optional.
+Allowed values: video_get (Video Get), video_list (Video List), video_create (Video Create), channel_get (Channel Get), or trigger (Trigger (Incoming)). Leave it empty when you do not need it.
 
-## Input fields (by operation)
+video_id
+Video_get path id. Example: x8abcd.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = video_get`
+limit
+Video_list limit. Example: 20.
+Optional.
+Allowed values: a number. Default is 0.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `video_id` | string | yes | Provider video id |
-| `fields` | string | no | Comma-separated sparse fields |
+title
+Video_create required title. Example: Launch recap.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = video_list`
+source.file_url
+Video_create required source.file_url (v2 remote file). Example: https://cdn.example.com/video.mp4.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `profile_id` | string | yes if config default empty | Profile that owns the videos |
-| `fields` | string | no | Sparse fields |
-| `sort` | string | no | Default provider `created_at` desc |
-| `visibility` | string | no | Filter when documented |
+is_for_kids
+Video_create required is_for_kids (v2). Example: false.
+Optional.
+Allowed values: yes or no. Leave it empty when you do not need it.
 
-### `operation = video_create`
+visibility
+Video_create required visibility (v2). Example: public.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `profile_id` | string | yes if config default empty | Target profile |
-| `file` | file | yes unless `file_url` | StudioQuack file ref-id (`multipart/form-data` field `file` to `upload_url`) |
-| `file_url` | string | yes unless `file` | External or prior upload `url`. Account must be entitled for external URL ingest |
-| `title` | string | yes | 1–255 characters |
-| `category` | string | yes | e.g. `news`, `sport` |
-| `visibility` | string | yes | `public` \| `private` \| `password` |
-| `is_for_kids` | boolean | yes | COPPA / GDPR kids flag |
-| `description` | string | no | Metadata |
-| `tags` | array | no | String tags |
+profile_id
+Channel_get path id.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-Upload sequence: POST `/v2/files/upload_sessions` (empty body) → POST `upload_url` with `file` → POST `/v2/profiles/{profile_id}/videos` with `source.file_url`. If `file_url` is already set, skip the session. Re-acquire `upload_url` if the upload POST fails. Upload activity must be seen at least every **4 hours**.
+fields
+Comma-separated fields projection for get/list. Example: id,title,url.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = livestream_get`
+channel
+Video_create form channel (official channel id / user). Example: x1abc.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `livestream_id` | string | yes | Livestream id |
-| `fields` | string | no | Sparse fields |
+published
+Video_create form published. true publishes immediately. Example: false.
+Optional.
+Allowed values: yes or no. Leave it empty when you do not need it.
 
-### `operation = livestream_create`
+tags
+Video_create form tags (comma-separated). Example: news,launch.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `profile_id` | string | yes if config default empty | Target profile |
-| `title` | string | yes | Title |
-| `category` | string | yes | Category |
-| `visibility` | string | yes | `public` \| `private` \| `password` |
-| `is_for_kids` | boolean | yes | Kids flag |
+description
+Video_create form description.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = playlist_get`
+language
+Video_create form language (ISO 639-1). Example: en.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `playlist_id` | string | yes | Playlist id |
-| `fields` | string | no | Sparse fields |
+private
+Video_create form private. Example: true.
+Optional.
+Allowed values: yes or no. Leave it empty when you do not need it.
 
-### `operation = playlist_add`
+search
+Video_list query search.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `playlist_id` | string | yes | Playlist |
-| `video_id` | string | yes | Existing video |
-| `before_video_id` | string | no | Insert before this item |
+sort
+Video_list query sort. Example: recent.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-### `operation = channel_get`
+Output port: output
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `profile_id` | string | no | If omitted, GET `/v2/me` |
-| `fields` | string | no | Sparse fields (`webhook` only on trigger) |
+This port is required. You receive one object. Success {status:ok, http_status, data}. Inbound webhook events () emit normalized event data on output. Never includes access_token. A failure raises an error you can catch (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP error and the status code, REQUEST_FAILED); secrets are redacted.
 
-### `operation = trigger`
+status
+Exact ok on HTTP 2xx. Absent on failure.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `action` | string | yes | `subscribe` \| `unsubscribe` \| `get` \| `ingest` |
-| `profile_id` | string | yes except `ingest` | Profile (Owner role for subscribe/unsubscribe) |
-| `callback_url` | string | `subscribe` | **HTTPS only** |
-| `events` | array | `subscribe` | At least one of `video.created`, `video.deleted`, `video.published`, `video.complete`, `video.format.processing`, `video.format.ready`, `video.format.error`, `video.format.deleted` |
-| `payload` | object | `ingest` | Inbound JSON `{ type, timestamp, data }` |
+http_status
+Provider HTTP status code.
+Optional.
+Allowed values: a number. Default is 0.
 
-## Output fields (by operation)
+data
+Parsed Dailymotion JSON (video, profile, or list).
+Optional.
+Allowed values: an object. Default is an empty object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `video_id` | string | video ops | Id |
-| `title` | string | video / live / playlist | Title |
-| `videos` | array | `video_list` | `{ video_id, title, created_at }` |
-| `livestream_id` | string | live ops | Id |
-| `playlist_id` | string | playlist ops | Id |
-| `profile_id` | string | channel / me | Profile id |
-| `profiles` | array | `channel_get` via `/me` | Manageable profiles |
-| `webhook` | object | `trigger` get | `{ callback_url, events }` — URL only, no secrets |
-| `event` | object | `trigger` ingest | `{ type, timestamp, video_id, data }` |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 on 429; 30 on 5xx/timeout |
+Settings
 
-## Legal
+operation
+Official Dailymotion v2 verb. Accepted values: video_get, video_list, video_create, channel_get, trigger. Default video_get. Selecting trigger (incoming webhook) reveals webhook_key (the webhook key), does not use the input port, and The incoming webhook is delivered to this node.
+Required.
+Allowed values: video_get (Video Get), video_list (Video List), video_create (Video Create), channel_get (Channel Get), or trigger (Trigger (Incoming)). Default is video_get.
 
-- [Perform an API call](https://developers.dailymotion.com/reference/perform-an-api-call) · [Authentication](https://developers.dailymotion.com/docs/authenticate) · [Upload](https://developers.dailymotion.com/docs/upload-videos) · [Webhooks](https://developers.dailymotion.com/docs/webhooks) · [Scopes](https://developers.dailymotion.com/reference/api-scopes) · [Rate limiting](https://developers.dailymotion.com/reference/rate-limiting)
-- Operator accepts Dailymotion developer / Studio terms. `is_for_kids` is required for COPPA/GDPR.
-- Upload caps (published 2026-06-24): Standard/Pro trial/starter/advanced — **2 h / 4 GB** per video, **15 videos / 10 h** per 24 h. Premium / Pro Enterprise — **64 GB**, **96 videos / 24 h**. Request QPS is not published as a single number on that page; honor HTTP 429.
-- Webhook delivery IPs (allowlist if used): `3.254.17.195`, `63.33.129.201`, `18.202.188.16`. Verify `X-DM-Signature` **before** processing. Signature algorithm: follow the live webhooks page (header is documented; algorithm details were not fully expanded in the 2026-08-20 fetch — implementer must copy the verification recipe from that page).
-- Do not scrape dailymotion.com. Do not ship Legacy API as default.
+Access token
+Dailymotion OAuth access token. Sent as Authorization: Bearer (StudioQuack secret). Never on INPUT, never logged. Tokens expire (~1800s). Empty to error.
+Required.
+Allowed values: the secret value.
 
-## Implementation notes
+visibility
+Video_create required visibility (v2). Example: public.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- API: `Authorization: Bearer {access_token}`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`.
-- Empty token → `{ error: "Missing Dailymotion access token. Bind access_token in node parameters." }` — no HTTP.
-- JSON body cap **1_000_000** bytes. File upload streams the ref; do not heap-buffer. Timeout 30 s JSON / 300 s upload.
-- 401 with expired JWT → one token refresh via client credentials, then retry **once**. Other 4xx → `{ error }` truncated 240 chars, secrets redacted `***`.
-- Do not auto-retry 429 in-handler.
-- Logs: operation, status, ids, sizes — never tokens or file bytes.
-- Ingest `callback_url` must be StudioQuack HTTPS ingress (self-hosted relay or Pro daemon).
+Is For Kids
+Video_create required is_for_kids (v2). Example: false.
+Optional.
+Allowed values: yes or no. Leave it empty when you do not need it.
+
+Source File URL
+Video_create required source.file_url (v2 remote file). Example: https://cdn.example.com/video.mp4.
+Optional.
+Allowed values: any text. Leave it empty when you do not need it.
+
+Timeout (seconds)
+Connect + read timeout. Default 30. Floor 1. Keep at or below the daemon invoke budget.
+Optional.
+Allowed values: a number. Default is 30.
+
+Webhook Key
+Engine Webhook API Key binding (the webhook key) routing inbound HTTP webhooks to this node.
+Optional. The form shows this when the operation is trigger.
+Allowed values: a webhook key for this node. Leave it empty when you do not need it.
+
+When the call fails
+
+A failed call does not come back with status ok. The workflow raises an error you can catch. INVALID_INPUT means a required value is missing or not one of the accepted values. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP error includes the status code from the service. REQUEST_FAILED means the call did not finish, including a timeout. Secrets are left out of the error.

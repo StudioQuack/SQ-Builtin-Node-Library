@@ -1,152 +1,226 @@
-# Jenkins
+JENKINS
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/developer-tools.md`
-- **Folder when built:** `nodes/jenkins/`
-- **Researched:** 2026-08-20
-- **Official API:** Jenkins Remote Access API (JSON flavor, unversioned tree under `…/api/json`)
-- **Docs:** https://www.jenkins.io/doc/book/using/remote-access-api/
-- **Auth:** api_key (HTTP Basic `user:apiToken`) — secret binding: `apiToken`
-- **CSRF:** https://www.jenkins.io/doc/book/security/csrf-protection/
+What this node is for
 
-## Scope
+This node is for Jenkins. Jenkins Remote Access API.
+Jenkins Remote Access API.
+baseUrl is {jenkins_url}.
+job_create posts config.xml as application/xml; job_build takes token/delay query params.
+Docs: https://www.jenkins.io/doc/book/using/remote-access-api/.
 
-One node for a **customer Jenkins controller**. The handler calls that controller’s Remote Access API over HTTPS (`baseUrl`). Operations cover job create/copy, build trigger (fire-and-forget and wait), job/build/queue reads, quiet-down, restart, and `listen`.
+How it works
 
-**Never** talk to Docker Engine (`/var/run/docker.sock` or the Engine HTTP API). **Never** scrape the Jenkins HTML UI. Use JSON (`/api/json`), not Python flavor.
+Set the credential and the default operation in the settings. Send operation on the input when you want to override that default. Fill only the fields that operation needs, and leave the others empty. The node calls the vendor and, when the call succeeds, returns one object on the output. Secrets stay in the settings.
+HTTP Basic uses the setting user as the username and api_token as the password.
+The base address is {jenkins_url}.
+Choosing listen waits for an incoming webhook and does not use the input port. The incoming request must carry the secret in the x-jenkins-token header.
 
-`listen` is **not** a Jenkins-core inbound webhook. The Notification Plugin is **outbound** (Jenkins POSTs job status to a URL). There is no core “register webhook” verb. `listen` therefore **polls** `build_list` / `queue_get` (documented limitation) unless the operator points Jenkins Notification / Generic Webhook Trigger at StudioQuack message-event ingress (BPMN message catch — not this node receiving a socket).
+Operations
 
-## Operations (`operation` config values)
+job_build
+POST {jenkins_url}/job/{jobPath}/build
+Required fields: jobPath.
+Query fields: token, delay.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `job_build` | POST | `/job/{jobPath}/build` or `/job/{jobPath}/buildWithParameters` | Trigger a build; return immediately with queue location |
-| `job_build_wait` | POST then GET | same POST, then poll `/job/{jobPath}/lastBuild/api/json` | Trigger and wait until `building=false` or timeout |
-| `job_get` | GET | `/job/{jobPath}/api/json` | Job metadata, last build, next build number |
-| `job_copy` | POST | `/createItem?name={newName}&mode=copy&from={fromJob}` | Copy an existing job |
-| `job_create` | POST | `/createItem?name={newName}` | Create from config XML body |
-| `build_list` | GET | `/job/{jobPath}/api/json?tree=builds[number,url,result,timestamp,building]` | Recent builds for a job |
-| `queue_get` | GET | `/queue/api/json` | Items waiting to run |
-| `quiet_down` | POST | `/quietDown` | Prepare controller for restart (optional `reason`) |
-| `restart` | POST | `/safeRestart` (default) or `/restart` | Restart controller |
-| `listen` | GET (poll) | `/job/{jobPath}/api/json?tree=builds[…]` and/or `/queue/api/json` | Poll for new builds/queue items. **Limitation:** not a push subscription. |
+job_build_wait
+POST {jenkins_url}/job/{jobPath}/build
+Required fields: jobPath.
+Query fields: token, delay.
 
-Folder jobs: encode each folder segment as `/job/{folder}/job/{name}` (Jenkins “job path”). Do not use a single slash path.
+job_get
+GET {jenkins_url}/job/{jobPath}/api/json
+Required fields: jobPath.
 
-Dropped (not core Remote Access API / not official for this node): Docker.sock, HTML scrape, Groovy script console, Notification Plugin *outbound* as a handler verb, undocumented crumb query params on GET.
+job_copy
+POST {jenkins_url}/createItem
+Required fields: name, from.
+Query fields: name, mode, from.
 
-## Configuration parameters
+job_create
+POST {jenkins_url}/createItem
+Required fields: name, configXml.
+Query fields: name.
+Content type: application/xml.
+The body is the raw value of configXml, not a JSON object of every field.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `job_get` | no | Chooses the row above |
-| `baseUrl` | string | yes | empty | no | Controller origin, e.g. `https://ci.example.com`. No trailing slash. HTTPS required in production. |
-| `user` | string | yes | empty | no | Jenkins username for Basic auth |
-| `apiToken` | password | yes | empty | yes | User API token (not account password). Header `Authorization: Basic base64(user:apiToken)`. Never on INPUT. |
-| `fetchCrumb` | boolean | no | `false` | no | If `true`, GET `/crumbIssuer/api/json` and send `{crumbRequestField}: {crumb}` plus session cookie on mutating POSTs. API-token Basic auth is CSRF-exempt on Jenkins ≥ 2.96 weekly / 2.107 LTS; leave `false` unless the controller still requires a crumb. |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1. `job_build_wait` uses this as **per poll** timeout; overall wait is `wait_timeout_seconds`. |
-| `insecureTls` | boolean | no | `false` | no | Lab-only. Default verifies TLS. |
+build_list
+GET {jenkins_url}/job/{jobPath}/api/json
+Required fields: jobPath.
+Query fields: tree.
 
-## Ports
+queue_get
+GET {jenkins_url}/queue/api/json
+Required fields: none.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | Never echo `apiToken` or crumb |
+queue_item_get
+GET {jenkins_url}/queue/item/{queue_id}/api/json
+Required fields: queue_id.
 
-FUNCTION ports: none.
+quiet_down
+POST {jenkins_url}/quietDown
+Required fields: none.
 
-## Input fields (by operation)
+restart
+POST {jenkins_url}/safeRestart
+Required fields: none.
 
-### `operation = job_build` | `job_build_wait`
+listen
+This operation waits for an incoming webhook. It does not call the vendor when the workflow reaches the node.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `job` | string | yes | Job path (`my-job` or `folder/job`) |
-| `parameters` | object | no | String params → POST `/buildWithParameters` as `application/x-www-form-urlencoded`. Omit → `/build`. |
-| `wait_timeout_seconds` | number | no | `job_build_wait` only. Default `120`. Cap 300. Poll every 2s with jitter. |
-| `cause` | string | no | Optional `cause` form field where the job accepts it |
 
-### `operation = job_get` | `build_list`
+Input port: input
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `job` | string | yes | Job path |
-| `depth` | number | no | `job_get`: Jenkins `depth` query (0–2). Default 0. |
-| `limit` | number | no | `build_list`: max builds to return (default 20, cap 100) |
+This port is required. Send one object. Do not put secrets on this port.
+Per-operation fields.
 
-### `operation = job_create`
+operation
+Optional. Text. Which official API call to run. Prefer the instance config operation select. Example: 'job_build'.
+Allowed values:
+job_build (Job Build)
+job_build_wait (Job Build Wait)
+job_get (Job Get)
+job_copy (Job Copy)
+job_create (Job Create)
+build_list (Build List)
+queue_get (Queue Get)
+queue_item_get (Queue Item Get)
+quiet_down (Quiet Down)
+restart
+listen (Listen (Incoming))
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `name` | string | yes | New item name (`createItem?name=`) |
-| `config_xml` | string | yes | `config.xml` body. `Content-Type: application/xml`. Cap 1 MiB. |
+jobPath
+Optional. Text. Job path for build/get/list. Folders: Folder/job/Name. Example: my-job.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is job_build, job_build_wait, job_get, or build_list.
 
-### `operation = job_copy`
+name
+Optional. Text. New job name query for job_create / job_copy. Example: pipeline-2.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is job_copy or job_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `from_job` | string | yes | Existing job name (`from=`) |
-| `name` | string | yes | New job name |
+mode
+Optional. Text. job_copy query mode.
+Allowed values: copy.
+Also sent on job_copy as query.
 
-### `operation = queue_get`
+from
+Optional. Text. Source job name for job_copy query from. Example: pipeline-1.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is job_copy.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| *(none)* | | | Uses controller queue |
+tree
+Optional. Text. Jenkins tree query for build_list. Example: builds[number,result,timestamp].
+Allowed values: text. Leave it empty to omit it.
+Also sent on build_list as query.
 
-### `operation = quiet_down`
+token
+Optional. Text. Remote-build token query for job_build / job_build_wait. Configure the same token on the job.
+Allowed values: text. Leave it empty to omit it.
+Also sent on job_build as query, job_build_wait as query.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `reason` | string | no | Optional reason query/form field if the controller supports it |
+delay
+Optional. Text. Optional build delay query (Jenkins delay, e.g. 0sec) for job_build / job_build_wait.
+Allowed values: text. Leave it empty to omit it.
+Also sent on job_build as query, job_build_wait as query.
 
-### `operation = restart`
+configXml
+Optional. Text. Job config.xml for job_create. Sent as raw application/xml body. Official Jenkins createItem body.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is job_create.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `safe` | boolean | no | Default `true` → POST `/safeRestart`. `false` → POST `/restart`. |
+queue_id
+Optional. Text. Queue item id for queue_item_get. Jenkins returns it in the Location header of job_build (/queue/item/the id/). Example: 1042.
+Allowed values: text. Leave it empty to omit it.
+Required when the operation is queue_item_get.
 
-### `operation = listen`
+jenkins_url
+Optional. Text. Jenkins origin including scheme, no trailing slash. Overrides config. Example: https://ci.example.com.
+Allowed values: text. Leave it empty to omit it.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `job` | string | no | If set, poll that job’s builds; else poll `/queue/api/json` |
-| `since_build` | number | no | Ignore builds with `number` ≤ this |
-| `poll_seconds` | number | no | Default 15. Min 5. Single poll per invoke (BPMN timer loop waits between invokes). |
+config_xml
+Optional. Text. Job config.xml for job_create. Sent as raw application/xml body (alias of configXml). Official Jenkins createItem body.
+Allowed values: text. Leave it empty to omit it.
 
-## Output fields (by operation)
+Output port: output
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `job` | object | `job_get` | Name, URL, `buildable`, `lastBuild`, `nextBuildNumber` |
-| `queue_item` | string | `job_build` | `Location` header from POST `/build` |
-| `build` | object | `job_build_wait` | `number`, `result`, `url`, `building`, `duration` |
-| `builds` | array | `build_list`, `listen` | Summaries: `number`, `url`, `result`, `timestamp`, `building` |
-| `queue` | object | `queue_get` | `items` array (ids, tasks, stuck) |
-| `created` | object | `job_create`, `job_copy` | New job name |
-| `error` | string | failure | Actionable; no token/crumb |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | Honor `Retry-After` if present; else 30–60 with jitter |
+This port is required. You receive one object when the call succeeds.
+Success {status:ok, http_status, data}.
+Inbound webhook events (:listen) emit normalized event data on output.
 
-## Legal
+status
+Returned when the call succeeds. Text. The node passes this value through.
+Allowed values: text.
 
-- Remote Access API: https://www.jenkins.io/doc/book/using/remote-access-api/
-- CSRF crumbs: https://www.jenkins.io/doc/book/security/csrf-protection/
-- Authenticating scripted clients: https://www.jenkins.io/doc/book/system-administration/authenticating-scripted-clients/
-- Jenkins is customer-hosted. The operator owns the controller, jobs, and tokens. StudioQuack does not accept Jenkins ToS on their behalf.
-- Build logs and job configs may contain secrets or personal data — do not log bodies.
-- No published global rate limit; treat 429/503 as backpressure.
+http_status
+Returned when the call succeeds. A number. Provider HTTP status code.
+Allowed values: a number.
 
-## Implementation notes
+data
+Returned when the call succeeds. An object. Parsed JSON body from the official API, or raw text.
+Allowed values: an object.
 
-- JDK `HttpClient` only. TLS verified unless `insecureTls` (lab). `Redirect.NORMAL` for GET; do not follow POST redirects blindly — capture `Location` on 201 from `/build`.
-- Headers: `Authorization: Basic …`, `Accept: application/json`, `User-Agent: StudioQuack/1.0`. Mutating POSTs: empty body unless parameters/XML.
-- If `fetchCrumb=true`: GET `{baseUrl}/crumbIssuer/api/json` with Basic auth; store cookie; send crumb header. Never log crumb.
-- Job path helper: split `job` on `/`, join as `/job/{seg}/job/{seg}`.
-- Body cap **8 MiB**. `job_build_wait` polling: max `wait_timeout_seconds`; 429 → retry with jitter (max 3) then `{ error }`.
-- `restart` / `quiet_down` are destructive to the **customer controller** — succeed on 200/302/503 as Jenkins often drops the connection; map connection reset after POST as success with `{ status: "ok", note: "controller restarting" }` only when the POST was accepted.
-- Logs: operation, HTTP status, job name — never token, crumb, XML, or parameter values that look like secrets.
-- Errors: 4xx/5xx → `{ error }` on OUTPUT. Never throw past dispatch.
+Settings
+
+Operation
+Required. A choice. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values:
+job_build (Job Build)
+job_build_wait (Job Build Wait)
+job_get (Job Get)
+job_copy (Job Copy)
+job_create (Job Create)
+build_list (Build List)
+queue_get (Queue Get)
+queue_item_get (Queue Item Get)
+quiet_down (Quiet Down)
+restart
+listen (Listen (Incoming))
+Default: job_build.
+Choosing listen waits for an incoming webhook and does not use the input port.
+
+Api Token
+Required. Secret text. Jenkins user API token (not account password). Basic user:token.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+User
+Required. Text. Jenkins username.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Jenkins URL
+Optional. Text. Jenkins origin including scheme (baseUrl {jenkins_url}). Example: https://ci.example.com. No trailing slash.
+Allowed values: text, unless the description above names a tighter set.
+Default: https://ci.example.com.
+
+Timeout (seconds)
+Optional. A number. Stored name: timeout_seconds. Connect + read timeout. Default 25. Keep at or below the daemon stateful budget (~300s).
+Allowed values: a number.
+Default: 25.
+
+Config Xml
+Optional. Text. Job config.xml for job_create. Sent as raw application/xml body (alias of configXml). Official Jenkins createItem body.
+Allowed values: text, unless the description above names a tighter set.
+Default: empty.
+
+Webhook Key
+Optional. A webhook key. The webhook key that routes an incoming call to this node. Set it when you choose a listen operation. The input port is not used for that call.
+Allowed values: a webhook key from this environment.
+Default: empty.
+
+Webhook Auth Token
+Optional. Secret text. Stored name: webhook_secret. Provider webhook secret verified in constant time against inbound header X-Jenkins-Token. Never logged.
+Allowed values: the secret from the vendor. It is not shown again after you save it.
+Default: empty.
+
+Webhook Auth Header Name
+Optional. Text. Stored name: webhook_header_name. HTTP header name carrying the provider webhook secret (default: X-Jenkins-Token).
+Allowed values: text, unless the description above names a tighter set.
+Default: X-Jenkins-Token.
+
+When the call fails
+
+A successful call fills the output port. A failed call raises an error instead of that success object.
+INVALID_INPUT means a required field is missing or a value is not one of the allowed values, AUTH_FAILED means the secret or the login was rejected, RATE_LIMITED means the vendor asked you to wait, a name that starts with HTTP_ and a status code means the vendor returned that status, or REQUEST_FAILED means the call did not finish.
+The error text should not include the token, the password, or other secrets.
+Check the operation, the fields that operation requires, the ids, and the timeout. A 401 or 403 usually means the credential is missing, expired, or not allowed. A 404 usually means an id was not found. A 429 means the vendor is limiting you.

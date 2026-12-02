@@ -1,163 +1,122 @@
-# Azure Blob Storage
+AZURE BLOB
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/files-documents.md`
-- **Folder when built:** `nodes/azure-blob/`
-- **Researched:** 2026-08-20
-- **Official API:** Azure Blob Service REST
-- **Docs:** [Blob service REST](https://learn.microsoft.com/en-us/rest/api/storageservices/blob-service-rest-api) · [Put Blob](https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob) · [List Blobs](https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs) · [Versioning](https://learn.microsoft.com/en-us/rest/api/storageservices/versioning-for-the-azure-storage-services) · [Authorize Entra](https://learn.microsoft.com/en-us/rest/api/storageservices/authorize-with-azure-active-directory) · [Authorize Shared Key](https://learn.microsoft.com/en-us/rest/api/storageservices/authorize-with-shared-key) · [SAS](https://learn.microsoft.com/en-us/rest/api/storageservices/delegate-access-with-shared-access-signature)
-- **Auth:** OfficialApiNode uses `sas_token` (Authorization header). Host is `https://{account_name}.blob.core.windows.net`. Engine does not mint Entra tokens or compute SharedKey.
+What this node is for
+This node creates, reads, lists, and deletes block, page, or append blobs, and creates, reads, lists, and deletes containers, in one Azure Storage account.
 
-**`x-ms-version`:** default **`2026-06-06`** (GA SDK default; globally enabled except a small set of canary tenants in `useast2euap` / `uscentraleuap` as of 2026-07-20). Latest fully deployed everywhere: `2026-04-06`. `2026-10-06` is **not** universal — do not hard-code it. Config `x_ms_version` overrides the default.
+How it works
+Calls go to https:// and the account name .blob.core.windows.net. Create blob is PUT / and the container / and the blob. Delete blob and get blob use that same path. List blobs is GET on the container with restype=container and comp=list. Container create, delete, and get use the container path with restype=container. Container list is GET / with comp=list.
 
-## Scope
+The Put Blob page requires an Authorization header and x-ms-version, and it requires x-ms-blob-type. The examples on that page use Shared Key in Authorization. A shared access signature is documented as delegated access, normally carried on the request address.
 
-One node for Azure Blob Storage (block blobs). Catalog verbs are container CRUD + blob CRUD. `blob_create` is **Put Blob** with `x-ms-blob-type: BlockBlob` (this is the catalog’s upload). Objects larger than **5000 MiB** must use **Put Block** + **Put Block List** (handler-internal; not extra catalog operations). Page blobs and append blobs are out of catalog.
+This node does not compute a Shared Key signature. It takes the SAS token, without a leading question mark, and sends that value as the Authorization header. That is how the node is defined. It also sends x-ms-blob-type and x-ms-blob-content-type on create. The node is described as service version 2026-06-06. The operation list does not show a separate x-ms-version header.
 
-Host: `https://{account}.blob.core.windows.net` (or sovereign suffixes via `blob_endpoint`).
+Create does not have a file field. You can set the container, the blob name, the blob type, and the content type. You cannot attach bytes on this node.
 
-## Operations (`operation` config values)
+There is no webhook listener.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `container_create` | PUT | `/{container}?restype=container` | Create container |
-| `container_delete` | DELETE | `/{container}?restype=container` | Delete container (blobs must be gone unless delete includes blobs per account settings) |
-| `container_get` | GET | `/{container}?restype=container` | Get container properties |
-| `container_list` | GET | `/?comp=list` | List containers |
-| `blob_create` | PUT | `/{container}/{blob}` | Put Blob (BlockBlob) or Put Block(s)+Put Block List |
-| `blob_delete` | DELETE | `/{container}/{blob}` | Delete blob |
-| `blob_get` | GET | `/{container}/{blob}` | Download bytes → `file` (or metadata-only via HEAD if `head_only`) |
-| `blob_list` | GET | `/{container}?restype=container&comp=list` | List blobs (`prefix`, `delimiter`, `marker`) |
+If the input leaves operation blank, the operation setting is used. Container, blob, prefix, marker, blob type, and content type exist on the input and as settings. Use the input when the value changes each run.
 
-## Configuration parameters
+Input port: input
+This port is required. Send one object. Do not put the SAS token on this port.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `blob_list` | no | Chooses the row above |
-| `account_name` | string | yes | | no | Storage account name in `https://{account_name}.blob.core.windows.net` |
-| `blob_endpoint` | string | no | `https://{account_name}.blob.core.windows.net` | no | Override (private endpoint / sovereign cloud). HTTPS only. Not used by the current OfficialApiNode spec. |
-| `sas_token` | password | yes | | **yes** | Query string **without** leading `?` (`sv=…&sig=…`). Service or user-delegation SAS. |
-| `x_ms_version` | string | no | `2026-06-06` | no | REST version header |
-| `container` | string | most blob ops | | no | Default container |
-| `timeout_seconds` | number | no | `60` | no | |
-| `max_retries` | number | no | `3` | no | |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: blob_create, blob_delete, blob_get, blob_list, container_create, container_delete, container_get, container_list.
 
-File payloads use type `file` (platform ref-id), never inline bytes.
+container
+The container name. Optional on the port. Required for every call except container_list.
+Allowed values: a container name, such as invoices.
 
-## Ports
+blob
+The blob name. Optional on the port. Required for blob_create, blob_get, and blob_delete.
+Allowed values: the blob name, such as 2026/report.pdf.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets |
-| `output` | OUTPUT | `{ status, … }` or `{ error }` | No keys, SAS, or bytes |
+prefix
+Only blobs whose names start with this text. Optional. Sent on blob_list.
+Allowed values: text, such as 2026/.
 
-FUNCTION ports: none.
+marker
+The next page of a blob list. Optional. Sent on blob_list.
+Allowed values: the marker from the previous list. Leave it empty for the first page.
 
-## Input fields (by operation)
+blob_type
+The kind of blob to create. Optional. Sent as x-ms-blob-type on blob_create. Put Blob requires this header.
+Allowed values: BlockBlob, PageBlob, or AppendBlob.
 
-### `operation = container_create`
+content_type
+The content type stored on the blob. Optional. Sent as x-ms-blob-content-type on blob_create.
+Allowed values: a content type, such as application/pdf.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `container` | string | yes | 3–63 chars, DNS-like |
-| `public_access` | string | no | `x-ms-blob-public-access`: omit (private), `blob`, or `container`. Prefer private + SAS. |
-| `metadata` | object | no | `x-ms-meta-*` |
+Output port: output
+You receive this object when the call succeeds. Secrets are never included.
 
-### `operation = container_delete` / `container_get`
+status
+Whether the call succeeded. This field is required on the port.
+Allowed values: the exact word ok.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `container` | string | yes | |
-| `lease_id` | string | no | `x-ms-lease-id` if leased |
+http_status
+The status code from Azure Storage.
+Allowed values: a number. The stored default before a call is 0.
 
-### `operation = container_list`
+data
+The parsed body, or the text of the response.
+Allowed values: an object.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `prefix` | string | no | |
-| `marker` | string | no | Continuation |
-| `max_results` | number | no | |
+file
+Bytes from a download, when the call returns a file. Optional.
+Allowed values: a file reference. The bytes are not stored inline in this field.
 
-### `operation = blob_create`
+Settings
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `container` | string | yes | |
-| `blob` | string | yes | Blob name (may contain `/` as virtual directories) |
-| `file` | **file** | yes | Platform ref-id; stream |
-| `content_type` | string | no | `x-ms-blob-content-type` |
-| `filename` | string | no | Companion; optional `Content-Disposition` |
-| `content_md5` | string | no | Base64 MD5 header if computed from stream |
-| `overwrite` | boolean | no | If false, `If-None-Match: *` |
+Operation
+Required. The call used when input operation is blank. Default blob_create.
+Allowed values: blob_create, blob_delete, blob_get, blob_list, container_create, container_delete, container_get, container_list.
 
-Always send `x-ms-blob-type: BlockBlob`. Single Put Blob if size ≤ **5000 MiB** (version 2019-12-12+). Larger: Put Block `/{container}/{blob}?comp=block&blockid=` (block ≤ 4000 MiB, ≤ 50_000 blocks, max ~190.7 TiB) then Put Block List `?comp=blocklist`. Stream from the file store; do not load the whole blob in memory.
+Sas Token
+Required. The service or user-delegation SAS, without a leading question mark. This node sends it as the Authorization header. It does not sign with Shared Key. Never log it.
+Allowed values: the SAS query text from Azure, without the leading question mark.
 
-### `operation = blob_delete`
+Account Name
+Required. The storage account name. It becomes the host account.blob.core.windows.net.
+Allowed values: the storage account name.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `container` | string | yes | |
-| `blob` | string | yes | |
-| `snapshot` | string | no | `snapshot=` query |
-| `delete_snapshots` | string | no | `x-ms-delete-snapshots`: `include` or `only` |
+Content Type
+Optional. A stored content type for blob_create, sent as x-ms-blob-content-type when you keep it on the node.
+Allowed values: a content type, such as application/pdf, or empty.
 
-### `operation = blob_get`
+Blob Type
+Optional. A stored blob type for blob_create.
+Allowed values: BlockBlob, PageBlob, or AppendBlob, or empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `container` | string | yes | |
-| `blob` | string | yes | |
-| `snapshot` | string | no | |
-| `range` | string | no | `x-ms-range` / `Range` |
-| `head_only` | boolean | no | If true, `HEAD` properties only (no `file`) |
+Container
+Optional. A stored container name.
+Allowed values: a container name, or empty.
 
-### `operation = blob_list`
+Blob
+Optional. A stored blob name for create, get, and delete.
+Allowed values: a blob name, or empty.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `container` | string | yes | |
-| `prefix` | string | no | |
-| `delimiter` | string | no | `/` for virtual directories |
-| `marker` | string | no | |
-| `max_results` | number | no | |
-| `include` | string | no | e.g. `metadata,snapshots` (`include=` query) |
+Marker
+Optional. A stored continuation marker for blob_list.
+Allowed values: a marker, or empty.
 
-## Output fields (by operation)
+Prefix
+Optional. A stored name prefix for blob_list.
+Allowed values: text, or empty.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | success | `ok` |
-| `error` | object | failure | `{ code, message, http_status, request_id }` from XML `Error` / `x-ms-request-id` |
-| `container` | string | container ops | |
-| `etag` | string | create/get | |
-| `last_modified` | string | | |
-| `containers` | list | `container_list` | `{ name, properties }[]` |
-| `blobs` | list | `blob_list` | `{ name, size, content_type, etag, last_modified }[]` |
-| `blob_prefixes` | list | list + delimiter | |
-| `next_marker` | string | list | |
-| `file` | **file** | `blob_get` (not head_only) | Platform ref-id |
-| `filename` | string | download | Companion |
-| `mime_type` | string | download | |
-| `size` | number | download | |
-| `content_md5` | string | download | If service returned it |
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 60.
+Allowed values: a number of seconds.
 
-## Legal
+When the call fails
+Success sets status to ok. A failure raises an error the workflow can catch, and the SAS token is removed from the message.
 
-- [Microsoft Customer Agreement](https://www.microsoft.com/licensing/docs/view/Microsoft-Customer-Agreement) / Azure subscription terms the operator already accepted
-- [Online Services DPA](https://www.microsoft.com/licensing/docs/view/Microsoft-Products-and-Services-Data-Protection-Addendum)
-- [Azure legal](https://azure.microsoft.com/support/legal/)
-- Operator owns the storage account and SAS expiry. OfficialApiNode uses `sas_token` only; it does not mint Entra tokens or compute SharedKey.
-- **PII / residency:** bytes go to the account’s region / geo-redundant SKU. PHI needs a BAA with Microsoft, not StudioQuack.
-- Official-API-first: Blob REST only. No portal scrape. No account-key in logs.
-- **Scale (published):** Put Blob ≤ 5000 MiB; Put Block ≤ 4000 MiB; 50_000 blocks; ~190.7 TiB max block blob. Account ingress/egress per [scalability targets](https://learn.microsoft.com/en-us/azure/storage/blobs/scalability-targets). 503/500 → retry.
+INVALID_INPUT means the container or blob name is missing, or blob_type is not BlockBlob, PageBlob, or AppendBlob.
 
-## Implementation notes
+AUTH_FAILED means Azure rejected the Authorization header. The Put Blob page expects Shared Key or another scheme it documents, and it expects a SAS on the request address when you use a SAS. This node puts the SAS text in the Authorization header instead. A 403 usually means that header was not accepted, or the SAS does not allow the operation.
 
-- **JDK HTTP only.** Required headers on every call: `x-ms-version`, `x-ms-date` (RFC 1123 UTC), `x-ms-client-request-id` (UUID, log this not secrets).
-- **OfficialApiNode auth:** `sas_token` as the Authorization header. Host `https://{account_name}.blob.core.windows.net`. Does not mint Entra tokens or compute SharedKey.
-- **Streaming + size:** default single Put Blob; if file size &gt; 5000 MiB (or `timeout` risk), Put Block (Base64 block IDs, ≤64 bytes decoded) then Put Block List. Uncommitted block cap 100_000.
-- **Retries:** 408/429/500/503 with backoff; honor `Retry-After`. Idempotent GET/HEAD/PUT with `If-None-Match` as configured. Never retry a non-replayable stream unless buffered to temp in the file store.
-- **Timeouts:** connect ≤ 10s; read = `timeout_seconds` per request/block.
-- **Errors:** XML `<Error><Code/><Message/>` → `{ error }`. Never throw past dispatch.
-- **SSRF:** `blob_endpoint` HTTPS + egress allowlist only.
-- **DO NOT BUILD:** Azure SDK; page/append blob types; putting `account_key` on INPUT; hard-coding `2026-10-06` as default.
+RATE_LIMITED means Azure asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Azure returned an error status. Read http_status. Missing x-ms-version is a common storage error. This node's operation list does not add that header itself.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

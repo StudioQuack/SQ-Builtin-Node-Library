@@ -1,36 +1,118 @@
-# Couchbase
+COUCHBASE
 
-Handler: `OfficialApiNode` via `api_spec.json`.
+What this node is for
 
-- **Docs:** https://docs.couchbase.com/server/current/n1ql-rest-query/index.html
-- **Verified official HTTP:** `http://localhost:8093` (researched 2026-08-20)
-- **Auth:** `password` (password secret). HTTP Basic (`username` + `password`).
-- Customer owns the database / project. StudioQuack stores only the secret.
+Couchbase. Query Service REST SQL++ (operation id query.n1ql kept for compatibility).
 
-Official Query Service `POST /query/service` on port 8093. Body fields: `statement` (required), `args`, `timeout`, `scan_consistency` (`not_bounded` | `request_plus` | `statement_plus`), `query_context`, `client_context_id`, `readonly`, `max_parallelism`, `pretty`, `metrics`. KV Data API on 8091 is a different surface. Replace `api_spec.baseUrl` for Capella Query.
+How it works
 
-## Operations
+Calls go to http://localhost:8093. The node sends HTTP Basic authentication using the credentials in the settings. The password or API key is a secret and is never logged. Pick an operation, then send the fields that operation needs. A successful call returns the output fields below. A failed call raises a workflow error you can catch with an error boundary event.
 
-| operation | HTTP | Path |
-|---|---|---|
-| `query.n1ql` | POST | `/query/service` |
+Operations
 
-## Config
+query.n1ql
+POST /query/service. Requires statement. Also sends args, timeout, scan_consistency, query_context, client_context_id, readonly, and 3 more.
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `password` | password | yes | Official credential |
-| `timeout_seconds` | number | no | Default 25 |
+Input port: input
 
-`api_spec.baseUrl` is static. OfficialApiNode does not substitute host. Point this file at your cluster origin when it is not the documented default.
+This port is required. Send one object. Per-operation fields. Do not put password here.
 
-## Ports
+statement
+Official N1QL statement. Example: SELECT FROM travel-sample LIMIT 1.
+Optional on the form. Required for query.n1ql.
+Allowed values: text.
 
-`input` / `output` only. Failures raise a BPMN error — never includes `password`.
+args
+Positional or named N1QL args. Example: ["SFO"].
+Optional.
+Also sent on query.n1ql.
+Allowed values: a list.
 
-## Legal
+timeout
+Query-service timeout (e.g. 5s). Distinct from HTTP timeout_seconds.
+Optional.
+Also sent on query.n1ql.
+Allowed values: text.
 
-- Customer is the controller of data they query or write.
-- Minimize: send only the SQL / rows / ids required for the step.
-- Provider terms apply on the caller account.
-- Official HTTP/SQL API only. No invented wire-over-HTTP proxy.
+scan_consistency
+Official scan_consistency. EXACT: not_bounded, request_plus, statement_plus. Example: request_plus.
+Optional.
+Also sent on query.n1ql.
+Allowed values: text.
+
+query_context
+Official query_context namespace:bucket.scope. Example: default:travel-sample.inventory.
+Optional.
+Also sent on query.n1ql.
+Allowed values: text.
+
+client_context_id
+Official client_context_id for tracing.
+Optional.
+Also sent on query.n1ql.
+Allowed values: text.
+
+readonly
+Official readonly flag. true rejects mutating statements.
+Optional.
+Also sent on query.n1ql.
+Allowed values: true or false.
+
+max_parallelism
+Official max_parallelism. Example: 4.
+Optional.
+Also sent on query.n1ql.
+Allowed values: a number.
+
+pretty
+Official pretty JSON formatting.
+Optional.
+Also sent on query.n1ql.
+Allowed values: true or false.
+
+metrics
+Official metrics in the response.
+Optional.
+Also sent on query.n1ql.
+Allowed values: true or false.
+
+Output port: output
+
+You receive this object when the call succeeds. Success: status=ok, http_status, data. Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ and the status code, REQUEST_FAILED); secrets are redacted.
+
+status
+Exact 'ok' on HTTP 2xx.
+Optional.
+Allowed values: text.
+
+http_status
+Upstream HTTP status code.
+Optional.
+Allowed values: a number.
+
+data
+Provider JSON body. Secrets never copied here.
+Optional.
+Allowed values: an object.
+
+Settings
+
+Password
+Couchbase password. HTTP Basic with username.
+Required.
+Allowed values: a secret value. It is never logged.
+
+Username
+HTTP Basic username.
+Required.
+Allowed values: text.
+
+Timeout Seconds
+Per-request HTTP timeout. Positive number; 0 or less to 25.
+Optional.
+Default: 25.
+Allowed values: a number.
+
+When the call fails
+
+The workflow raises an error for an error boundary event. The code is INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, HTTP_ plus the status code, or REQUEST_FAILED. Secrets are removed from the message. Check the credential in the settings and every field that operation requires. A 401 or 403 means the credential is missing, expired, or not allowed to call that action. A 404 means the id or path does not match a record. A 429 means the vendor is limiting the call. Retry later.

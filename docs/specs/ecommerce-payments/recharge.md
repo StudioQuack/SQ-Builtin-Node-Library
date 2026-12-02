@@ -1,130 +1,134 @@
-# ReCharge
+RECHARGE
 
-- **Status:** planned
-- **Catalog:** `docs/catalog/ecommerce-payments.md`
-- **Folder when built:** `nodes/recharge/`
-- **Researched:** 2026-08-20
-- **Official API:** ReCharge REST **`2021-11`** (also `2021-01`; **no 2026-xx API version** as of 2026-08-20). New integrations must send `2021-11`.
-- **Docs:** https://developer.rechargepayments.com/2021-11 · versions: https://docs.getrecharge.com/docs/api-versions · webhooks: https://docs.getrecharge.com/docs/webhooks-overview
-- **Auth:** API token header `X-Recharge-Access-Token` — secret binding: `api_key`. Version header `X-Recharge-Version`. Webhook HMAC uses **API Client Secret** — `webhook_secret`
+What this node is for
+This node reads a Recharge customer, lists subscriptions and charges, skips a charge on an address, and updates a shipping address. Card data stays with Recharge and Shopify. This node does not take a card number.
 
-## Scope
+How it works
+Calls go to https://api.rechargeapps.com over HTTPS. The API key is sent in the header X-Recharge-Access-Token, which is the header Recharge documents. The version is sent in X-Recharge-Version when Api Version is set. The default version is 2021-11.
 
-One node for ReCharge subscriptions on Shopify (and ReCharge-supported storefronts). The customer owns the ReCharge merchant account. **PCI stays with ReCharge / Shopify** — never send PAN, CVV, or full payment-method numbers through this node; tokens/ids only. Card capture is **not** this node — use Finance PSP nodes in `docs/catalog/finance-accounting.md` (Stripe, PayPal, Square, …).
+Customer read is GET /customers/ and the id. Subscription list is GET /subscriptions. Skip is POST /addresses/ and the address id /charges/skip. Charge list is GET /charges. Address update is PUT /addresses/ and the id.
 
-`subscription_skip` on **2021-11** is implemented as skipping a future **charge** for subscription id(s) (`POST /addresses/{id}/charges/skip` and/or `POST /charges/{id}/skip`), not a retired `/subscriptions/{id}/skip` path.
+If you choose trigger, the node does not call Recharge. It waits for an inbound webhook. Set Webhook Key. The input port is not used in that mode.
 
-Webhooks are a `trigger` operation on **this same node**.
+If the input leaves operation blank, the operation setting is used.
 
-## Operations (`operation` config values)
+Input port: input
+This port is required for the HTTP calls. Send one object.
 
-| operation | HTTP | Path / RPC | When to use |
-|---|---|---|---|
-| `customer_get` | GET | `/customers/{id}` | Retrieve a ReCharge customer |
-| `subscription_list` | GET | `/subscriptions` | List subscriptions (`customer_id`, `address_id`, `status`, `limit`, cursor as documented) |
-| `subscription_skip` | POST | `/addresses/{address_id}/charges/skip` | Skip a future charge for one or more `subscription_ids` on that address. Alternate: `POST /charges/{charge_id}/skip` when `charge_id` is supplied |
-| `charge_list` | GET | `/charges` | List charges. **Processed charges with `processed_at` > 90 days are omitted** (policy from 2025-03-19) |
-| `address_update` | PUT | `/addresses/{id}` | Update a subscription address (shipping). No PAN |
-| `trigger` | inbound POST | ReCharge webhook | Topics such as `subscription/*`, `charge/*`, `address/*` |
+operation
+Which call to make. Optional here. A blank value uses the operation setting.
+Allowed values: customer_get, subscription_list, subscription_skip, charge_list, address_update, trigger.
 
-Base: `https://api.rechargeapps.com`. Default version without header is store default (often `2021-01`) — **always send `X-Recharge-Version: 2021-11`**.
+id
+The customer id or the address id, depending on the call. Optional on the port. Required for customer_get and address_update.
+Allowed values: the Recharge id.
 
-## Configuration parameters
+customer_id
+Limits a list to one customer. Optional. Sent on subscription_list and charge_list.
+Allowed values: text, the customer id. Leave it empty to skip this filter.
 
-| Name | Type | Required | Default | Secret | Purpose |
-|---|---|---|---|---|---|
-| `operation` | select | yes | `customer_get` | no | Chooses the row above |
-| `api_key` | password | yes | empty | yes | Store API token (`X-Recharge-Access-Token`) |
-| `api_version` | string | no | `2021-11` | no | `X-Recharge-Version`. Allow `2021-01` only for legacy shops |
-| `webhook_secret` | password | no | empty | yes | API Client Secret for `X-Recharge-Hmac-Sha256` on `trigger` |
-| `timeout_seconds` | number | no | `30` | no | Connect + request timeout. Floor 1 s |
+address_id
+The address used in the path or as a list filter. Optional on the port. Required for subscription_skip. Also sent on subscription_list when set.
+Allowed values: the address id.
 
-## Ports
+status
+A status filter. Optional. Sent on subscription_list and charge_list.
+Allowed values: text the API accepts for that list. Leave it empty to skip the filter. The token must include the read scope for that resource.
 
-| Port | Direction | Schema | Notes |
-|---|---|---|---|
-| `input` | INPUT | object — per-operation fields | No secrets, no PAN |
-| `output` | OUTPUT | object — `{ status, … }` or `{ error }` | Never echo payment instruments |
+limit
+How many rows to return. Optional. Sent on subscription_list and charge_list.
+Allowed values: a number. Leave it empty to skip the query.
 
-FUNCTION ports: none.
+first_name
+Address first name. Optional. Sent on address_update.
+Allowed values: text.
 
-## Input fields (by operation)
+last_name
+Address last name. Optional. Sent on address_update.
+Allowed values: text.
 
-### `operation = customer_get`
+address1
+Street line 1. Optional. Sent on address_update.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customer_id` | number | yes | Path `{id}` |
+address2
+Street line 2. Optional. Sent on address_update.
+Allowed values: text.
 
-### `operation = subscription_list`
+city
+City. Optional. Sent on address_update.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customer_id` | number | no | Filter |
-| `address_id` | number | no | Filter |
-| `status` | string | no | e.g. active |
-| `limit` | number | no | Page size |
-| `cursor` | string | no | Pagination cursor if documented |
+province
+State or province. Optional. Sent on address_update.
+Allowed values: text.
 
-### `operation = subscription_skip`
+zip
+Postal code. Optional. Sent on address_update.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `address_id` | number | conditional | Required unless `charge_id` set |
-| `date` | string | conditional | `YYYY-MM-DD` of charge to skip (address skip) |
-| `subscription_ids` | array | conditional | Subscription ids to skip on that date |
-| `charge_id` | number | conditional | If set, `POST /charges/{charge_id}/skip` instead |
+country
+Country. Optional. Sent on address_update.
+Allowed values: text, such as United States.
 
-### `operation = charge_list`
+company
+Company on the address. Optional. Sent on address_update.
+Allowed values: text.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `customer_id` | number | no | Filter |
-| `address_id` | number | no | Filter |
-| `status` | string | no | Filter |
-| `limit` | number | no | Page size |
+phone
+Phone on the address. Optional. Sent on address_update. This is personal data. Do not log it.
+Allowed values: text.
 
-### `operation = address_update`
+date
+The charge date to skip. Optional on the port. Sent on subscription_skip.
+Allowed values: a date in year-month-day form, such as 2026-11-15.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `address_id` | number | yes | Path `{id}` |
-| `address` | object | yes | Address fields ReCharge documents (name, lines, city, zip, country). No payment fields |
+Output port: output
+You receive this object when the call succeeds. A webhook event uses the same object. Secrets are never included.
 
-### `operation = trigger`
+status
+Whether the call succeeded.
+Allowed values: the exact word ok when Recharge returns a status from 200 to 299.
 
-| Field | Type | Required | Purpose |
-|---|---|---|---|
-| `headers` | object | yes | Includes `X-Recharge-Hmac-Sha256` |
-| `raw_body` | string | yes | Raw body for HMAC |
-| `topic` | string | no | Expected topic |
+http_status
+The status code from Recharge.
+Allowed values: a number. The stored default before a call is 0.
 
-## Output fields (by operation)
+data
+The parsed body, or the webhook event. It can contain a customer address. Do not write those values to a log.
+Allowed values: an object.
 
-| Field | Type | When | Purpose |
-|---|---|---|---|
-| `status` | string | 2xx | `ok` |
-| `customer` | object | `customer_get` | Customer record (email is PII — do not log) |
-| `subscriptions` | array | `subscription_list` / skip | Subscription ids + status |
-| `charges` | array | `charge_list` | Charge ids + status — **no PAN** |
-| `address` | object | `address_update` | Updated address |
-| `event` | object | `trigger` | Topic + resource ids |
-| `error` | string | failure | Actionable, no token |
-| `http_status` | number | HTTP error | Provider status |
-| `retry_after_seconds` | number | 429 / 5xx / timeout | 60 / 30 |
+Settings
 
-## Legal
+Operation
+Required. The call used when input operation is blank. Default customer_get.
+Allowed values: customer_get, subscription_list, subscription_skip, charge_list, address_update, trigger.
 
-- ReCharge + Shopify merchant/app terms. Customer holds the merchant account.
-- **PCI-DSS:** daemon never persists or logs card numbers. Payment methods are ReCharge tokens/ids only.
-- Webhook retries: ReCharge waits 5 s; retries up to 20 times over 48 h; then drops.
-- Official-API-first: no scrape of ReCharge merchant portal.
+Api Key
+Required. The store API token. Sent as X-Recharge-Access-Token. Never log it. Give the token only the scopes this workflow needs, such as read_customers, read_subscriptions, or write access for an address change.
+Allowed values: the token from Recharge.
 
-## Implementation notes
+Api Version
+Optional. Sent as X-Recharge-Version. Default 2021-11. Recharge also still documents 2021-01. This node pins 2021-11 unless you change it.
+Allowed values: a version string. Leave the default unless you have a reason to pin another dated version.
 
-- JDK `HttpClient` only. TLS verified. `Redirect.NEVER`.
-- Headers: `X-Recharge-Access-Token`, `X-Recharge-Version: {api_version}`, `Content-Type: application/json`.
-- Reject any input key that looks like PAN (`number`, `cvv`, `cvc`) before HTTP.
-- `trigger`: HMAC-SHA256 of raw body with `webhook_secret`; compare to `X-Recharge-Hmac-Sha256` (constant-time).
-- Body cap **1_000_000** bytes. Timeout default 30 s.
-- Logs: operation, ids, HTTP status, sizes — never token, email, address lines, or payment fields.
+Timeout Seconds
+Optional. How long to wait for connect and read. Default 25. A value of 0 or below uses that same default of 25 seconds.
+Allowed values: a number of seconds.
+
+Webhook Key
+Optional. Required when operation is trigger. Routes the inbound webhook to this node.
+Allowed values: a webhook key from the engine.
+
+When the call fails
+Success sets status to ok and puts the body in data. A failure raises an error the workflow can catch, and the token is removed from the message.
+
+INVALID_INPUT means a required id is missing. Customer read and address update need id. Skip needs address_id.
+
+AUTH_FAILED means the token was rejected or it lacks the scope for that resource.
+
+RATE_LIMITED means Recharge asked you to slow down.
+
+A name that starts with HTTP_ and a status number means Recharge returned an error status. Read http_status.
+
+REQUEST_FAILED means the call did not finish, such as a timeout.

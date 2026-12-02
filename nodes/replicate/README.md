@@ -1,66 +1,144 @@
-# Replicate
+Replicate
 
-Official Replicate HTTP API v1 node (`templateId` from `node_definition.json` `_id`, override `SQ_TEMPLATE_ID_REPLICATE`). Dispatched by `OfficialApiNode` from `api_spec.json`. No custom Java handler.
+What this node is for
 
-This is a **prediction runner**, not an Agent chat model. Ports are `input` / `output`. Do **not** attach this node to the AI Agent `model` FUNCTION port.
+Official Replicate HTTP API v1 prediction runner (INPUT input becomes OUTPUT output). Not an Agent chat model. Do not attach to the AI Agent model FUNCTION port. Operation selects run (POST /v1/models/{owner}/{name}/predictions), predict (POST /v1/predictions), get_prediction, cancel, or list_models. Auth is StudioQuack secret api_token (r8_…) sent as Authorization Bearer. Terms: Never log api_token.
 
-## Official API
+How it works
 
-- **Name / version:** Replicate HTTP API **v1** (`https://api.replicate.com/v1`). Researched 2026-08-22.
-- **Docs:** [HTTP API reference](https://replicate.com/docs/reference/http) · [OpenAPI](https://replicate.com/docs/reference/openapi) · [Create a prediction](https://replicate.com/docs/topics/predictions/create-a-prediction) · [Prediction lifecycle](https://replicate.com/docs/topics/predictions/lifecycle) · [API tokens](https://replicate.com/docs/topics/security/api-tokens)
-- **Auth:** StudioQuack secret `api_token` → `Authorization: Bearer` (tokens start with `r8_`). Never on INPUT. Never logged.
+Set the operation and the other settings on the node. Send one object on the input port. If you fill in operation on the input, that value overrides the setting. The node runs that operation and returns one object on the output port. The service address is https://api.replicate.com. The node sends the api_token setting as a bearer token in the Authorization header.
 
-## Scope
+Replicate documents a bearer token and a prediction body with the model version and an input object. The first response often returns before the model finishes. Read the prediction again to get the output.
 
-One node for Replicate, Inc. Every run is a **prediction**: create → (operator poll via `get_prediction`) → optional `cancel`. Official models use `POST /v1/models/{owner}/{name}/predictions` (`run`). `POST /v1/predictions` (`predict`) now accepts official `{owner}/{name}` as well as community `{version_id}` / `{owner}/{name}:{version_id}` ([changelog](https://replicate.com/changelog/2025-08-05-run-all-models-with-the-same-api-endpoint)).
+Operations
 
-`list_models` is `GET /v1/models` (paginated **public** models), not “list my predictions”. Do not implement trainings, deployments, or model create/delete. Do not call beta `QUERY /v1/models`. Webhooks: optional operator-owned HTTPS URL on create only; StudioQuack does not register a global webhook.
+run
 
-## Operations
+Sends POST to /v1/models/{owner}/{name}/predictions. Required input: owner, name, input. Body fields: input, webhook, webhook_events_filter.
 
-| operation | HTTP | Path | When to use |
-|---|---|---|---|
-| `run` | POST | `/v1/models/{owner}/{name}/predictions` | Official model create. Generic handler **does not wait/poll** — returns the create body (`starting` is common). Poll with `get_prediction`. |
-| `predict` | POST | `/v1/predictions` | Create; body `version` + `input`. `version` may be official `owner/name` or a community version id. |
-| `get_prediction` | GET | `/v1/predictions/{prediction_id}` | Fetch / poll until terminal |
-| `cancel` | POST | `/v1/predictions/{prediction_id}/cancel` | Cancel pending/running |
-| `list_models` | GET | `/v1/models` | Paginated public catalog (`cursor`, `sort_by`, `sort_direction`) |
+predict
 
-## Ports
+Sends POST to /v1/predictions. Required input: version, input. Body fields: version, input, webhook, webhook_events_filter, stream.
 
-| Port | Direction | Type | Notes |
-|---|---|---|---|
-| `input` | INPUT | `input` | `owner`/`name` for `run`; `version`+nested `input` for `predict`; `prediction_id`. **No token.** |
-| `output` | OUTPUT | `output` | `{status,http_status,data}` or `{error}`. Secrets redacted. |
+get_prediction
 
-FUNCTION ports: none.
+Sends GET to /v1/predictions/{prediction_id}. Required input: prediction_id.
 
-## Configuration parameters
+cancel
 
-| Name | Type | Secret | Purpose |
-|---|---|---|---|
-| `operation` | select | no | Verb above. Default `run`. |
-| `api_token` | password | **yes** | Bearer `r8_…`. Required. |
-| `version` | string | no | Community version; also on INPUT for `predict`. |
-| `timeout_seconds` | number | no | Default `60` (single HTTP call). |
+Sends POST to /v1/predictions/{prediction_id}/cancel. Required input: prediction_id. Body fields: _omit.
 
-## Legal
+list_models
 
-- [Replicate Terms of Service](https://replicate.com/terms)
-- Model licenses: each model page / weights license applies (some **non-commercial**, some extra API terms). Customer must read the model card before production use.
-- Rate limits: account credits; HTTP 401/402 (payment)/429. No 429 retry storm. Cold boots can make `starting` last seconds to minutes.
-- PII: `input` is stored and visible on the Replicate dashboard; API predictions delete input/output/logs after about **one hour** by default (`data_removed`). Still a transfer to Replicate. Customer is controller. Do not send PHI.
-- Official-API-first: `api.replicate.com` only. No Discord bots.
+Sends GET to /v1/models. Query fields: cursor, sort_by, sort_direction.
 
-## Implementation notes
+Input port: input
 
-- JDK HTTP via `OfficialApiNode`. Auth: `Authorization: Bearer` (docs use Bearer, not `Token`).
-- Nested prediction payload must be the JSON field `input` on the port (not a flat `{prompt}` unless a later handler wraps it).
-- Replicate wants HTTP URLs (>256 KB) or data URLs (≤256 KB) inside the nested `input` object. The generic handler does not resolve platform refs or send `Prefer: wait`.
-- `run` catalog meaning is “create and wait”; this package maps `run` to **create only**. Use `get_prediction` until `succeeded`/`failed`/`canceled`/`aborted`.
-- `cancel` `bodyFrom` is `_omit` so the generic handler POSTs `{}` instead of echoing the whole INPUT map.
-- HTTP 4xx/5xx → `{error}` on OUTPUT. Never log `api_token` or prompt bodies.
+This port is required. Send one object. Per-operation fields. run needs owner, name, and nested input object. predict needs version (official owner/name or community version id) and nested input. get_prediction/cancel need prediction_id. list_models accepts cursor. Do not put api_token here.
 
-## Unverified
+owner
+Model owner for operation=run (official path /v1/models/{owner}/{name}/predictions). Example: stability-ai.
+Optional.
+Allowed values: text.
 
-- Exact pagination query name `cursor` vs parsing the `next` URL (use the `next` URL’s query from the previous response).
+name
+Model name for operation=run. Example: sdxl.
+Optional.
+Allowed values: text.
+
+version
+64-hex version id (or owner/name:hex) for operation=predict (POST /v1/predictions). Required by that path.
+Optional.
+Allowed values: text.
+
+input
+Model-specific prediction payload (the version openapi_schema). Nested object named input, not the port name. Example: {"prompt":"a red cube"}.
+Optional.
+Allowed values: an object.
+
+stream
+predict. true requests SSE streaming when the model supports it.
+Optional.
+Allowed values: true or false.
+
+prediction_id
+Prediction id from create (e.g. gm3qorzd…) for get_prediction and cancel.
+Optional.
+Allowed values: text.
+
+cursor
+Pagination cursor for list_models (from previous next URL).
+Optional.
+Allowed values: text.
+
+webhook
+Request-body parameter webhook for operations: run, predict.
+Optional.
+Allowed values: text.
+
+webhook_events_filter
+Request-body parameter webhook_events_filter for operations: run, predict.
+Optional.
+Allowed values: text.
+
+_omit
+Request-body parameter _omit for operation: cancel.
+Optional.
+Allowed values: text.
+
+sort_by
+Query-string parameter sort_by for operation: list_models.
+Optional.
+Allowed values: text.
+
+sort_direction
+Query-string parameter sort_direction for operation: list_models.
+Optional.
+Allowed values: text.
+
+Output port: output
+
+You receive one object on this port when the node finishes. Prediction or model-list JSON. Success: {status,http_status,data}. Secrets redacted. this node does not poll. run returns the create response (often starting). Errors raise a workflow error for the error boundary event (INVALID_INPUT, AUTH_FAILED, RATE_LIMITED, an HTTP status error, REQUEST_FAILED); secrets are redacted.
+
+status
+ok on HTTP 2xx. Absent on failure. Prediction object also has its own status: starting or processing or succeeded or failed or canceled or aborted.
+Optional.
+Allowed values: text.
+
+http_status
+Upstream HTTP status.
+Optional.
+Allowed values: a number.
+
+data
+Parsed Replicate JSON (prediction object or paginated models list).
+Optional.
+Allowed values: an object.
+
+Settings
+
+Operation
+Official Replicate verb. Default run = POST /v1/models/{owner}/{name}/predictions. predict = POST /v1/predictions (community version id).
+Required.
+Default: run.
+Allowed values: run, predict, get_prediction, cancel, or list_models.
+
+API Token
+Replicate API token (starts with r8_). Sent as Authorization: Bearer. StudioQuack secret binding only. Never logged. Empty becomes error 'api_token is required'.
+Required.
+Allowed values: a secret. Do not put this value on the input port.
+
+Version
+Community version id, {owner}/{name}:{version_id}, or official {owner}/{name} (POST /v1/predictions accepts all three since 2025-08-05). Also send on INPUT so this node includes it in the JSON body.
+Optional.
+Allowed values: text.
+
+Timeout (seconds)
+Single HTTP call timeout (create/get/cancel). Default 60. Floor 1. this node does not poll after Prefer wait.
+Optional.
+Default: 60.
+Allowed values: a number.
+
+When the call fails
+
+Check the error on the boundary event. INVALID_INPUT means a field is missing or not usable. AUTH_FAILED means the credential was rejected. RATE_LIMITED means the service asked you to slow down. An HTTP status error means the service returned an error status. REQUEST_FAILED means the call did not complete, which includes a timeout. The error does not include secrets. Confirm the operation, the credential, and every field that operation requires.
