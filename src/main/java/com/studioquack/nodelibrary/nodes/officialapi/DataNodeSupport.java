@@ -1,6 +1,8 @@
 package com.studioquack.nodelibrary.nodes.officialapi;
 
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
+import com.studioquack.nodelibrary.core.SafeRedirects;
 import com.studioquack.nodelibrary.core.NodeCatalog;
 import com.studioquack.nodelibrary.nodes.testemulator.EmulatorConfig;
 import com.studioquack.nodelibrary.nodes.testemulator.EmulatorUtil;
@@ -37,7 +39,7 @@ public final class DataNodeSupport {
     public static final int MAX_BODY_BYTES = 8 * 1024 * 1024;
 
     private static final HttpClient HTTP = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .version(HttpClient.Version.HTTP_1_1)
             .build();
 
@@ -170,31 +172,46 @@ public final class DataNodeSupport {
                                  int timeoutSeconds) {
         String full = withQuery(url, query);
         int timeout = timeoutSeconds > 0 ? timeoutSeconds : 25;
+        OutboundUrlGuard.Policy policy = OutboundUrlGuard.current();
+        Map<String, String> hopHeaders = headers == null ? new LinkedHashMap<>() : new LinkedHashMap<>(headers);
         try {
-            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(full))
-                    .GET()
-                    .timeout(Duration.ofSeconds(timeout));
-            if (headers != null) {
-                for (var e : headers.entrySet()) {
+            URI current = URI.create(full);
+            for (int hop = 0; ; hop++) {
+                OutboundUrlGuard.check(current, policy);
+                HttpRequest.Builder b = HttpRequest.newBuilder(current)
+                        .GET()
+                        .timeout(Duration.ofSeconds(timeout));
+                for (var e : hopHeaders.entrySet()) {
                     if (e.getKey() != null && e.getValue() != null && !e.getValue().isBlank()) {
                         b.header(e.getKey(), e.getValue());
                     }
                 }
-            }
-            HttpResponse<byte[]> resp = HTTP.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
-            byte[] raw = resp.body() == null ? new byte[0] : resp.body();
-            if (raw.length > MAX_BODY_BYTES) {
-                throw new DataHttpException("response body exceeds " + MAX_BODY_BYTES + " bytes",
-                        resp.statusCode(), false);
-            }
-            String body = new String(raw, StandardCharsets.UTF_8);
-            Map<String, String> hdrs = new LinkedHashMap<>();
-            resp.headers().map().forEach((k, v) -> {
-                if (k != null && v != null && !v.isEmpty()) {
-                    hdrs.put(k.toLowerCase(Locale.ROOT), v.get(0));
+                HttpResponse<byte[]> resp = HTTP.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+                if (SafeRedirects.isRedirect(resp.statusCode())) {
+                    if (hop >= SafeRedirects.MAX_HOPS) {
+                        throw new DataHttpException("invalid URL", resp.statusCode(), false);
+                    }
+                    String location = resp.headers().firstValue("location").orElse(null);
+                    SafeRedirects.Hop next = SafeRedirects.next(
+                            current, resp.statusCode(), location, "GET", hopHeaders, policy);
+                    current = next.uri();
+                    hopHeaders = new LinkedHashMap<>(next.headers());
+                    continue;
                 }
-            });
-            return new HttpResult(resp.statusCode(), body, full, hdrs);
+                byte[] raw = resp.body() == null ? new byte[0] : resp.body();
+                if (raw.length > MAX_BODY_BYTES) {
+                    throw new DataHttpException("response body exceeds " + MAX_BODY_BYTES + " bytes",
+                            resp.statusCode(), false);
+                }
+                String body = new String(raw, StandardCharsets.UTF_8);
+                Map<String, String> hdrs = new LinkedHashMap<>();
+                resp.headers().map().forEach((k, v) -> {
+                    if (k != null && v != null && !v.isEmpty()) {
+                        hdrs.put(k.toLowerCase(Locale.ROOT), v.get(0));
+                    }
+                });
+                return new HttpResult(resp.statusCode(), body, current.toString(), hdrs);
+            }
         } catch (DataHttpException e) {
             throw e;
         } catch (HttpTimeoutException e) {

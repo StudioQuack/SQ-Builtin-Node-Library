@@ -26,6 +26,11 @@ class OutboundUrlGuardTest {
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://192.168.1.9/", pub));
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://172.16.0.4/", pub));
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://100.64.0.1/", pub));
+        assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://100.127.255.255/", pub));
+        assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://[::ffff:169.254.169.254]/", pub));
+        assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://[::ffff:127.0.0.1]/", pub));
+        assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://[::ffff:100.64.0.1]/", pub));
+        assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://[fd7a:115c:a1e0::1]/", pub));
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://0.0.0.1/", pub));
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://224.0.0.1/", pub));
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://[fd00::1]/", pub));
@@ -48,6 +53,12 @@ class OutboundUrlGuardTest {
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://169.254.169.254/latest/", local));
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://168.63.129.16/", local));
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://100.64.1.1/", local));
+        assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://[fd7a:115c:a1e0::1]/", local));
+        assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://[::ffff:169.254.169.254]/latest/", local));
+        assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://[::ffff:127.0.0.1]:8080/", local));
+        assertDoesNotThrow(() -> OutboundUrlGuard.check("http://[::ffff:10.1.2.3]/", local));
+        assertDoesNotThrow(() -> OutboundUrlGuard.check("http://[fd00::1]/", local));
+        assertDoesNotThrow(() -> OutboundUrlGuard.check("http://[::ffff:127.0.0.1]:11434/", local));
         assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://[2002:0:0:0:0:0:0:1]/", local));
         String key = OutboundUrlGuard.EPHEMERAL_LOOPBACK_PROPERTY;
         String previous = System.getProperty(key);

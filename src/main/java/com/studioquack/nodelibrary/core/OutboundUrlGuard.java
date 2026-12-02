@@ -171,7 +171,8 @@ public final class OutboundUrlGuard {
             }
             return !(use.allowLocalLoopback() || ephemeralLoopbackAllowed());
         }
-        if (isLinkLocal(addr) || isCgnat(addr) || isMulticast(addr) || isUnspecified(addr) || isTransition(addr)) {
+        if (isLinkLocal(addr) || isCgnat(addr) || isMeshUla(addr) || isMulticast(addr)
+                || isUnspecified(addr) || isTransition(addr)) {
             return true;
         }
         if (isPrivate(addr)) {
@@ -332,6 +333,14 @@ public final class OutboundUrlGuard {
 
     private static boolean isCgnat(byte[] a) {
         return a.length == 4 && u(a[0]) == 100 && u(a[1]) >= 64 && u(a[1]) <= 127;
+    }
+
+    /** Refuses the overlay prefix even when private networks are allowed. */
+    private static boolean isMeshUla(byte[] a) {
+        return a.length == 16
+                && u(a[0]) == 0xfd && u(a[1]) == 0x7a
+                && u(a[2]) == 0x11 && u(a[3]) == 0x5c
+                && u(a[4]) == 0xa1 && u(a[5]) == 0xe0;
     }
 
     private static boolean isUnspecified(byte[] a) {

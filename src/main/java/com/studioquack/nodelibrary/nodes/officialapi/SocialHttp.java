@@ -1,6 +1,8 @@
 package com.studioquack.nodelibrary.nodes.officialapi;
 
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
+import com.studioquack.nodelibrary.core.SafeRedirects;
 import studioquack.Json;
 
 import java.net.URI;
@@ -33,7 +35,7 @@ public final class SocialHttp {
 
     private static final HttpClient CLIENT = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(20))
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
     private SocialHttp() {
@@ -147,47 +149,70 @@ public final class SocialHttp {
                                                 String body, String contentType, int timeoutSeconds)
             throws ApiException {
         int timeout = Math.max(1, timeoutSeconds);
-        HttpRequest.Builder b = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(timeout));
-        if (headers != null) {
-            for (Map.Entry<String, String> e : headers.entrySet()) {
-                if (e.getKey() == null || e.getValue() == null || e.getKey().isBlank()) {
+        OutboundUrlGuard.Policy policy = OutboundUrlGuard.current();
+        String verb = method == null ? "GET" : method;
+        URI current = uri;
+        String payload = body;
+        Map<String, String> hopHeaders = headers == null ? new LinkedHashMap<>() : new LinkedHashMap<>(headers);
+        try {
+            for (int hop = 0; ; hop++) {
+                OutboundUrlGuard.check(current, policy);
+                HttpRequest.Builder b = HttpRequest.newBuilder(current)
+                        .timeout(Duration.ofSeconds(timeout));
+                for (Map.Entry<String, String> e : hopHeaders.entrySet()) {
+                    if (e.getKey() == null || e.getValue() == null || e.getKey().isBlank()) {
+                        continue;
+                    }
+                    b.header(e.getKey(), e.getValue());
+                }
+                boolean post = "POST".equalsIgnoreCase(verb);
+                if (post) {
+                    boolean hasCt = hopHeaders.keySet().stream()
+                            .anyMatch(k -> k != null && "content-type".equalsIgnoreCase(k));
+                    if (!hasCt) {
+                        b.header("Content-Type", contentType == null ? "application/json" : contentType);
+                    }
+                    b.POST(HttpRequest.BodyPublishers.ofString(payload == null ? "" : payload, StandardCharsets.UTF_8));
+                } else {
+                    b.GET();
+                }
+                HttpResponse<byte[]> resp = CLIENT.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+                if (SafeRedirects.isRedirect(resp.statusCode())) {
+                    if (hop >= SafeRedirects.MAX_HOPS) {
+                        throw new ApiException(resp.statusCode(), "invalid URL");
+                    }
+                    String location = resp.headers().firstValue("location").orElse(null);
+                    SafeRedirects.Hop next = SafeRedirects.next(
+                            current, resp.statusCode(), location, verb, hopHeaders, policy);
+                    current = next.uri();
+                    verb = next.method();
+                    hopHeaders = new LinkedHashMap<>(next.headers());
+                    if (next.dropBody()) {
+                        payload = "";
+                    }
                     continue;
                 }
-                b.header(e.getKey(), e.getValue());
+                byte[] bytes = resp.body() == null ? new byte[0] : resp.body();
+                if (bytes.length > MAX_BODY_BYTES) {
+                    throw new ApiException(resp.statusCode(), "response too large (" + bytes.length + " bytes)");
+                }
+                String text = new String(bytes, StandardCharsets.UTF_8);
+                int status = resp.statusCode();
+                if (status >= 400) {
+                    throw new ApiException(status, apiErrorMessage(status, text));
+                }
+                return parseBody(text, status);
             }
-        }
-        if ("POST".equals(method)) {
-            boolean hasCt = headers != null && headers.keySet().stream()
-                    .anyMatch(k -> k != null && "content-type".equalsIgnoreCase(k));
-            if (!hasCt) {
-                b.header("Content-Type", contentType == null ? "application/json" : contentType);
-            }
-            b.POST(HttpRequest.BodyPublishers.ofString(body == null ? "" : body, StandardCharsets.UTF_8));
-        } else {
-            b.GET();
-        }
-        HttpResponse<byte[]> resp;
-        try {
-            resp = CLIENT.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ApiException(0, "HTTP interrupted");
+        } catch (ApiException e) {
+            throw e;
         } catch (studioquack.StudioQuackError e) {
             throw e;
         } catch (Exception e) {
             throw new ApiException(0, sanitize(e.getClass().getSimpleName() + ": " + e.getMessage()));
         }
-        byte[] bytes = resp.body() == null ? new byte[0] : resp.body();
-        if (bytes.length > MAX_BODY_BYTES) {
-            throw new ApiException(resp.statusCode(), "response too large (" + bytes.length + " bytes)");
-        }
-        String text = new String(bytes, StandardCharsets.UTF_8);
-        int status = resp.statusCode();
-        if (status >= 400) {
-            throw new ApiException(status, apiErrorMessage(status, text));
-        }
-        return parseBody(text, status);
     }
 
     /**
