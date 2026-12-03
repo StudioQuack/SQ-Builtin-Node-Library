@@ -63,6 +63,44 @@ class InvokeTokenTest {
         }
     }
 
+    @Test
+    void forwardedRelayPresentsConfiguredInvokeToken() throws Exception {
+        StudioQuackDispatch.invokeTokenOverride = "relay-secret";
+        HttpServer client = StudioQuackDispatch.dispatcher("tpl_client")
+                .localHandler((req, helper) -> Map.of("relayed", true))
+                .startLocalForTest();
+        HttpServer master = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        int clientPort = client.getAddress().getPort();
+        master.createContext("/invoke", ex -> {
+            if (StudioQuackDispatch.rejectIfUnauthorized(ex)) {
+                return;
+            }
+            StudioQuackDispatch.forwardRaw(ex, clientPort, StudioQuackDispatch.readUtf8(ex), "tpl_client");
+        });
+        master.start();
+        HttpClient http = HttpClient.newHttpClient();
+        try {
+            // Direct unauthenticated call to client still fails closed with 401.
+            HttpResponse<String> directDenied = http.send(
+                    post(clientPort, "/invoke", null), HttpResponse.BodyHandlers.ofString());
+            assertEquals(401, directDenied.statusCode());
+
+            // Authorized call through master succeeds because forwardRaw attaches X-SQ-Invoke-Token.
+            HttpRequest req = HttpRequest.newBuilder(
+                            URI.create("http://127.0.0.1:" + master.getAddress().getPort() + "/invoke"))
+                    .header("Content-Type", "application/json")
+                    .header("X-SQ-Invoke-Token", "relay-secret")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"templateId\":\"tpl_client\",\"requestId\":\"r2\"}"))
+                    .build();
+            HttpResponse<String> relayed = http.send(req, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, relayed.statusCode());
+            assertTrue(relayed.body().contains("relayed"), relayed.body());
+        } finally {
+            master.stop(0);
+            client.stop(0);
+        }
+    }
+
     private static HttpRequest post(int port, String path, String token) {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .header("Content-Type", "application/json")

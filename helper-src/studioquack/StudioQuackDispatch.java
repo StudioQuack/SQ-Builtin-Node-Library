@@ -1021,12 +1021,15 @@ public final class StudioQuackDispatch {
             return false;
         }
         try {
-            HttpRequest req = HttpRequest.newBuilder()
+            HttpRequest.Builder reqB = HttpRequest.newBuilder()
                     .uri(loopbackInvokeUri(port))
                     .timeout(Duration.ofSeconds(1))
-                    .GET()
-                    .build();
-            PROBE_HTTP.send(req, HttpResponse.BodyHandlers.discarding());
+                    .GET();
+            String token = configuredInvokeToken();
+            if (!token.isEmpty()) {
+                reqB.header("X-SQ-Invoke-Token", token);
+            }
+            PROBE_HTTP.send(reqB.build(), HttpResponse.BodyHandlers.discarding());
             return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -1058,6 +1061,10 @@ public final class StudioQuackDispatch {
                     .uri(loopbackInvokeUri(port))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofByteArray(payload));
+            String token = configuredInvokeToken();
+            if (!token.isEmpty()) {
+                reqB.header("X-SQ-Invoke-Token", token);
+            }
             if (timeoutMs > 0) {
                 reqB.timeout(Duration.ofMillis(timeoutMs));
             }
