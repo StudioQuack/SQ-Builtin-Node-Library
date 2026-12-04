@@ -101,6 +101,10 @@ public final class HttpRequestNode implements NodeHandler {
 
         int timeoutSeconds = clampTimeout(toInt(config.get("timeoutSecondsDefault"), 20));
         boolean tls = verifyTls(config.get("verifyTLSDefault"), true);
+        if (!tls && WebNodeSupport.insecureTlsDisallowed()) {
+            return DataSupport.invalidInput(
+                    "verifyTLS=false is refused when SQ_DISALLOW_INSECURE_TLS=true");
+        }
 
         String method = trim(input.get("method")).toUpperCase(Locale.ROOT);
         if (method.isEmpty()) {

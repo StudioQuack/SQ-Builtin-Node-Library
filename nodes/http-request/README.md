@@ -59,7 +59,7 @@ Optional. Number. Default is 20.
 Allowed values: A number. Leave it empty to omit it.
 
 Verify TLS
-Stored as verifyTLSDefault. Purpose: whether to verify the server TLS certificate. Default: true (verify). EXACT disable rule: only the string 'false' (any case, surrounding whitespace ignored) disables verification. Only the text false turns verification off. 'true', '1', 'yes', '0', empty, and any other token all VERIFY. Options: 'false' or 'true'. Example: true. Set 'false' only for lab hosts with self-signed certs, disabling verification is not for production and is lab-only.
+Stored as verifyTLSDefault. Purpose: whether to verify the server TLS certificate. Default: true (verify). EXACT disable rule: only the string 'false' (any case, surrounding whitespace ignored) disables verification. Only the text false turns verification off. 'true', '1', 'yes', '0', empty, and any other token all VERIFY. Options: 'false' or 'true'. Example: true. Set 'false' only for lab hosts with self-signed certs, disabling verification is not for production and is lab-only. When SQ_DISALLOW_INSECURE_TLS=true, the value false is refused.
 Optional. Choice. Default is true.
 Allowed values: false or true.
 

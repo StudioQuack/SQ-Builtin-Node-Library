@@ -26,12 +26,14 @@ import java.util.Map;
  * RFC 7519 JWT (compact JWS): {@code sign | verify | decode}.
  *
  * <p>HS256/384/512 via {@code Mac} over the ASCII signing input; RS256 via
- * {@code SHA256withRSA} with PKCS8 private / X509 public PEM from the secret
- * configs. ES256 returns a clear unsupported-in-this-build error. {@code verify}
- * pins the header {@code alg} to the configured algorithm (no alg confusion),
- * compares signatures in constant time, and enforces {@code exp}/{@code nbf}
- * with {@code clock_skew_seconds}. {@code decode} skips verification and is
+ * {@code SHA256withRSA}; ML-DSA-65, ML-DSA-87, and SLH-DSA-SHA2-192s via
+ * {@code Signature}. ES256 returns a clear unsupported-in-this-build error.
+ * {@code verify} pins the header {@code alg} to the configured algorithm
+ * (no alg confusion, and {@code none} is refused), compares HMAC signatures
+ * in constant time, and enforces {@code exp}/{@code nbf} with
+ * {@code clock_skew_seconds}. {@code decode} skips verification and is
  * marked unsafe in its payload. Keys are redacted from every error path.
+ * RS256 still verifies and adds {@code deprecationWarning}.
  */
 public final class JwtNode implements NodeHandler {
 
@@ -75,7 +77,7 @@ public final class JwtNode implements NodeHandler {
                     secrets.add(v);
                 }
             }
-            String alg = DataSupport.cfgStr(cfg, "alg", "HS256").trim();
+            String alg = PqCrypto.canonicalJwtAlg(DataSupport.cfgStr(cfg, "alg", "HS256"));
             return switch (op) {
                 case "sign" -> sign(cfg, in, alg, secrets);
                 case "verify" -> verify(cfg, in, alg, secrets);
@@ -118,11 +120,11 @@ public final class JwtNode implements NodeHandler {
     }
 
     private static boolean hasSignMaterial(Map<String, Object> cfg) {
-        String alg = DataSupport.cfgStr(cfg, "alg", "HS256").trim();
+        String alg = PqCrypto.canonicalJwtAlg(DataSupport.cfgStr(cfg, "alg", "HS256"));
         if (hmacFor(alg) != null) {
             return DataSupport.cfgStr(cfg, "secret", null) != null;
         }
-        if ("RS256".equals(alg)) {
+        if (PqCrypto.isAsymmetricJwt(alg)) {
             return DataSupport.cfgStr(cfg, "private_key", null) != null;
         }
         return false;
@@ -145,6 +147,9 @@ public final class JwtNode implements NodeHandler {
         byte[] signature;
         String macName = hmacFor(alg);
         try {
+            if ("none".equals(alg)) {
+                return CodecSupport.error("alg none is refused");
+            }
             if (macName != null) {
                 String secret = DataSupport.cfgStr(cfg, "secret", null);
                 if (secret == null) {
@@ -163,14 +168,25 @@ public final class JwtNode implements NodeHandler {
                 sig.initSign(key);
                 sig.update(signingInput.getBytes(StandardCharsets.US_ASCII));
                 signature = sig.sign();
+            } else if (PqCrypto.isPqSignature(alg)) {
+                String pem = DataSupport.cfgStr(cfg, "private_key", null);
+                if (pem == null) {
+                    return CodecSupport.error("private_key (PKCS8 PEM) is required for " + alg + " sign");
+                }
+                signature = PqCrypto.sign(alg, PqCrypto.privateKey(alg, pem),
+                        signingInput.getBytes(StandardCharsets.US_ASCII));
             } else if ("ES256".equals(alg)) {
-                return CodecSupport.error("ES256 is not supported in this build; use HS256 | HS384 | HS512 | RS256");
+                return CodecSupport.error("ES256 is not supported in this build; use HS256 | HS384 | HS512 | RS256"
+                        + " | ML-DSA-65 | ML-DSA-87 | SLH-DSA-SHA2-192s");
             } else {
                 return CodecSupport.error("Unknown alg: " + alg
-                        + ". Accepted: HS256 | HS384 | HS512 | RS256 | ES256");
+                        + ". Accepted: HS256 | HS384 | HS512 | RS256 | ES256"
+                        + " | ML-DSA-65 | ML-DSA-87 | SLH-DSA-SHA2-192s");
             }
         } catch (FilesSupport.Fail e) {
             return CodecSupport.error(e.getMessage(), secrets);
+        } catch (IllegalArgumentException e) {
+            return CodecSupport.error(safeCryptoMessage(e), secrets);
         } catch (studioquack.StudioQuackError e) {
             throw e;
         } catch (Exception e) {
@@ -179,6 +195,9 @@ public final class JwtNode implements NodeHandler {
         Map<String, Object> data = CodecSupport.data();
         data.put("token", signingInput + "." + b64Url(signature));
         data.put("alg", alg);
+        if ("RS256".equals(alg)) {
+            data.put("deprecationWarning", PqCrypto.RS256_DEPRECATION);
+        }
         return CodecSupport.ok(data);
     }
 
@@ -217,28 +236,33 @@ public final class JwtNode implements NodeHandler {
                 mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), macName));
                 expected = mac.doFinal(signingInput.getBytes(StandardCharsets.US_ASCII));
             } else if ("RS256".equals(alg)) {
-                String pem = DataSupport.cfgStr(cfg, "public_key", null);
-                if (pem == null) {
-                    return CodecSupport.error("public_key (X509 PEM) is required for RS256 verify");
-                }
-                PublicKey key = loadX509(pem);
-                if (key == null) {
-                    return CodecSupport.error("public_key is not a valid X509 PEM public key");
-                }
-                Signature sig = Signature.getInstance("SHA256withRSA");
-                sig.initVerify(key);
-                sig.update(signingInput.getBytes(StandardCharsets.US_ASCII));
-                byte[] presented = b64UrlDecodeBytes(parts[2]);
-                if (presented == null || !sig.verify(presented)) {
+                if (!verifyRsa(signingInput, parts[2], cfg)) {
                     return CodecSupport.error("JWT verify failed: signature mismatch");
                 }
                 expected = null;
+            } else if (PqCrypto.isPqSignature(alg)) {
+                String pem = DataSupport.cfgStr(cfg, "public_key", null);
+                if (pem == null) {
+                    return CodecSupport.error("public_key (X509 PEM) is required for " + alg + " verify");
+                }
+                byte[] presented = b64UrlDecodeBytes(parts[2]);
+                if (presented == null || !PqCrypto.verify(alg, PqCrypto.publicKey(alg, pem),
+                        signingInput.getBytes(StandardCharsets.US_ASCII), presented)) {
+                    return CodecSupport.error("JWT verify failed: signature mismatch");
+                }
+                expected = null;
+            } else if ("none".equals(alg)) {
+                return CodecSupport.error("alg none is refused");
             } else if ("ES256".equals(alg)) {
-                return CodecSupport.error("ES256 is not supported in this build; use HS256 | HS384 | HS512 | RS256");
+                return CodecSupport.error("ES256 is not supported in this build; use HS256 | HS384 | HS512 | RS256"
+                        + " | ML-DSA-65 | ML-DSA-87 | SLH-DSA-SHA2-192s");
             } else {
                 return CodecSupport.error("Unknown alg: " + alg
-                        + ". Accepted: HS256 | HS384 | HS512 | RS256 | ES256");
+                        + ". Accepted: HS256 | HS384 | HS512 | RS256 | ES256"
+                        + " | ML-DSA-65 | ML-DSA-87 | SLH-DSA-SHA2-192s");
             }
+        } catch (IllegalArgumentException e) {
+            return CodecSupport.error(safeCryptoMessage(e), secrets);
         } catch (studioquack.StudioQuackError e) {
             throw e;
         } catch (Exception e) {
@@ -259,6 +283,9 @@ public final class JwtNode implements NodeHandler {
         data.put("alg", alg);
         data.put("header", header);
         data.put("claims", claims);
+        if ("RS256".equals(alg)) {
+            data.put("deprecationWarning", PqCrypto.RS256_DEPRECATION);
+        }
         return CodecSupport.ok(data);
     }
 
@@ -314,6 +341,38 @@ public final class JwtNode implements NodeHandler {
     }
 
     // --- helpers ------------------------------------------------------------------
+
+    /** RSA verify. Returns false on a bad key or a bad signature; never echoes the PEM. */
+    private static boolean verifyRsa(String signingInput, String signaturePart, Map<String, Object> cfg)
+            throws Exception {
+        String pem = DataSupport.cfgStr(cfg, "public_key", null);
+        if (pem == null) {
+            throw new IllegalArgumentException("public_key (X509 PEM) is required for RS256 verify");
+        }
+        PublicKey key = loadX509(pem);
+        if (key == null) {
+            throw new IllegalArgumentException("public_key is not a valid X509 PEM public key");
+        }
+        Signature sig = Signature.getInstance("SHA256withRSA");
+        sig.initVerify(key);
+        sig.update(signingInput.getBytes(StandardCharsets.US_ASCII));
+        byte[] presented = b64UrlDecodeBytes(signaturePart);
+        return presented != null && sig.verify(presented);
+    }
+
+    /** Fixed messages only. Exception text can echo a PEM. */
+    private static String safeCryptoMessage(IllegalArgumentException e) {
+        String message = e.getMessage();
+        if (message == null || message.isBlank()) {
+            return "JWT failed";
+        }
+        if (message.startsWith("public_key") || message.startsWith("private_key")
+                || message.startsWith("invalid ") || message.startsWith("data exceeds")
+                || message.startsWith("alg ")) {
+            return message;
+        }
+        return "JWT failed: " + e.getClass().getSimpleName();
+    }
 
     private static String hmacFor(String alg) {
         return switch (alg) {

@@ -137,6 +137,22 @@ public final class WebNodeSupport {
         return !"false".equalsIgnoreCase(trim(o));
     }
 
+    /**
+     * Refuse {@code verifyTLS=false} when {@code SQ_DISALLOW_INSECURE_TLS=true}.
+     * The same-named system property is also honored and cannot turn a set
+     * environment variable off.
+     */
+    public static boolean insecureTlsDisallowed() {
+        if (truthy(System.getenv("SQ_DISALLOW_INSECURE_TLS"))) {
+            return true;
+        }
+        return truthy(System.getProperty("SQ_DISALLOW_INSECURE_TLS"));
+    }
+
+    private static boolean truthy(String value) {
+        return value != null && "true".equalsIgnoreCase(value.trim());
+    }
+
     @SuppressWarnings("unchecked")
     public static Map<String, Object> asMap(Object o) {
         return o instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
@@ -177,10 +193,20 @@ public final class WebNodeSupport {
                 .connectTimeout(dur)
                 .followRedirects(HttpClient.Redirect.NEVER);
         if (!verifyTls) {
+            if (insecureTlsDisallowed()) {
+                throw new IllegalArgumentException(
+                        "verifyTLS=false is refused when SQ_DISALLOW_INSECURE_TLS=true");
+            }
             cb.sslContext(insecureSslContext());
             SSLParameters params = new SSLParameters();
             params.setEndpointIdentificationAlgorithm("");
             cb.sslParameters(params);
+        } else {
+            SSLContext hybrid = HybridHttpTls.clientContext(null);
+            if (hybrid != null) {
+                cb.sslContext(hybrid);
+                cb.sslParameters(HybridHttpTls.parameters(hybrid));
+            }
         }
         String verb = method == null ? "GET" : method;
         URI current = uri;

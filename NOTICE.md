@@ -56,6 +56,9 @@ JUnit is test-only and not shipped.
   bundled SQLite engine is in the public domain. Only the glibc Linux x86_64
   and aarch64 native libraries are shaded. Source:
   https://github.com/xerial/sqlite-jdbc
+- **Bouncy Castle** (`org.bouncycastle:bcprov-jdk18on`, `bctls-jdk18on`, and
+  the `bcutil-jdk18on` library they require) — SLH-DSA and the hybrid TLS
+  group. License: MIT. Source: https://www.bouncycastle.org/licence.html
 
 Not bundled: the **Oracle JDBC driver** (closed source, Oracle Free Use Terms
 and Conditions). Operators who use the Oracle Database node install it

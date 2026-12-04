@@ -157,6 +157,10 @@ class JwtNodeTest {
                 CodecTestSupport.cfg("operation", "verify", "alg", "RS256", "public_key", publicPem),
                 CodecTestSupport.input("token", token)));
         assertTrue(CodecTestSupport.isOk(verified), () -> CodecTestSupport.error(verified));
+        assertEquals(PqCrypto.RS256_DEPRECATION,
+                CodecTestSupport.data(signed).get("deprecationWarning"));
+        assertEquals(PqCrypto.RS256_DEPRECATION,
+                CodecTestSupport.data(verified).get("deprecationWarning"));
     }
 
     @Test
@@ -205,5 +209,60 @@ class JwtNodeTest {
                 CodecTestSupport.cfg("operation", "sign", "alg", "HS256"),
                 CodecTestSupport.input("claims", "not-an-object")));
         assertEquals("claims must be a JSON object", CodecTestSupport.error(result));
+    }
+
+    @Test
+    void algNoneIsRefused() {
+        Map<String, Object> result = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "sign", "alg", "none", "secret", "shh"),
+                CodecTestSupport.input("claims", Map.of("sub", "u"))));
+        String error = CodecTestSupport.error(result);
+        assertNotNull(error);
+        assertTrue(error.contains("none"), error);
+    }
+
+    @Test
+    void mlDsaAndSlhDsaRoundTripTamperAndAlgConfusion() {
+        for (String alg : new String[]{"ML-DSA-65", "ML-DSA-87", "SLH-DSA-SHA2-192s"}) {
+            String[] pem = keygen(alg);
+            Map<String, Object> signed = CodecTestSupport.run(node, CodecTestSupport.request(
+                    CodecTestSupport.cfg("operation", "sign", "alg", alg, "private_key", pem[0]),
+                    CodecTestSupport.input("claims", Map.of("sub", alg))));
+            assertTrue(CodecTestSupport.isOk(signed), () -> alg + " " + CodecTestSupport.error(signed));
+            assertNull(CodecTestSupport.data(signed).get("deprecationWarning"));
+            String token = String.valueOf(CodecTestSupport.data(signed).get("token"));
+
+            Map<String, Object> verified = CodecTestSupport.run(node, CodecTestSupport.request(
+                    CodecTestSupport.cfg("operation", "verify", "alg", alg, "public_key", pem[1]),
+                    CodecTestSupport.input("token", token)));
+            assertTrue(CodecTestSupport.isOk(verified), () -> alg + " " + CodecTestSupport.error(verified));
+            assertEquals(Boolean.TRUE, CodecTestSupport.data(verified).get("valid"));
+
+            String[] parts = token.split("\\.");
+            byte[] sig = Base64.getUrlDecoder().decode(parts[2]);
+            sig[sig.length - 1] ^= 0x01;
+            parts[2] = Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
+            Map<String, Object> tampered = CodecTestSupport.run(node, CodecTestSupport.request(
+                    CodecTestSupport.cfg("operation", "verify", "alg", alg, "public_key", pem[1]),
+                    CodecTestSupport.input("token", String.join(".", parts))));
+            assertNotNull(CodecTestSupport.error(tampered), alg);
+
+            Map<String, Object> confused = verify("HS256", "shh", token);
+            String confusion = CodecTestSupport.error(confused);
+            assertNotNull(confusion, alg);
+            assertTrue(confusion.contains("alg"), confusion);
+            assertTrue(!confusion.contains(pem[0]), alg);
+        }
+    }
+
+    private static String[] keygen(String algorithm) {
+        Map<String, Object> generated = CodecTestSupport.run(new CryptoNode(), CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "keygen", "algorithm", algorithm),
+                CodecTestSupport.input()));
+        assertTrue(CodecTestSupport.isOk(generated), () -> algorithm + " " + CodecTestSupport.error(generated));
+        return new String[]{
+                String.valueOf(CodecTestSupport.data(generated).get("private_key")),
+                String.valueOf(CodecTestSupport.data(generated).get("public_key"))
+        };
     }
 }

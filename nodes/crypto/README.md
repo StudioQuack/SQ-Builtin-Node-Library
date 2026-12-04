@@ -15,7 +15,7 @@ This port is required. Send one object.
 
 operation
 Which crypto action to run. Optional here. When you set it, it overrides the Operation setting.
-Allowed values: hash, hmac, sign, encrypt, decrypt, random, uuid.
+Allowed values: hash, hmac, sign, verify, encrypt, decrypt, random, uuid, keygen, kem_encapsulate, kem_decapsulate, wc_mac_sign, wc_mac_verify.
 
 data
 The text to hash, sign, encrypt, or decrypt. Optional for random and uuid.
@@ -46,7 +46,7 @@ Settings
 Operation
 Which action this instance runs. Required. An operation on the input overrides this when the input sets one.
 Default: hash.
-Allowed values: hash, hmac, sign, encrypt, decrypt, random, uuid.
+Allowed values: hash, hmac, sign, verify, encrypt, decrypt, random, uuid, keygen, kem_encapsulate, kem_decapsulate, wc_mac_sign, wc_mac_verify.
 
 Algorithm
 The hash or HMAC algorithm, and the signature algorithm for sign. Optional.

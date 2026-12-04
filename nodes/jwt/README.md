@@ -6,7 +6,7 @@ This node signs, verifies, or decodes a JSON Web Token on the engine. Keys stay 
 
 How it works
 
-Choose sign, verify, or decode. If you omit the operation, claims alone mean sign, and a token alone means verify or decode. HMAC algorithms use the secret in settings. RS256 and ES256 use the PEM keys in settings. Verify checks the audience when you set one, and it allows the clock skew in settings. The default skew is 60 seconds. The default algorithm is HS256.
+Choose sign, verify, or decode. If you omit the operation, claims alone mean sign, and a token alone means verify or decode. HMAC algorithms use the secret in settings. RS256, ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-192s, and ES256 use the PEM keys in settings. RS256 still works and adds deprecationWarning. ES256 is not implemented. The none algorithm is refused. Verify checks the audience when you set one, and it allows the clock skew in settings. The default skew is 60 seconds. The default algorithm is HS256.
 
 Input port: input
 

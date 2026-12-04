@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "name": "Crypto",
   "label": "JDK hash / HMAC / AES-GCM / UUID",
-  "description": "In-process JDK cryptography: hash, hmac, sign, encrypt, decrypt, CSPRNG random, UUID. Prefer AES-GCM. MD5 and SHA-1 are legacy checksum-compat only (not for security). Keys never logged.",
+  "description": "In-process cryptography: hash, hmac, sign, verify, encrypt, decrypt, CSPRNG random, UUID, keygen, ML-KEM, and a Wegman-Carter MAC. Prefer AES-GCM. Default KDF remains legacy-sha256. MD5 and SHA-1 are legacy checksum-compat only (not for security). Keys never logged.",
   "icon": "",
   "tags": [
     "crypto",
@@ -31,7 +31,7 @@
           "type": "string",
           "required": false,
           "value": "",
-          "description": "hash | hmac | sign | encrypt | decrypt | random | uuid.",
+          "description": "hash | hmac | sign | verify | encrypt | decrypt | random | uuid | keygen | kem_encapsulate | kem_decapsulate | wc_mac_sign | wc_mac_verify.",
           "children": []
         },
         {
@@ -40,7 +40,7 @@
           "type": "string",
           "required": false,
           "value": "",
-          "description": "Input bytes as text (encoding applies).",
+          "description": "Input bytes as text (encoding applies). For verify and wc_mac_verify this is the message.",
           "children": []
         },
         {
@@ -50,6 +50,24 @@
           "required": false,
           "value": "0",
           "description": "Byte length for random. Default 32.",
+          "children": []
+        },
+        {
+          "shortCode": "signature",
+          "label": "signature",
+          "type": "string",
+          "required": false,
+          "value": "",
+          "description": "Encoded signature for verify, or nonce||tag for wc_mac_verify.",
+          "children": []
+        },
+        {
+          "shortCode": "public_key",
+          "label": "public_key",
+          "type": "string",
+          "required": false,
+          "value": "",
+          "description": "X509 PEM public key for kem_encapsulate when key is unset.",
           "children": []
         }
       ],
@@ -106,7 +124,7 @@
       "shortCode": "operation",
       "label": "Operation",
       "type": "select",
-      "description": "Which capability to run. EXACT accepted values: hash | hmac | sign | encrypt | decrypt | random | uuid. Required. Example: 'hash'.",
+      "description": "Which capability to run. EXACT accepted values: hash | hmac | sign | verify | encrypt | decrypt | random | uuid | keygen | kem_encapsulate | kem_decapsulate | wc_mac_sign | wc_mac_verify. Required. Example: 'hash'.",
       "value": "hash",
       "required": true,
       "instanceEditable": true,
@@ -120,7 +138,13 @@
         "encrypt",
         "decrypt",
         "random",
-        "uuid"
+        "uuid",
+        "keygen",
+        "verify",
+        "kem_encapsulate",
+        "kem_decapsulate",
+        "wc_mac_sign",
+        "wc_mac_verify"
       ]
     },
     {
@@ -128,7 +152,7 @@
       "shortCode": "algorithm",
       "label": "Algorithm",
       "type": "string",
-      "description": "Hash/HMAC: sha256|sha384|sha512. sha1/md5 are legacy checksum-compat only (not for security). Sign: SHA256withRSA. Default sha256.",
+      "description": "Hash/HMAC: sha256|sha384|sha512. sha1/md5 are legacy checksum-compat only (not for security). Sign/verify: SHA256withRSA (default when this is sha256) | ML-DSA-65 | ML-DSA-87 | SLH-DSA-SHA2-192s. Keygen adds ML-KEM-768 | ML-KEM-1024. Default sha256.",
       "value": "sha256",
       "required": false,
       "instanceEditable": true,
@@ -196,6 +220,23 @@
         "aes-256-gcm",
         "aes-128-gcm",
         "chacha20-poly1305"
+      ]
+    },
+    {
+      "_id": "7e4c1a90-2b6d-4f58-9c31-0d8a6e5b4f17",
+      "shortCode": "kdf",
+      "label": "Kdf",
+      "type": "select",
+      "description": "legacy-sha256 (default, reads existing ciphertext) | hkdf-sha384 (random 16-byte salt prepended to the 12-byte IV, AES-GCM).",
+      "value": "legacy-sha256",
+      "required": false,
+      "instanceEditable": true,
+      "visible": true,
+      "isPublic": false,
+      "validationRules": {},
+      "options": [
+        "legacy-sha256",
+        "hkdf-sha384"
       ]
     },
     {

@@ -11,7 +11,7 @@ required (see [License of contributions](#license-of-contributions)).
 
 You need:
 
-- **JDK 21+** on `JAVA_HOME` (Temurin 21 is what the image is built on).
+- **JDK 25** on `JAVA_HOME` (Temurin 25 is what the image is built on).
 - **Apache Maven** 3.9+ (for compiling the dispatcher and node handlers).
 - **Podman** (the daemon executes this image with Podman, not Docker).
 - Git, and a text editor.

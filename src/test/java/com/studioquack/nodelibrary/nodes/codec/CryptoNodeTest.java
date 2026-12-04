@@ -146,6 +146,22 @@ class CryptoNodeTest {
         verifier.initVerify(kp.getPublic());
         verifier.update("message".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         assertTrue(verifier.verify(signature));
+        assertEquals(PqCrypto.RSA_DEPRECATION, CodecTestSupport.data(result).get("deprecationWarning"));
+    }
+
+    @Test
+    void sha256AlgorithmStillSignsRsa() throws Exception {
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
+        kpg.initialize(2048);
+        KeyPair kp = kpg.generateKeyPair();
+        String pem = "-----BEGIN PRIVATE KEY-----\n"
+                + Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(kp.getPrivate().getEncoded())
+                + "\n-----END PRIVATE KEY-----\n";
+        Map<String, Object> result = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "sign", "algorithm", "sha256", "key", pem, "encoding", "base64"),
+                CodecTestSupport.input("data", "message")));
+        assertTrue(CodecTestSupport.isOk(result), () -> CodecTestSupport.error(result));
+        assertEquals("SHA256withRSA", CodecTestSupport.data(result).get("algorithm"));
     }
 
     @Test
@@ -198,5 +214,128 @@ class CryptoNodeTest {
         String error = CodecTestSupport.error(result);
         assertNotNull(error);
         assertTrue(!error.contains("supersecretkeyvalue"));
+    }
+
+    @Test
+    void hkdfRoundTripAndLegacyCiphertextStillDecrypts() {
+        Map<String, Object> legacy = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "encrypt", "key", "legacy-secret", "encoding", "base64"),
+                CodecTestSupport.input("data", "old ciphertext")));
+        assertTrue(CodecTestSupport.isOk(legacy), () -> CodecTestSupport.error(legacy));
+        assertEquals("legacy-sha256", CodecTestSupport.data(legacy).get("kdf"));
+        String legacyCt = String.valueOf(CodecTestSupport.data(legacy).get("result"));
+        Map<String, Object> legacyDec = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "decrypt", "kdf", "legacy-sha256",
+                        "key", "legacy-secret", "encoding", "base64"),
+                CodecTestSupport.input("data", legacyCt)));
+        assertEquals("old ciphertext", CodecTestSupport.data(legacyDec).get("result"));
+        Map<String, Object> wrongKdf = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "decrypt", "kdf", "hkdf-sha384",
+                        "key", "legacy-secret", "encoding", "base64"),
+                CodecTestSupport.input("data", legacyCt)));
+        assertNotNull(CodecTestSupport.error(wrongKdf));
+
+        Map<String, Object> enc = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "encrypt", "kdf", "hkdf-sha384",
+                        "key", "hkdf-secret", "encoding", "base64"),
+                CodecTestSupport.input("data", "new ciphertext")));
+        assertTrue(CodecTestSupport.isOk(enc), () -> CodecTestSupport.error(enc));
+        assertEquals("hkdf-sha384", CodecTestSupport.data(enc).get("kdf"));
+        Map<String, Object> dec = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "decrypt", "kdf", "hkdf-sha384",
+                        "key", "hkdf-secret", "encoding", "base64"),
+                CodecTestSupport.input("data", String.valueOf(CodecTestSupport.data(enc).get("result")))));
+        assertEquals("new ciphertext", CodecTestSupport.data(dec).get("result"));
+    }
+
+    @Test
+    void mlKemRoundTripAndMlDsaVerify() {
+        for (String kem : new String[]{"ML-KEM-768", "ML-KEM-1024"}) {
+            String[] pem = keygen(kem);
+            Map<String, Object> enc = CodecTestSupport.run(node, CodecTestSupport.request(
+                    CodecTestSupport.cfg("operation", "kem_encapsulate", "algorithm", kem,
+                            "key", pem[1], "encoding", "base64"),
+                    CodecTestSupport.input()));
+            assertTrue(CodecTestSupport.isOk(enc), () -> kem + " " + CodecTestSupport.error(enc));
+            Map<String, Object> dec = CodecTestSupport.run(node, CodecTestSupport.request(
+                    CodecTestSupport.cfg("operation", "kem_decapsulate", "algorithm", kem,
+                            "key", pem[0], "encoding", "base64"),
+                    CodecTestSupport.input("data",
+                            String.valueOf(CodecTestSupport.data(enc).get("encapsulation")))));
+            assertTrue(CodecTestSupport.isOk(dec), () -> kem + " " + CodecTestSupport.error(dec));
+            assertEquals(CodecTestSupport.data(enc).get("shared_secret"),
+                    CodecTestSupport.data(dec).get("shared_secret"));
+        }
+        for (String alg : new String[]{"ML-DSA-65", "ML-DSA-87", "SLH-DSA-SHA2-192s"}) {
+            String[] pem = keygen(alg);
+            Map<String, Object> signed = CodecTestSupport.run(node, CodecTestSupport.request(
+                    CodecTestSupport.cfg("operation", "sign", "algorithm", alg, "key", pem[0],
+                            "encoding", "base64"),
+                    CodecTestSupport.input("data", "message")));
+            assertTrue(CodecTestSupport.isOk(signed), () -> alg + " " + CodecTestSupport.error(signed));
+            Map<String, Object> verified = CodecTestSupport.run(node, CodecTestSupport.request(
+                    CodecTestSupport.cfg("operation", "verify", "algorithm", alg, "key", pem[1],
+                            "encoding", "base64"),
+                    CodecTestSupport.input("data", "message", "signature",
+                            String.valueOf(CodecTestSupport.data(signed).get("result")))));
+            assertTrue(CodecTestSupport.isOk(verified), () -> alg + " " + CodecTestSupport.error(verified));
+            Map<String, Object> bad = CodecTestSupport.run(node, CodecTestSupport.request(
+                    CodecTestSupport.cfg("operation", "verify", "algorithm", alg, "key", pem[1],
+                            "encoding", "base64"),
+                    CodecTestSupport.input("data", "message-tampered", "signature",
+                            String.valueOf(CodecTestSupport.data(signed).get("result")))));
+            assertNotNull(CodecTestSupport.error(bad), alg);
+        }
+    }
+
+    @Test
+    void wegmanCarterTamperFails() {
+        Map<String, Object> signed = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "wc_mac_sign", "key", "mac-key", "encoding", "hex"),
+                CodecTestSupport.input("data", "payload")));
+        assertTrue(CodecTestSupport.isOk(signed), () -> CodecTestSupport.error(signed));
+        String mac = String.valueOf(CodecTestSupport.data(signed).get("result"));
+        Map<String, Object> ok = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "wc_mac_verify", "key", "mac-key", "encoding", "hex"),
+                CodecTestSupport.input("data", "payload", "signature", mac)));
+        assertTrue(CodecTestSupport.isOk(ok), () -> CodecTestSupport.error(ok));
+
+        byte[] raw = java.util.HexFormat.of().parseHex(mac);
+        raw[raw.length - 1] ^= 0x01;
+        String flipped = java.util.HexFormat.of().formatHex(raw);
+        Map<String, Object> tampered = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "wc_mac_verify", "key", "mac-key", "encoding", "hex"),
+                CodecTestSupport.input("data", "payload", "signature", flipped)));
+        String error = CodecTestSupport.error(tampered);
+        assertNotNull(error);
+        assertTrue(!error.contains("mac-key"), error);
+
+        byte[] hashKey = new byte[16];
+        hashKey[0] = 0x66;
+        byte[] identity = new byte[16];
+        identity[0] = (byte) 0x80;
+        assertTrue(java.util.Arrays.equals(hashKey, PqCrypto.gf128Mul(identity, hashKey)));
+    }
+
+    @Test
+    void privateKeyIsRedactedWhenKeygenMaterialIsRejected() {
+        Map<String, Object> result = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "sign", "algorithm", "ML-DSA-65",
+                        "key", "SUPERSECRETPEMVALUE"),
+                CodecTestSupport.input("data", "message")));
+        String error = CodecTestSupport.error(result);
+        assertNotNull(error);
+        assertTrue(!error.contains("SUPERSECRETPEMVALUE"), error);
+    }
+
+    private static String[] keygen(String algorithm) {
+        Map<String, Object> generated = CodecTestSupport.run(new CryptoNode(), CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "keygen", "algorithm", algorithm),
+                CodecTestSupport.input()));
+        assertTrue(CodecTestSupport.isOk(generated), () -> algorithm + " " + CodecTestSupport.error(generated));
+        return new String[]{
+                String.valueOf(CodecTestSupport.data(generated).get("private_key")),
+                String.valueOf(CodecTestSupport.data(generated).get("public_key"))
+        };
     }
 }

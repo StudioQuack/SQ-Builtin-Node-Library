@@ -132,7 +132,7 @@
       "shortCode": "alg",
       "label": "Alg",
       "type": "select",
-      "description": "HS256 | HS384 | HS512 | RS256 | ES256 (RFC 7518). Default HS256. `none` is not offered (RFC 8725).",
+      "description": "HS256 | HS384 | HS512 | RS256 | ES256 | ML-DSA-65 | ML-DSA-87 | SLH-DSA-SHA2-192s. Default HS256. `none` is refused. RS256 still verifies and returns deprecationWarning.",
       "value": "HS256",
       "required": false,
       "instanceEditable": true,
@@ -144,7 +144,10 @@
         "HS384",
         "HS512",
         "RS256",
-        "ES256"
+        "ES256",
+        "ML-DSA-65",
+        "ML-DSA-87",
+        "SLH-DSA-SHA2-192s"
       ]
     },
     {

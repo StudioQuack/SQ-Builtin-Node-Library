@@ -87,7 +87,7 @@ container over the in-container Unix socket `SQ_HELPER_SOCKET`, authenticated wi
 
 ## Developing nodes
 
-You need JDK 21+, Maven 3.9+ and Podman.
+You need JDK 25, Maven 3.9+ and Podman.
 
 ```bash
 mvn -q test                                                  # catalog, contract audit and handler tests

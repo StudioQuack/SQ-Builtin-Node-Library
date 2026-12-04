@@ -1,7 +1,7 @@
 # SQ Builtin Node Library (programmatic: sq-builtin-node-library, version 1)
 #
 # Multi-app host image: one HTTP listener dispatches on the request's templateId.
-# Runtime: Temurin JDK 21 (javac required for compile-on-miss) + python3 +
+# Runtime: Temurin JDK 25 (javac required for compile-on-miss) + python3 +
 # Node 26 with global tsx + curl.
 # This image does NOT include an OCI client. The daemon builds and runs
 # test images; the emulator does not mount any engine socket.
@@ -11,7 +11,7 @@
 # Base refs are FULLY QUALIFIED (docker.io/library/...): the daemon builds this on customer
 # hosts whose /etc/containers/registries.conf may define no unqualified-search-registries
 # (stock Ubuntu Podman refuses short names non-interactively).
-FROM docker.io/library/maven:3.9-eclipse-temurin-21 AS build
+FROM docker.io/library/maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /src
 COPY pom.xml .
 COPY src ./src
@@ -25,7 +25,7 @@ RUN mvn -q -DskipTests package
 # release, together with the daemon's SandboxLanguage defaults.
 FROM docker.io/library/node:26.13.1-bookworm-slim AS nodebin
 
-FROM docker.io/library/eclipse-temurin:21-jdk-jammy
+FROM docker.io/library/eclipse-temurin:25-jdk-jammy
 # python3: daemon helper broker + script-mode.
 # curl: stateful launcher + helper UDS.
 # ca-certificates: TLS if a node hits HTTPS.
