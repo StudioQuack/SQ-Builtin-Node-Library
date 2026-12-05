@@ -21,10 +21,16 @@ updates:
       interval: weekly
     open-pull-requests-limit: 2
     ignore:
-      # Stay on Java 21 LTS base images (avoid non-LTS JDK jumps).
+      # Stay on JDK 25 LTS base images (avoid non-LTS JDK jumps).
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "library/eclipse-temurin"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "maven"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "library/maven"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "docker.io/library/maven"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: github-actions
