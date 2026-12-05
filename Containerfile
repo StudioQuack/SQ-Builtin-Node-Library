@@ -21,9 +21,9 @@ COPY nodes ./nodes
 RUN mvn -q -DskipTests package
 
 # Copy the official Node binaries rather than using Debian's node 12/18. Pinned to an exact patch
-# release (26.13.1) so a rebuild cannot reuse an unpatched layer; bump with every Node.js security
+# release (26.14.0) so a rebuild cannot reuse an unpatched layer; bump with every Node.js security
 # release, together with the daemon's SandboxLanguage defaults.
-FROM docker.io/library/node:26.13.1-bookworm-slim AS nodebin
+FROM docker.io/library/node:26.14.0-bookworm-slim AS nodebin
 
 FROM docker.io/library/eclipse-temurin:25-jdk-jammy
 # python3: daemon helper broker + script-mode.
