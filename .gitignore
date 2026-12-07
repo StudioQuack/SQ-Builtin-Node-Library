@@ -1,5 +1,6 @@
 # Java / Maven
 target/
+.cifuzz-corpus/
 *.class
 *.jar
 *.war
