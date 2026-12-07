@@ -219,6 +219,26 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "site_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "collection_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         },
@@ -228,6 +248,26 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "site_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "collection_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         },
@@ -237,6 +277,26 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "site_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "collection_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

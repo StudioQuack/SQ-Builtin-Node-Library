@@ -217,6 +217,31 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "user_api_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "license_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "data_region",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "accountId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

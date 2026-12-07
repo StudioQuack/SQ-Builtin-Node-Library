@@ -643,6 +643,141 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "personal_access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "organization",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "project",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "$expand",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "suppressNotifications",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "validateOnly",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "bypassRules",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "fields",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "operations",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "query",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "text",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "reviewers",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "targetRefName",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "title",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sourceRefName",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "description",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "repositoryId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "isDraft",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pullRequestId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sourceBranch",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "definition",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "buildId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "releaseId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api-version",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         },
@@ -660,6 +795,141 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "personal_access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "organization",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "project",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "$expand",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "suppressNotifications",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "validateOnly",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "bypassRules",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "fields",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "operations",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "query",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "text",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "reviewers",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "targetRefName",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "title",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sourceRefName",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "description",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "repositoryId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "isDraft",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pullRequestId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sourceBranch",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "definition",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "buildId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "releaseId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api-version",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

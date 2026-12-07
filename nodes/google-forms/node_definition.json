@@ -303,6 +303,66 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "formId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "info",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "requests",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "includeFormInResponse",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "filter",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pageSize",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pageToken",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "responseId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "target",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "eventType",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

@@ -204,6 +204,16 @@
             {
               "param": "webhook_url",
               "visible": true
+            },
+            {
+              "param": "account_sid",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

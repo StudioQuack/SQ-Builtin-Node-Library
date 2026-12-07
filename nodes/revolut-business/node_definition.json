@@ -307,6 +307,36 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "client_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "refresh_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "jwt_issuer",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "environment",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

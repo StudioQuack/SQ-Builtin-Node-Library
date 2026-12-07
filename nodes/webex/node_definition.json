@@ -249,6 +249,16 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

@@ -241,6 +241,31 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "api_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api_user",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "domain",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "region",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

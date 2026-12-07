@@ -334,6 +334,76 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "api_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "app_id_or_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "region",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "stack",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "time_to_live",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "size",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "attach",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "command",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "env",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "config_vars",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "source_blob",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

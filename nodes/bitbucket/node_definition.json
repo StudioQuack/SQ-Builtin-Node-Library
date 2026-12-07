@@ -320,6 +320,26 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "email",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pull_request_id",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

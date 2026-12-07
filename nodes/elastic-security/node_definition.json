@@ -738,6 +738,176 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "kibanaHost",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "tags",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "assignees",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "category",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "settings",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "description",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "title",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "customFields",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "connector",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "owner",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "severity",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "caseId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "page",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sortField",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "status",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "perPage",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sortOrder",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "search",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "cases",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "ids",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "alertId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "comment",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "index",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "rule",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "commentId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "version",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "secrets",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "connector_type_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "config",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

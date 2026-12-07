@@ -501,6 +501,41 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "advertiser_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "billing_event",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "schedule_type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "schedule_start_time",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "secret",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

@@ -361,6 +361,16 @@
             {
               "param": "public_key",
               "visible": true
+            },
+            {
+              "param": "bot_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

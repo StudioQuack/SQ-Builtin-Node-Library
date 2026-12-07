@@ -416,6 +416,36 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "shop_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "shared_secret",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "keystring",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

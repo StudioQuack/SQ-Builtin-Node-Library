@@ -365,6 +365,26 @@
             {
               "param": "webhook_secret",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api_host",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "form_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

@@ -288,6 +288,41 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "account_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "user_agent",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "todoset_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "message_board_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "vault_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

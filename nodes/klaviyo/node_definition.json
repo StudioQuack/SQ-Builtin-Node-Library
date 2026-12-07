@@ -810,6 +810,161 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "private_api_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "revision",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "phone_number",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "organization",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "first_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "external_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "location",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "title",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "email",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "image",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "properties",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "last_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "profile_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "page_cursor",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "filter",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "page_size",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "list_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "data",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "unique_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "time",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "metric_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "value",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "campaign_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "segment_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "price",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "description",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "url",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "image_full_url",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "published",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

@@ -292,6 +292,51 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "source",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "post_mode",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "media_type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "photo_cover_index",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "video_size",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "chunk_size",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "total_chunk_count",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

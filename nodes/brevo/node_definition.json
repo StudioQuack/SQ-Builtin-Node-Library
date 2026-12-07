@@ -730,6 +730,181 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "api_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "ext_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "listIds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "attributes",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "smsBlacklisted",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "email",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "updateEnabled",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "emailBlacklisted",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "identifier",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "limit",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "modifiedSince",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "offset",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sort",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "unlinkListIds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "attributeName",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "attributeCategory",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "enumeration",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "value",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "tags",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "subject",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "htmlContent",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sender",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "to",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "replyTo",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "textContent",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "templateId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "params",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "senderId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "ids",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "emails",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "listId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "campaignId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

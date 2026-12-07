@@ -185,6 +185,46 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api_version",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "board_kind",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "title",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "column_type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "group_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "body",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

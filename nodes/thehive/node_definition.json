@@ -474,6 +474,21 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "thehiveHost",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

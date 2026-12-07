@@ -139,6 +139,26 @@
             {
               "param": "webhook_secret",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "shop",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api_version",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

@@ -294,6 +294,26 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "api_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "workspace_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "region_host",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

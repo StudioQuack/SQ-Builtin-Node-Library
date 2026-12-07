@@ -873,6 +873,156 @@
             {
               "param": "webhook_secret",
               "visible": true
+            },
+            {
+              "param": "personal_access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "due_on",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "notes",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "archived",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "start_on",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "color",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "privacy_setting",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "html_notes",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "data",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "opt_fields",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "project_gid",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "limit",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "offset",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "assignee",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "completed",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "due_at",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "task_gid",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "project",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "text",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "section",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "insert_before",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "insert_after",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "html_text",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "story_gid",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "tag",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "task",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "user_gid",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "workspace_gid",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

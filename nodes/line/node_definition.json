@@ -163,6 +163,21 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "channel_access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "channel_secret",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

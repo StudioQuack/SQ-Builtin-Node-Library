@@ -160,6 +160,31 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "oauth_access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "projectId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "topic",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "subscription",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

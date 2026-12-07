@@ -2318,6 +2318,136 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api_host",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "page",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "per_page",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sort_by",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "ids",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sort_order",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "fields",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "cvid",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Account_Name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Email",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Phone",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "trigger",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "First_Name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Description",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "duplicate_check_fields",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Last_Name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "data",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "module",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Quoted_Items",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Invoiced_Items",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Ordered_Items",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Purchased_Items",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "Pipeline",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

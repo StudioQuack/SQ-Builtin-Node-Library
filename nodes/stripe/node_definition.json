@@ -396,6 +396,21 @@
             {
               "param": "webhook_signing_secret",
               "visible": true
+            },
+            {
+              "param": "secret_key",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "api_version",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

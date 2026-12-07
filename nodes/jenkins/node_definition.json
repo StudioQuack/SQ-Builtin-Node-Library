@@ -230,6 +230,31 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "api_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "user",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "jenkins_url",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "config_xml",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

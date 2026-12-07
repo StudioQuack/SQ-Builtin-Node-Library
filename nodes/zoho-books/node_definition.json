@@ -536,6 +536,151 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "organization_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "dc",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "payment_terms",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "billing_address",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "shipping_address",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "company_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "contact_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "email",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "contact_type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "contact_persons",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "phone",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "customer_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "notes",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "due_date",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "date",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "currency_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "line_items",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "invoice_number",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "invoice_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "payment_mode",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "reference_number",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "amount",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "description",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "invoices",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "account_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "bill_number",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "vendor_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

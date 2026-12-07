@@ -250,6 +250,46 @@
             {
               "param": "hmac_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "account_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "base_url",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "envelope_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "template_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "template_roles",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "voided_reason",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

@@ -228,6 +228,21 @@
             {
               "param": "verify_token",
               "visible": true
+            },
+            {
+              "param": "page_access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "page_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

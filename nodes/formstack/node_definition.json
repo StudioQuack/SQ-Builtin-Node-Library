@@ -206,6 +206,21 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "personalAccessToken",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "formId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

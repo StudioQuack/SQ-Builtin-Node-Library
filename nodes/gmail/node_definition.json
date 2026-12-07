@@ -946,6 +946,141 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "user_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "from",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "raw",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "html",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "cc",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "subject",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "attachments",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "threadId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "text",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "reply_to",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "bcc",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "to",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "in_reply_to",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "references",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "format",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "labelIds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "q",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "maxResults",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pageToken",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "removeLabelIds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "addLabelIds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "messageListVisibility",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "labelListVisibility",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

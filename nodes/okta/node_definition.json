@@ -489,6 +489,96 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "ssws_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "orgUrl",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "profile",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "activate",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "credentials",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "provider",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "nextLogin",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "groupIds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "userId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "filter",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "q",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "limit",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "after",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "search",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sendEmail",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "groupId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

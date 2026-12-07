@@ -379,6 +379,26 @@
             {
               "param": "verify_token",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "ad_account_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "page_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         },
@@ -396,6 +416,26 @@
             {
               "param": "verify_token",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "ad_account_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "page_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

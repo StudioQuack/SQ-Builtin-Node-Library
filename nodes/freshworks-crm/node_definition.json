@@ -240,6 +240,26 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "apiKey",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "hostSuffix",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "bundleAlias",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

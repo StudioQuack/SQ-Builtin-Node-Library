@@ -742,6 +742,151 @@
             {
               "param": "channel_token",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "fileId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "description",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "supportsAllDrives",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "parents",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "mimeType",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "uploadType",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "file",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "alt",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "addParents",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "removeParents",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "emailMessage",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "role",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "emailAddress",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sendNotificationEmail",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "q",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "corpora",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pageSize",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "orderBy",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "includeItemsFromAllDrives",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "driveId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "fields",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pageToken",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "requestId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "content",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "domain",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

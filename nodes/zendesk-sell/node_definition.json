@@ -1266,6 +1266,256 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "twitter",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "skype",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "address",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "industry",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "website",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "phone",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "last_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "custom_fields",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "organization_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "source_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "linkedin",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "owner_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "tags",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "first_name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "mobile",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "status",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "title",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "facebook",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "description",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "email",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "fax",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "page",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "per_page",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sort_by",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "ids",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "prospect_status",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "name",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "parent_organization_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "is_organization",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "customer_status",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "currency",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "stage_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "contact_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "customized_win_likelihood",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "hot",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "loss_reason_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "estimated_close_date",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "value",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "content",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "is_important",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "resource_type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "resource_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "type",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "due_date",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "completed",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "remind_at",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pipeline_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

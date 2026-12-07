@@ -674,6 +674,171 @@
             {
               "param": "channel_token",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "calendarId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeMin",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeZone",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "items",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "calendarExpansionMax",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeMax",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "reminders",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "end",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "conferenceData",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "conferenceDataVersion",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "status",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "visibility",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "colorId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "location",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "description",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "attendees",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "transparency",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "summary",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "start",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "guestsCanModify",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "sendUpdates",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "recurrence",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "eventId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "maxAttendees",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "q",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "maxResults",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "updatedMin",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "singleEvents",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "orderBy",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "showDeleted",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "pageToken",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

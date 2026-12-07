@@ -168,6 +168,26 @@
             {
               "param": "webhook_header_name",
               "visible": true
+            },
+            {
+              "param": "auth_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "host",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "user_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

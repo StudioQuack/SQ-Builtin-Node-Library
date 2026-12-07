@@ -270,6 +270,31 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "marketplace_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "locale",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "content_language",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

@@ -272,6 +272,26 @@
             {
               "param": "webhook_secret",
               "visible": true
+            },
+            {
+              "param": "api_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "accountId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "zoneId",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

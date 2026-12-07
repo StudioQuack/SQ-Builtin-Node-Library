@@ -257,6 +257,31 @@
             {
               "param": "webhook_secret",
               "visible": true
+            },
+            {
+              "param": "auth_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "org",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "team",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "team_slug",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

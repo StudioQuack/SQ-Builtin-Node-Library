@@ -222,6 +222,21 @@
             {
               "param": "webhook_secret",
               "visible": true
+            },
+            {
+              "param": "personal_access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "default_per_page",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

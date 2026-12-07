@@ -253,6 +253,31 @@
             {
               "param": "webhook_key",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "visibility",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "is_for_kids",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "source.file_url",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

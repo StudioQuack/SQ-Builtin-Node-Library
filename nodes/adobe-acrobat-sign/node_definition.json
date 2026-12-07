@@ -270,6 +270,46 @@
             {
               "param": "webhook_secret",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "shard",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "agreement_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "group_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "workflow_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "widget_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "megasign_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }

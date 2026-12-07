@@ -290,6 +290,26 @@
             {
               "param": "client_state",
               "visible": true
+            },
+            {
+              "param": "access_token",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "team_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "chat_id",
+              "visible": false,
+              "hideParameter": true
+            },
+            {
+              "param": "timeout_seconds",
+              "visible": false,
+              "hideParameter": true
             }
           ]
         }
