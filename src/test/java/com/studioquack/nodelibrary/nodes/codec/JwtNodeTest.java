@@ -114,6 +114,44 @@ class JwtNodeTest {
     }
 
     @Test
+    void audienceMismatchAndMissingAudienceAreRejected() {
+        Map<String, Object> signed = sign("HS256", "shh", Map.of("sub", "u", "aud", "api.other.example"));
+        String token = String.valueOf(CodecTestSupport.data(signed).get("token"));
+        Map<String, Object> mismatch = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "verify", "alg", "HS256", "secret", "shh", "audience", "api.expected.example"),
+                CodecTestSupport.input("token", token)));
+        assertNotNull(CodecTestSupport.error(mismatch));
+        assertTrue(CodecTestSupport.error(mismatch).contains("audience"));
+
+        Map<String, Object> matched = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "verify", "alg", "HS256", "secret", "shh", "audience", "api.other.example"),
+                CodecTestSupport.input("token", token)));
+        assertTrue(CodecTestSupport.isOk(matched), () -> CodecTestSupport.error(matched));
+    }
+
+    @Test
+    void inputCannotDowngradeConfiguredVerifyToDecode() {
+        Map<String, Object> signed = sign("HS256", "right", Map.of("sub", "u"));
+        String token = String.valueOf(CodecTestSupport.data(signed).get("token"));
+        Map<String, Object> res = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "verify", "alg", "HS256", "secret", "wrong"),
+                CodecTestSupport.input("operation", "decode", "token", token)));
+        assertNotNull(CodecTestSupport.error(res), "input operation=decode must not bypass configured verify");
+    }
+
+    @Test
+    void clockSkewIsCapped() {
+        long expiredLongAgo = System.currentTimeMillis() / 1000L - 3600;
+        Map<String, Object> signed = sign("HS256", "shh", Map.of("exp", expiredLongAgo));
+        String token = String.valueOf(CodecTestSupport.data(signed).get("token"));
+        Map<String, Object> res = CodecTestSupport.run(node, CodecTestSupport.request(
+                CodecTestSupport.cfg("operation", "verify", "alg", "HS256", "secret", "shh", "clock_skew_seconds", 86400),
+                CodecTestSupport.input("token", token)));
+        assertNotNull(CodecTestSupport.error(res));
+        assertTrue(CodecTestSupport.error(res).contains("expired"));
+    }
+
+    @Test
     void decodeIsMarkedUnsafe() {
         Map<String, Object> signed = sign("HS256", "shh", Map.of("sub", "user-9"));
         String token = String.valueOf(CodecTestSupport.data(signed).get("token"));

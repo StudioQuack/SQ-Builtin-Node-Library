@@ -38,10 +38,16 @@ final class ProtocolSupport {
     static final int MAX_LIST_ENTRIES = 1000;
     static final int MAX_COMMAND_CHARS = 8192;
 
+    /** Post-quantum hybrid SSH KEX first, followed by strong classical curves without P-256. */
+    static final String KEX_ALGORITHMS =
+            "mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,"
+                    + "curve25519-sha256,curve25519-sha256@libssh.org,"
+                    + "ecdh-sha2-nistp384,ecdh-sha2-nistp521";
+
     /** RFC 8332 / modern host keys — {@code ssh-rsa} (SHA-1) is not offered. */
     static final String SERVER_HOST_KEY =
-            "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,"
-                    + "rsa-sha2-512,rsa-sha2-256";
+            "ssh-ed25519,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,"
+                    + "rsa-sha2-512,rsa-sha2-256,ecdsa-sha2-nistp256";
 
     private ProtocolSupport() {
         // utility
@@ -304,6 +310,7 @@ final class ProtocolSupport {
         }
         Session session = jsch.getSession(user, host, port);
         session.setConfig("StrictHostKeyChecking", "yes");
+        session.setConfig("kex", KEX_ALGORITHMS);
         session.setConfig("server_host_key", SERVER_HOST_KEY);
         session.setConfig("PreferredAuthentications",
                 "password".equals(auth) ? "password" : "publickey");

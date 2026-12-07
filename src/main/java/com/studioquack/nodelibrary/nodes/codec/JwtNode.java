@@ -17,6 +17,7 @@ import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -97,11 +98,16 @@ public final class JwtNode implements NodeHandler {
      * material yields {@code null} (usage error) instead of a misleading secret error.
      */
     static String resolveJwtOperation(Map<String, Object> cfg, Map<String, Object> in) {
+        String cfgOp = DataSupport.cfgStr(cfg, "operation", "sign").trim().toLowerCase(Locale.ROOT);
         String inputOp = DataSupport.inStr(in, "operation", null);
         if (inputOp != null) {
-            return inputOp.toLowerCase(Locale.ROOT);
+            String normalized = inputOp.toLowerCase(Locale.ROOT);
+            // Refuse an input override that downgrades a configured verify node to unverified decode.
+            if ("verify".equals(cfgOp) && "decode".equals(normalized)) {
+                return "verify";
+            }
+            return normalized;
         }
-        String cfgOp = DataSupport.cfgStr(cfg, "operation", "sign").trim().toLowerCase(Locale.ROOT);
         boolean hasClaims = in != null && in.containsKey("claims");
         boolean hasToken = in != null && in.containsKey("token");
         if (hasToken && !hasClaims) {
@@ -278,6 +284,10 @@ public final class JwtNode implements NodeHandler {
         if (timeError != null) {
             return CodecSupport.error(timeError);
         }
+        String audError = checkAudience(claims, DataSupport.cfgStr(cfg, "audience", null));
+        if (audError != null) {
+            return CodecSupport.error(audError);
+        }
         Map<String, Object> data = CodecSupport.data();
         data.put("valid", true);
         data.put("alg", alg);
@@ -289,10 +299,33 @@ public final class JwtNode implements NodeHandler {
         return CodecSupport.ok(data);
     }
 
-    /** exp / nbf enforcement with configured skew; null when the token is in bounds. */
+    private static final int MAX_CLOCK_SKEW_SECONDS = 300;
+
+    /** Audience enforcement (RFC 7519 s4.1.3) when configured; null when valid or unconfigured. */
+    private static String checkAudience(Map<String, Object> claims, String expectedAudience) {
+        if (expectedAudience == null || expectedAudience.isBlank()) {
+            return null;
+        }
+        String wanted = expectedAudience.trim();
+        Object aud = claims.get("aud");
+        if (aud instanceof String s) {
+            return wanted.equals(s) ? null : "JWT verify failed: audience mismatch";
+        }
+        if (aud instanceof Collection<?> list) {
+            for (Object item : list) {
+                if (item instanceof String s && wanted.equals(s)) {
+                    return null;
+                }
+            }
+            return "JWT verify failed: audience mismatch";
+        }
+        return "JWT verify failed: audience claim missing";
+    }
+
+    /** exp / nbf enforcement with configured skew (capped at 300s); null when the token is in bounds. */
     private static String checkTimes(Map<String, Object> claims, int skewSeconds) {
         long now = System.currentTimeMillis() / 1000L;
-        long skew = Math.max(skewSeconds, 0);
+        long skew = Math.min(Math.max(skewSeconds, 0), MAX_CLOCK_SKEW_SECONDS);
         Object exp = claims.get("exp");
         if (exp != null) {
             Long expSec = toLong(exp);
