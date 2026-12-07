@@ -256,6 +256,93 @@ class HttpRequestNodeTest {
         }
     }
 
+    @Test
+    void defaultTrustRejectsUntrustedCertWithoutInternalError() throws Exception {
+        Path dir = Files.createTempDirectory("sq-pq-http-untrusted");
+        Path store = dir.resolve("server.p12");
+        try (SSLServerSocket server = tlsServer(store, true, false)) {
+            int port = server.getLocalPort();
+            Thread accepted = Thread.startVirtualThread(() -> {
+                try (SSLSocket socket = (SSLSocket) server.accept()) {
+                    socket.setSoTimeout(5_000);
+                    socket.startHandshake();
+                } catch (Throwable ignored) {
+                    // client must reject the self-signed certificate
+                }
+            });
+            Exception err = assertThrows(Exception.class, () -> WebNodeSupport.send(
+                    "GET",
+                    java.net.URI.create("https://127.0.0.1:" + port + "/"),
+                    Map.of(),
+                    null,
+                    5,
+                    true,
+                    1024,
+                    java.net.http.HttpClient.Redirect.NEVER));
+            accepted.join(5_000);
+            assertFalse(hasCause(err, UnsupportedOperationException.class),
+                    "default trust manager must not throw UnsupportedOperationException: " + err);
+            assertFalse(String.valueOf(err.getMessage()).contains("internal_error(80)"),
+                    "must fail with certificate verification, not internal_error(80): " + err);
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @Test
+    void httpClientWithBcjssePkixTrustCompletesTls13Request() throws Exception {
+        Path dir = Files.createTempDirectory("sq-pq-http-trusted");
+        Path store = dir.resolve("server.p12");
+        try (SSLServerSocket server = tlsServer(store, true, false)) {
+            int port = server.getLocalPort();
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            Thread accepted = Thread.startVirtualThread(() -> {
+                try {
+                    answerHttp(server);
+                } catch (Throwable t) {
+                    failure.set(t);
+                }
+            });
+            KeyStore trustStore = KeyStore.getInstance("PKCS12");
+            try (InputStream in = Files.newInputStream(store)) {
+                trustStore.load(in, "changeit".toCharArray());
+            }
+            SSLContext ctx = HybridHttpTls.clientContext(HybridHttpTls.trustManagers(trustStore));
+            assertTrue(ctx != null);
+            try (java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(5))
+                    .sslContext(ctx)
+                    .sslParameters(HybridHttpTls.parameters(ctx))
+                    .build()) {
+                java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder(
+                                java.net.URI.create("https://127.0.0.1:" + port + "/"))
+                        .timeout(java.time.Duration.ofSeconds(5))
+                        .GET()
+                        .build();
+                java.net.http.HttpResponse<String> resp = client.send(
+                        req, java.net.http.HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, resp.statusCode());
+                assertEquals("ok", resp.body());
+                assertEquals("TLSv1.3", resp.sslSession().orElseThrow().getProtocol());
+            }
+            accepted.join(5_000);
+            if (failure.get() != null) {
+                throw new AssertionError(failure.get());
+            }
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    private static boolean hasCause(Throwable t, Class<? extends Throwable> type) {
+        for (Throwable cur = t; cur != null; cur = cur.getCause()) {
+            if (type.isInstance(cur)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static Map<String, Object> request(Map<String, Object> input, Map<String, Object> config) {
         List<Map<String, Object>> params = new ArrayList<>();
         config.forEach((key, value) -> {
@@ -283,7 +370,8 @@ class HttpRequestNodeTest {
                 "-genkeypair", "-alias", "s", "-keyalg", "RSA", "-keysize", "2048",
                 "-storetype", "PKCS12", "-keystore", store.toString(),
                 "-storepass", "changeit", "-keypass", "changeit",
-                "-dname", "CN=localhost", "-validity", "1", "-noprompt")
+                "-dname", "CN=localhost", "-ext", "SAN=ip:127.0.0.1,dns:localhost",
+                "-validity", "1", "-noprompt")
                 .redirectErrorStream(true)
                 .start();
         String log = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

@@ -7,8 +7,10 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.security.KeyStore;
 import java.security.Provider;
 import java.security.SecureRandom;
 
@@ -26,25 +28,32 @@ final class HybridHttpTls {
 
     private static final BouncyCastleProvider CRYPTO;
     private static final Provider JSSE;
+    private static final TrustManager[] DEFAULT_TRUST;
     private static final boolean AVAILABLE;
 
     static {
         BouncyCastleProvider crypto = null;
         Provider jsse = null;
+        TrustManager[] defaultTrust = null;
         boolean ok = false;
         try {
             crypto = new BouncyCastleProvider();
             jsse = new BouncyCastleJsseProvider(crypto);
+            // Use BCJSSE's own PKIX trust manager; SunJSSE's trust manager throws on BCJSSE handshake sessions.
+            TrustManagerFactory tmf = TrustManagerFactory.getInstance("PKIX", jsse);
+            tmf.init((KeyStore) null);
+            defaultTrust = tmf.getTrustManagers();
             SSLContext probe = SSLContext.getInstance("TLSv1.3", jsse);
-            probe.init(null, null, new SecureRandom());
+            probe.init(null, defaultTrust, new SecureRandom());
             SSLParameters params = probe.getDefaultSSLParameters();
             params.setNamedGroups(new String[]{HYBRID_GROUP, "x25519", "secp256r1"});
-            ok = true;
+            ok = defaultTrust != null && defaultTrust.length > 0;
         } catch (Throwable ignored) {
             ok = false;
         }
         CRYPTO = crypto;
         JSSE = jsse;
+        DEFAULT_TRUST = defaultTrust;
         AVAILABLE = ok && crypto != null && jsse != null;
     }
 
@@ -58,7 +67,7 @@ final class HybridHttpTls {
 
     /**
      * Verifying client context, or {@code null} when hybrid TLS cannot be built.
-     * {@code trust} null keeps the platform trust store.
+     * {@code trust} null keeps the platform trust store via BCJSSE PKIX.
      */
     static SSLContext clientContext(TrustManager[] trust) {
         if (!AVAILABLE || JSSE == null) {
@@ -66,11 +75,22 @@ final class HybridHttpTls {
         }
         try {
             SSLContext context = SSLContext.getInstance("TLSv1.3", JSSE);
-            context.init(null, trust, new SecureRandom());
+            TrustManager[] managers = trust != null ? trust : DEFAULT_TRUST;
+            context.init(null, managers, new SecureRandom());
             return context;
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** PKIX trust managers built from BCJSSE so SSLEngine handshakes stay compatible with JDK HttpClient. */
+    static TrustManager[] trustManagers(KeyStore trustStore) throws Exception {
+        if (JSSE == null) {
+            throw new IllegalStateException("hybrid TLS is not available");
+        }
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance("PKIX", JSSE);
+        tmf.init(trustStore);
+        return tmf.getTrustManagers();
     }
 
     static SSLParameters parameters(SSLContext context) {
