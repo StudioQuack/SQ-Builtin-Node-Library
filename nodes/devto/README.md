@@ -116,8 +116,8 @@ Optional Forem / DEV.to API key from https://dev.to/settings/extensions (Generat
 non-blank, sent on every request as header api-key (literal header name . not Authorization, not
 Bearer). Public list endpoints work with this empty; a key raises rate limits. Never logged,
 never copied onto output, never placed in query strings. Leave empty for unauthenticated public
-access. Type: string.
-Optional. Text.
+access.
+Optional. A secret.
 
 Timeout (seconds)
 HTTP request timeout in seconds for each Forem GET (request timeout on the shared client).
