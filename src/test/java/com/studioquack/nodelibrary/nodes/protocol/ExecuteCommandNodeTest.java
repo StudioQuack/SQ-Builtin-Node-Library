@@ -246,6 +246,106 @@ class ExecuteCommandNodeTest {
     }
 
     @Test
+    void outsideArgumentsAreRefusedBeforeTheCommandRuns() throws Exception {
+        Path outside = Path.of("/tmp/other-workflow.txt");
+        Files.writeString(outside, "other-workflow");
+        Path link = workspace.resolve("escape-link");
+        Files.createSymbolicLink(link, outside);
+        try {
+            for (String arg : List.of(
+                    "/proc/1/environ",
+                    "/proc/self/environ",
+                    "/tmp/other-workflow.txt",
+                    "escape-link",
+                    "--read=/tmp/other-workflow.txt")) {
+                StudioQuackError e = assertThrows(StudioQuackError.class,
+                        () -> node().handle(request(
+                                params("enabled", "true", "allowlist", "[\"echo\"]"),
+                                Map.of("argv", List.of("echo", arg))), null),
+                        arg);
+                assertEquals("INVALID_INPUT", e.errorCode(), arg);
+            }
+            assertTrue(Files.exists(outside));
+        } finally {
+            Files.deleteIfExists(link);
+            Files.deleteIfExists(outside);
+        }
+    }
+
+    @Test
+    void dotArgumentRefusesSymlinkThatLeavesTheWorkspace() throws Exception {
+        Path outside = workspace.getParent().resolve("outside-dot.txt");
+        Files.writeString(outside, "outside");
+        Path link = workspace.resolve("leak");
+        Files.createSymbolicLink(link, outside);
+        try {
+            StudioQuackError outsideLink = assertThrows(StudioQuackError.class,
+                    () -> node().handle(request(
+                            params("enabled", "true", "allowlist", "[\"echo\"]"),
+                            Map.of("argv", List.of("echo", "."))), null));
+            assertEquals("INVALID_INPUT", outsideLink.errorCode());
+            assertTrue(outsideLink.getMessage().contains("symlink outside the workspace"),
+                    outsideLink.getMessage());
+        } finally {
+            Files.deleteIfExists(link);
+            Files.deleteIfExists(outside);
+        }
+
+        Path procLink = workspace.resolve("proc-leak");
+        Files.createSymbolicLink(procLink, Path.of("/proc/1/environ"));
+        try {
+            StudioQuackError proc = assertThrows(StudioQuackError.class,
+                    () -> node().handle(request(
+                            params("enabled", "true", "allowlist", "[\"echo\"]"),
+                            Map.of("argv", List.of("echo", "."))), null));
+            assertEquals("INVALID_INPUT", proc.errorCode());
+            assertTrue(proc.getMessage().contains("symlink outside the workspace"), proc.getMessage());
+        } finally {
+            Files.deleteIfExists(procLink);
+        }
+    }
+
+    @Test
+    void relativeFileAndPrivateTempDirSucceed() throws Exception {
+        Files.writeString(workspace.resolve("note.txt"), "inside-note\n");
+        Map<String, Object> read = output(node().handle(request(
+                params("enabled", "true", "allowlist", "[\"cat\"]"),
+                Map.of("argv", List.of("cat", "note.txt"))), null));
+        assertEquals("ok", read.get("status"));
+        assertEquals(0, ((Number) read.get("exit_code")).intValue());
+        assertTrue(String.valueOf(read.get("stdout")).contains("inside-note"));
+
+        Map<String, Object> dotted = output(node().handle(request(
+                params("enabled", "true", "allowlist", "[\"cat\"]"),
+                Map.of("argv", List.of("cat", "./note.txt"))), null));
+        assertEquals(0, ((Number) dotted.get("exit_code")).intValue());
+
+        Map<String, Object> envOut = output(node().handle(request(
+                params("enabled", "true", "allowlist", "[\"printenv\"]"),
+                Map.of("argv", List.of("printenv"))), null));
+        assertEquals(0, ((Number) envOut.get("exit_code")).intValue());
+        Map<String, String> env = new LinkedHashMap<>();
+        for (String line : String.valueOf(envOut.get("stdout")).split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq > 0) {
+                env.put(line.substring(0, eq), line.substring(eq + 1));
+            }
+        }
+        String tmp = env.get("TMPDIR");
+        assertEquals(tmp, env.get("TMP"));
+        assertEquals(tmp, env.get("TEMP"));
+        assertEquals(tmp, env.get("HOME"));
+        assertFalse(env.containsKey("SQ_INVOKE_TOKEN"));
+        Path tmpPath = Path.of(tmp);
+        assertTrue(tmpPath.getFileName().toString().startsWith(".sq-cmd-tmp-"), tmp);
+        assertTrue(tmpPath.startsWith(workspace.toRealPath()), tmp);
+        assertFalse(Files.exists(tmpPath), tmp);
+        try (var leftover = Files.list(workspace)) {
+            assertTrue(leftover.noneMatch(p -> p.getFileName().toString().startsWith(".sq-cmd-tmp-")));
+        }
+    }
+
+    @Test
     void templateIdUsesConstructorArgument() {
         assertEquals("custom-id", new ExecuteCommandNode("custom-id", workspace).templateId());
         assertEquals(ExecuteCommandNode.DEFAULT_ID, new ExecuteCommandNode().templateId());

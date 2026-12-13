@@ -43,6 +43,8 @@ class InvokeStreamTest {
 
     @BeforeEach
     void start() throws Exception {
+        StudioQuackDispatch.invokeTokenOverride = "";
+        System.setProperty("sq.invoke.allowEmptyToken", "true");
         NodeHandler unary = new NodeHandler() {
             @Override
             public String templateId() {
@@ -179,6 +181,23 @@ class InvokeStreamTest {
         if (server != null) {
             server.stop(0);
         }
+        StudioQuackDispatch.invokeTokenOverride = null;
+        System.clearProperty("sq.invoke.allowEmptyToken");
+    }
+
+    @Test
+    void invokeWithoutTokenIsUnauthorized() throws Exception {
+        System.clearProperty("sq.invoke.allowEmptyToken");
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/invoke"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"templateId\":\"tpl_self\",\"requestId\":\"r-deny\"}"))
+                .build();
+        HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, resp.statusCode());
+        assertTrue(resp.body().contains("unauthorized"), resp.body());
     }
 
     @Test

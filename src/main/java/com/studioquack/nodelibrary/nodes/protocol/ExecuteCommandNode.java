@@ -12,15 +12,22 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -51,6 +58,9 @@ public final class ExecuteCommandNode implements NodeHandler {
     static final String DEFAULT_WORKSPACE = "/sandbox/exec";
 
     static final String SAFE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin";
+
+    /** The workspace walk inspects at most this many entries. */
+    static final int MAX_WORKSPACE_ENTRIES = 4096;
 
     /** Interpreters and network clients are never resolved, even if allowlisted. */
     private static final Set<String> DENIED_BASENAMES = Set.of(
@@ -280,17 +290,36 @@ public final class ExecuteCommandNode implements NodeHandler {
 
     private Map<String, Object> run(List<String> command, Path cwd, String stdin, int timeoutMs)
             throws Exception {
+        Path wsRoot = workspaceRoot();
+        // A symlink inside the workspace that points outside refuses the command.
+        refuseEscapingSymlinks(wsRoot);
+        // An argument path outside the workspace refuses the command.
+        confineArguments(command.subList(1, command.size()), cwd, wsRoot);
+        // Each command uses a private temp directory that is removed when the command finishes.
+        Path scratch = Files.createTempDirectory(wsRoot, ".sq-cmd-tmp-");
+        try {
+            ownerOnly(scratch);
+            return runIn(command, cwd, stdin, timeoutMs, scratch);
+        } finally {
+            deleteTree(scratch);
+        }
+    }
+
+    private Map<String, Object> runIn(List<String> command, Path cwd, String stdin, int timeoutMs,
+                                      Path scratch) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.directory(cwd.toFile());
         pb.redirectErrorStream(false);
         Map<String, String> env = pb.environment();
         env.clear();
         env.put("PATH", SAFE_PATH);
-        String home = workspaceRoot().toString();
+        String home = scratch.toString();
         env.put("HOME", home);
         env.put("LANG", "C");
         env.put("LC_ALL", "C");
         env.put("TMPDIR", home);
+        env.put("TMP", home);
+        env.put("TEMP", home);
         Process proc;
         try {
             proc = pb.start();
@@ -324,6 +353,235 @@ public final class ExecuteCommandNode implements NodeHandler {
         body.put("stderr", stderr.toString(StandardCharsets.UTF_8));
         body.put("timed_out", timedOut);
         return DataSupport.ports(body);
+    }
+
+    static void refuseEscapingSymlinks(Path wsRoot) {
+        int[] seen = {0};
+        try {
+            Files.walkFileTree(wsRoot, Set.of(), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
+                private FileVisitResult inspect(Path entry) {
+                    if (++seen[0] > MAX_WORKSPACE_ENTRIES) {
+                        DataSupport.invalidInput("workspace is too large to inspect");
+                    }
+                    if (Files.isSymbolicLink(entry)) {
+                        try {
+                            Path real = entry.toRealPath();
+                            if (!real.startsWith(wsRoot)) {
+                                DataSupport.invalidInput(
+                                        "workspace contains a symlink outside the workspace");
+                            }
+                        } catch (IOException e) {
+                            DataSupport.invalidInput(
+                                    "workspace contains a symlink outside the workspace");
+                        }
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                    return inspect(dir);
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    return inspect(file);
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException exc) {
+                    DataSupport.invalidInput("workspace contains a symlink outside the workspace");
+                    return FileVisitResult.TERMINATE;
+                }
+            });
+        } catch (StudioQuackError e) {
+            throw e;
+        } catch (IOException e) {
+            DataSupport.invalidInput("workspace contains a symlink outside the workspace");
+        }
+    }
+
+    static void confineArguments(List<String> args, Path workDir, Path wsRoot) {
+        if (args == null) {
+            return;
+        }
+        for (String arg : args) {
+            if (arg == null || arg.isBlank()) {
+                continue;
+            }
+            String value = flagValue(arg);
+            if (referencesHidden(arg) || referencesHidden(value)) {
+                DataSupport.invalidInput("argument path is outside the workspace");
+            }
+            confineOne(value, workDir, wsRoot);
+        }
+    }
+
+    private static String flagValue(String arg) {
+        if (arg.startsWith("--")) {
+            int eq = arg.indexOf('=');
+            if (eq >= 2) {
+                return arg.substring(eq + 1).trim();
+            }
+        }
+        return arg;
+    }
+
+    private static void confineOne(String value, Path workDir, Path wsRoot) {
+        if (value.isEmpty() || isDevNullText(value)) {
+            return;
+        }
+        boolean pathLike = looksLikePath(value);
+        boolean exists = existsOnDisk(workDir, value);
+        if (!pathLike && !exists) {
+            return;
+        }
+        Path real = resolveReal(workDir, value);
+        if (isDevNull(real) || real.toAbsolutePath().normalize().startsWith(wsRoot)) {
+            return;
+        }
+        DataSupport.invalidInput("argument path is outside the workspace");
+    }
+
+    private static boolean looksLikePath(String value) {
+        return value.startsWith("/") || value.startsWith("./") || value.startsWith("../")
+                || value.startsWith("~") || ".".equals(value) || "..".equals(value)
+                || value.indexOf('/') >= 0 || value.indexOf('\\') >= 0;
+    }
+
+    private static boolean existsOnDisk(Path workDir, String value) {
+        try {
+            Path resolved = workDir.resolve(Path.of(value));
+            return Files.exists(resolved) || Files.isSymbolicLink(resolved);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static Path resolveReal(Path workDir, String value) {
+        Path raw;
+        try {
+            raw = Path.of(value);
+        } catch (Exception e) {
+            DataSupport.invalidInput("argument path is outside the workspace");
+            return workDir;
+        }
+        Path resolved = raw.isAbsolute()
+                ? raw.toAbsolutePath().normalize()
+                : workDir.resolve(raw).toAbsolutePath().normalize();
+        try {
+            if (Files.exists(resolved) || Files.isSymbolicLink(resolved)) {
+                return resolved.toRealPath();
+            }
+            Path parent = resolved.getParent();
+            if (parent != null && (Files.exists(parent) || Files.isSymbolicLink(parent))) {
+                Path parentReal = parent.toRealPath();
+                Path name = resolved.getFileName();
+                return name == null ? parentReal : parentReal.resolve(name).normalize();
+            }
+        } catch (IOException e) {
+            DataSupport.invalidInput("argument path is outside the workspace");
+        }
+        return resolved;
+    }
+
+    private static boolean referencesHidden(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        String flat = raw.trim().replace('\\', '/').toLowerCase(Locale.ROOT);
+        while (flat.contains("//")) {
+            flat = flat.replace("//", "/");
+        }
+        return hiddenProbe(flat) || hiddenProbe(lexicalProbe(flat));
+    }
+
+    private static boolean hiddenProbe(String probe) {
+        if (probe.isEmpty() || "/dev/null".equals(probe)) {
+            return false;
+        }
+        if (isPrefix(probe, "/proc") || isPrefix(probe, "/sys") || isPrefix(probe, "/dev")
+                || isPrefix(probe, "/etc/shadow") || isPrefix(probe, "/etc/passwd")
+                || isPrefix(probe, "/var/run")) {
+            return true;
+        }
+        return probe.contains("proc/") || probe.contains("/environ") || probe.contains("/cmdline")
+                || probe.contains("/maps") || probe.contains("/fd/");
+    }
+
+    private static boolean isPrefix(String path, String prefix) {
+        return path.equals(prefix) || path.startsWith(prefix + "/");
+    }
+
+    private static String lexicalProbe(String flat) {
+        boolean absolute = flat.startsWith("/");
+        List<String> stack = new ArrayList<>();
+        for (String part : flat.split("/")) {
+            if (part.isEmpty() || ".".equals(part)) {
+                continue;
+            }
+            if ("..".equals(part)) {
+                if (!stack.isEmpty() && !"..".equals(stack.get(stack.size() - 1))) {
+                    stack.remove(stack.size() - 1);
+                } else if (!absolute) {
+                    stack.add("..");
+                }
+                continue;
+            }
+            stack.add(part);
+        }
+        String joined = String.join("/", stack);
+        return absolute ? "/" + joined : joined;
+    }
+
+    private static boolean isDevNullText(String value) {
+        return "/dev/null".equals(value) || "\\dev\\null".equalsIgnoreCase(value);
+    }
+
+    private static boolean isDevNull(Path path) {
+        if (path == null) {
+            return false;
+        }
+        Path normalized = path.toAbsolutePath().normalize();
+        if ("/dev/null".equals(normalized.toString())) {
+            return true;
+        }
+        try {
+            if (Files.exists(normalized)) {
+                return "/dev/null".equals(normalized.toRealPath().toString());
+            }
+        } catch (IOException ignored) {
+            return false;
+        }
+        return false;
+    }
+
+    private static void ownerOnly(Path dir) throws IOException {
+        try {
+            Files.setPosixFilePermissions(dir, EnumSet.of(
+                    PosixFilePermission.OWNER_READ,
+                    PosixFilePermission.OWNER_WRITE,
+                    PosixFilePermission.OWNER_EXECUTE));
+        } catch (UnsupportedOperationException ignored) {
+            // This file system has no POSIX permissions.
+        }
+    }
+
+    private static void deleteTree(Path root) {
+        if (root == null) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // A delete failure leaves the temp directory in place.
+                }
+            });
+        } catch (IOException ignored) {
+            // A delete failure leaves the temp directory in place.
+        }
     }
 
     static void copyCapped(InputStream in, ByteArrayOutputStream out) {

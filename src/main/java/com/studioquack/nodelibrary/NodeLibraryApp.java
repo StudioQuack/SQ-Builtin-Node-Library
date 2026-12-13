@@ -28,6 +28,8 @@ public final class NodeLibraryApp {
     static final String DEFAULT_SELF_TEMPLATE_ID = "17dcc655-08e2-4b45-b3a0-08d5aa608aed";
 
     public static void main(String[] args) throws Exception {
+        // Read the invoke token into memory before serving.
+        StudioQuackDispatch.captureInvokeToken();
         String selfTemplateId = env("SQ_SELF_TEMPLATE_ID", DEFAULT_SELF_TEMPLATE_ID);
         NodeCatalog catalog = NodeCatalog.load();
         NodeRegistry registry = new NodeRegistry();

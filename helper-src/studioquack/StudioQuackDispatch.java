@@ -12,6 +12,7 @@ import javax.tools.ToolProvider;
 import java.security.MessageDigest;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -25,12 +26,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -128,11 +131,16 @@ public final class StudioQuackDispatch {
     /** One in-flight compile+spawn per templateId; waiters share the same lock object. */
     private static final ConcurrentHashMap<String, Object> COMPILE_LOCKS = new ConcurrentHashMap<>();
 
-    /**
-     * When non-null, replaces {@code SQ_INVOKE_TOKEN} for this process.
-     * {@code null} means read the environment.
-     */
+    /** When non-null, replaces the invoke token read at startup. */
     static volatile String invokeTokenOverride;
+
+    private static final Object INVOKE_TOKEN_LOCK = new Object();
+    private static volatile boolean invokeTokenCaptured;
+    private static volatile String capturedInvokeToken = "";
+
+    static {
+        captureInvokeToken();
+    }
 
     static String dispatchBind() {
         String env = System.getenv("SQ_DISPATCH_BIND");
@@ -146,8 +154,58 @@ public final class StudioQuackDispatch {
         if (invokeTokenOverride != null) {
             return invokeTokenOverride;
         }
-        String env = System.getenv("SQ_INVOKE_TOKEN");
-        return env == null ? "" : env.trim();
+        captureInvokeToken();
+        return capturedInvokeToken == null ? "" : capturedInvokeToken;
+    }
+
+    /** Reads the invoke token into memory and deletes a token file when one is set. */
+    public static void captureInvokeToken() {
+        if (invokeTokenCaptured) {
+            return;
+        }
+        synchronized (INVOKE_TOKEN_LOCK) {
+            if (invokeTokenCaptured) {
+                return;
+            }
+            capturedInvokeToken = loadInvokeToken(
+                    System.getenv("SQ_INVOKE_TOKEN_FILE"), System.getenv("SQ_INVOKE_TOKEN"));
+            invokeTokenCaptured = true;
+        }
+    }
+
+    static String loadInvokeToken(String fileEnv, String tokenEnv) {
+        if (fileEnv != null && !fileEnv.isBlank()) {
+            try {
+                String fromFile = readAndUnlinkTokenFile(Path.of(fileEnv.trim()));
+                if (!fromFile.isEmpty()) {
+                    return fromFile;
+                }
+            } catch (Exception ignored) {
+                // A missing token file falls through to the environment value.
+            }
+        }
+        return tokenEnv == null ? "" : tokenEnv.trim();
+    }
+
+    // A token file is deleted after it is read.
+    private static String readAndUnlinkTokenFile(Path file) throws IOException {
+        if (Files.isSymbolicLink(file) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("token file is not a regular file");
+        }
+        String token = Files.readString(file, StandardCharsets.UTF_8).trim();
+        Files.deleteIfExists(file);
+        Path parent = file.getParent();
+        if (parent != null) {
+            Path name = parent.getFileName();
+            if (name != null && name.toString().startsWith("sq-invoke")) {
+                try {
+                    Files.deleteIfExists(parent);
+                } catch (IOException ignored) {
+                    // The directory still holds other files.
+                }
+            }
+        }
+        return token;
     }
 
     static boolean rejectIfUnauthorized(HttpExchange ex) {
@@ -155,8 +213,13 @@ public final class StudioQuackDispatch {
             return true;
         }
         String expected = configuredInvokeToken();
+        // A blank invoke token refuses the request unless sq.invoke.allowEmptyToken is true.
         if (expected.isEmpty()) {
-            return false;
+            if (Boolean.getBoolean("sq.invoke.allowEmptyToken")) {
+                return false;
+            }
+            sendJson(ex, 401, Map.of("error", "unauthorized"));
+            return true;
         }
         String got = ex.getRequestHeaders() == null ? "" : ex.getRequestHeaders().getFirst("X-SQ-Invoke-Token");
         if (got == null) {
@@ -1093,6 +1156,59 @@ public final class StudioQuackDispatch {
         }
     }
 
+    private static Path installChildInvokeToken(ProcessBuilder pb) {
+        Map<String, String> env = pb.environment();
+        env.remove("SQ_INVOKE_TOKEN");
+        env.remove("SQ_INVOKE_TOKEN_FILE");
+        String token = configuredInvokeToken();
+        if (token.isEmpty()) {
+            return null;
+        }
+        Path dir = null;
+        try {
+            dir = Files.createTempDirectory("sq-invoke.");
+            Path file = dir.resolve("token");
+            Files.writeString(file, token, StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            try {
+                Files.setPosixFilePermissions(dir, EnumSet.of(
+                        PosixFilePermission.OWNER_READ,
+                        PosixFilePermission.OWNER_WRITE,
+                        PosixFilePermission.OWNER_EXECUTE));
+                Files.setPosixFilePermissions(file, EnumSet.of(
+                        PosixFilePermission.OWNER_READ,
+                        PosixFilePermission.OWNER_WRITE));
+            } catch (UnsupportedOperationException ignored) {
+                // This file system has no POSIX permissions.
+            }
+            env.put("SQ_INVOKE_TOKEN_FILE", file.toString());
+            return dir;
+        } catch (Exception e) {
+            if (dir != null) {
+                deleteTokenDir(dir);
+            }
+            env.put("SQ_INVOKE_TOKEN", token);
+            return null;
+        }
+    }
+
+    private static void deleteTokenDir(Path dir) {
+        if (dir == null) {
+            return;
+        }
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // A delete failure leaves the token directory in place.
+                }
+            });
+        } catch (IOException ignored) {
+            // A delete failure leaves the token directory in place.
+        }
+    }
+
     static Map<String, Object> compileAndSpawn(String templateId) {
         if (!validTemplateId(templateId)) {
             return err("invalid templateId");
@@ -1152,29 +1268,34 @@ public final class StudioQuackDispatch {
             // hardcoded constant that a re-import would stale. Client mains should read
             // SQ_TEMPLATE_ID first (see the class javadoc).
             pb.environment().put("SQ_TEMPLATE_ID", templateId);
-            pb.redirectOutput(out.toFile());
-            pb.redirectError(log.toFile());
-            child = pb.start();
-            int waitMs = Math.max(0, envInt("SQ_DISPATCH_REGISTER_WAIT_MS", 15_000));
-            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs);
-            while (System.nanoTime() < deadline) {
-                if (!child.isAlive()) {
-                    return err("compile failed", "client process exited before registering");
+            Path tokenDir = installChildInvokeToken(pb);
+            try {
+                pb.redirectOutput(out.toFile());
+                pb.redirectError(log.toFile());
+                child = pb.start();
+                int waitMs = Math.max(0, envInt("SQ_DISPATCH_REGISTER_WAIT_MS", 15_000));
+                long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs);
+                while (System.nanoTime() < deadline) {
+                    if (!child.isAlive()) {
+                        return err("compile failed", "client process exited before registering");
+                    }
+                    if (liveRegisteredPort(templateId) != null) {
+                        return null;
+                    }
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        destroyQuietly(child);
+                        return err("compile failed", "interrupted while waiting for client to register");
+                    }
                 }
-                if (liveRegisteredPort(templateId) != null) {
-                    return null;
-                }
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    destroyQuietly(child);
-                    return err("compile failed", "interrupted while waiting for client to register");
-                }
+                destroyQuietly(child);
+                deleteRegistry(templateId);
+                return err("client did not register in time");
+            } finally {
+                deleteTokenDir(tokenDir);
             }
-            destroyQuietly(child);
-            deleteRegistry(templateId);
-            return err("client did not register in time");
         } catch (Exception e) {
             destroyQuietly(child);
             return err("compile failed", e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));

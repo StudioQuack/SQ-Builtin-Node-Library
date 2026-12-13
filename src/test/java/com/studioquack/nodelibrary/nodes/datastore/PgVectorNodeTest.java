@@ -25,17 +25,38 @@ class PgVectorNodeTest {
     }
 
     @Test
-    void savedNodeWithoutServerAuthKeepsPlainTcp() {
-        PgVectorNode.Tls legacy = PgVectorNode.tls(cfg());
-        assertFalse(legacy.ssl());
-        assertTrue(legacy.warning().contains("does not use TLS"));
+    void omittedSslModeDefaultsToVerifiedTls() {
+        PgVectorNode.Tls omitted = PgVectorNode.tls(cfg());
+        assertTrue(omitted.ssl());
+        assertTrue(omitted.verify());
+        assertNull(omitted.warning());
 
-        var alreadyTls = new java.util.LinkedHashMap<String, Object>(cfg());
-        alreadyTls.put("sslmode", "require");
-        PgVectorNode.Tls checked = PgVectorNode.tls(alreadyTls);
-        assertTrue(checked.ssl());
-        assertTrue(checked.verify());
-        assertNull(checked.warning());
+        var blank = new java.util.LinkedHashMap<String, Object>(cfg());
+        blank.put("sslmode", "  ");
+        PgVectorNode.Tls blankTls = PgVectorNode.tls(blank);
+        assertTrue(blankTls.ssl());
+        assertTrue(blankTls.verify());
+        assertNull(blankTls.warning());
+
+        var verifyFull = new java.util.LinkedHashMap<String, Object>(cfg());
+        verifyFull.put("ssl_mode", "verify-full");
+        PgVectorNode.Tls full = PgVectorNode.tls(verifyFull);
+        assertTrue(full.ssl());
+        assertTrue(full.verify());
+        assertNull(full.warning());
+
+        var plain = new java.util.LinkedHashMap<String, Object>(cfg());
+        plain.put("sslmode", "disable");
+        PgVectorNode.Tls disabled = PgVectorNode.tls(plain);
+        assertFalse(disabled.ssl());
+        assertTrue(disabled.warning().contains("does not use TLS"));
+
+        var optedOut = new java.util.LinkedHashMap<String, Object>(cfg());
+        optedOut.put("verify_tls", "false");
+        PgVectorNode.Tls legacy = PgVectorNode.tls(optedOut);
+        assertTrue(legacy.ssl());
+        assertFalse(legacy.verify());
+        assertTrue(legacy.warning().contains("verify_tls=false"));
     }
 
     @Test

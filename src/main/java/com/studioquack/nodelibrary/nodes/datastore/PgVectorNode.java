@@ -119,9 +119,28 @@ public final class PgVectorNode implements NodeHandler {
     record Tls(boolean ssl, boolean verify, String warning) {
     }
 
+    // A blank sslmode verifies the certificate unless verify_tls is false.
     static Tls tls(Map<String, Object> cfg) {
-        boolean ssl = "require".equalsIgnoreCase(DataSupport.cfgStr(cfg, "sslmode", "disable"));
-        boolean verify = !"false".equalsIgnoreCase(DataSupport.cfgStr(cfg, "verify_tls", "true"));
+        String mode = cfgText(cfg, "sslmode");
+        if (mode.isEmpty()) {
+            mode = cfgText(cfg, "ssl_mode");
+        }
+        mode = mode.toLowerCase(Locale.ROOT);
+        boolean verifyFalse = "false".equalsIgnoreCase(cfgText(cfg, "verify_tls"));
+        boolean ssl;
+        boolean verify;
+        if (mode.isEmpty() || "verify-full".equals(mode)) {
+            ssl = true;
+            verify = mode.isEmpty() ? !verifyFalse : true;
+        } else if ("disable".equals(mode)) {
+            ssl = false;
+            verify = false;
+        } else if ("require".equals(mode)) {
+            ssl = true;
+            verify = !verifyFalse;
+        } else {
+            throw new IllegalArgumentException("sslmode must be disable, require or verify-full");
+        }
         String warning = null;
         if (!ssl) {
             warning = "Database connection does not use TLS (sslmode=disable). "
@@ -131,6 +150,17 @@ public final class PgVectorNode implements NodeHandler {
                     + "Set verify_tls to true to check it.";
         }
         return new Tls(ssl, verify, warning);
+    }
+
+    private static String cfgText(Map<String, Object> cfg, String key) {
+        if (cfg == null || !cfg.containsKey(key) || cfg.get(key) == null) {
+            return "";
+        }
+        Object value = cfg.get(key);
+        if (value instanceof Boolean flag) {
+            return flag ? "true" : "false";
+        }
+        return String.valueOf(value).trim();
     }
 
     static String buildQuerySql(Map<String, Object> cfg, Map<String, Object> in) {

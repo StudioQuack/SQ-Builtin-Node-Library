@@ -193,8 +193,17 @@ public final class SqlDatabaseNode implements NodeHandler {
     record TlsChoice(String driverMode, String warning) {
     }
 
+    // A blank ssl_mode verifies the certificate unless verify_tls is false.
     static TlsChoice tlsChoice(Map<String, Object> cfg) {
-        String ssl = DataSupport.cfgStr(cfg, "ssl_mode", "require").toLowerCase(Locale.ROOT);
+        String ssl = cfgText(cfg, "ssl_mode").toLowerCase(Locale.ROOT);
+        boolean verifyFalse = "false".equalsIgnoreCase(cfgText(cfg, "verify_tls"));
+        boolean verifyTrue = "true".equalsIgnoreCase(cfgText(cfg, "verify_tls"));
+        boolean rootCert = !cfgText(cfg, "ssl_root_cert").isEmpty();
+        if (ssl.isEmpty()) {
+            ssl = verifyFalse ? "require" : "verify-full";
+        } else if ("require".equals(ssl) && (verifyTrue || rootCert)) {
+            ssl = "verify-full";
+        }
         if (!SSL_MODES.contains(ssl)) {
             throw new IllegalArgumentException("ssl_mode must be disable, require or verify-full");
         }
@@ -207,6 +216,17 @@ public final class SqlDatabaseNode implements NodeHandler {
                     + "Set ssl_mode to verify-full to check it.";
         }
         return new TlsChoice(ssl, warning);
+    }
+
+    private static String cfgText(Map<String, Object> cfg, String key) {
+        if (cfg == null || !cfg.containsKey(key) || cfg.get(key) == null) {
+            return "";
+        }
+        Object value = cfg.get(key);
+        if (value instanceof Boolean flag) {
+            return flag ? "true" : "false";
+        }
+        return String.valueOf(value).trim();
     }
 
     // Name the setting that connects when the handshake fails on the certificate.

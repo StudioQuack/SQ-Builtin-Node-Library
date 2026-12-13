@@ -53,9 +53,9 @@ class SqlDatabaseNodeTest {
     void postgresUrlAndTls() {
         var t = SqlDatabaseNode.connectTarget(Dialect.POSTGRESQL, cfg("database", "app"), 30);
         assertEquals("jdbc:postgresql://db.example.com:5432/app", t.url());
-        assertEquals("require", t.props().getProperty("sslmode"));
-        assertTrue(t.tlsWarning() != null && t.tlsWarning().contains("does not check"));
-        assertNull(t.props().getProperty("sslfactory"));
+        assertEquals("verify-full", t.props().getProperty("sslmode"));
+        assertEquals("org.postgresql.ssl.DefaultJavaSSLFactory", t.props().getProperty("sslfactory"));
+        assertNull(t.tlsWarning());
         assertEquals("30", t.props().getProperty("socketTimeout"));
         assertNull(t.props().getProperty("password"));
 
@@ -80,6 +80,38 @@ class SqlDatabaseNodeTest {
         assertEquals("disable", off.props().getProperty("sslmode"));
         assertTrue(off.tlsWarning().contains("does not use TLS"));
         assertTrue(off.tlsWarning().contains("verify-full"));
+    }
+
+    @Test
+    void omittedSslModeDefaultsToVerifyFull() {
+        for (Dialect d : List.of(Dialect.POSTGRESQL, Dialect.MYSQL, Dialect.SQL_SERVER, Dialect.ORACLE)) {
+            Map<String, Object> omitted = cfg("database", d == Dialect.ORACLE ? "FREEPDB1" : "app");
+            var fresh = SqlDatabaseNode.connectTarget(d, omitted, 15);
+            assertNull(fresh.tlsWarning(), d.name());
+            Map<String, Object> blank = cfg("database", d == Dialect.ORACLE ? "FREEPDB1" : "app", "ssl_mode", "  ");
+            var blankTls = SqlDatabaseNode.connectTarget(d, blank, 15);
+            assertNull(blankTls.tlsWarning(), d.name());
+        }
+        var pg = SqlDatabaseNode.connectTarget(Dialect.POSTGRESQL, cfg("database", "app"), 15);
+        assertEquals("verify-full", pg.props().getProperty("sslmode"));
+        assertEquals("org.postgresql.ssl.DefaultJavaSSLFactory", pg.props().getProperty("sslfactory"));
+
+        var optedOut = SqlDatabaseNode.connectTarget(Dialect.POSTGRESQL,
+                cfg("database", "app", "verify_tls", "false"), 15);
+        assertEquals("require", optedOut.props().getProperty("sslmode"));
+        assertNull(optedOut.props().getProperty("sslfactory"));
+        assertTrue(optedOut.tlsWarning().contains("ssl_mode=require"));
+
+        var upgrade = SqlDatabaseNode.connectTarget(Dialect.POSTGRESQL,
+                cfg("ssl_mode", "require", "verify_tls", "true"), 15);
+        assertEquals("verify-full", upgrade.props().getProperty("sslmode"));
+        assertEquals("org.postgresql.ssl.DefaultJavaSSLFactory", upgrade.props().getProperty("sslfactory"));
+        assertNull(upgrade.tlsWarning());
+
+        var root = SqlDatabaseNode.connectTarget(Dialect.MYSQL,
+                cfg("ssl_mode", "require", "ssl_root_cert", "/certs/root.pem"), 10);
+        assertEquals("verify-full", root.props().getProperty("sslMode"));
+        assertNull(root.tlsWarning());
     }
 
     @Test
@@ -122,7 +154,7 @@ class SqlDatabaseNodeTest {
     void mysqlUsesMariaDbDriverWithLocalInfileOff() {
         var t = SqlDatabaseNode.connectTarget(Dialect.MYSQL, cfg("database", "shop", "port", "3307"), 10);
         assertEquals("jdbc:mariadb://db.example.com:3307/shop", t.url());
-        assertEquals("trust", t.props().getProperty("sslMode"));
+        assertEquals("verify-full", t.props().getProperty("sslMode"));
         assertEquals("false", t.props().getProperty("allowLocalInfile"));
         assertEquals("false", t.props().getProperty("allowPublicKeyRetrieval"));
         assertEquals("10000", t.props().getProperty("connectTimeout"));
@@ -140,7 +172,7 @@ class SqlDatabaseNodeTest {
         assertEquals("jdbc:sqlserver://db.example.com:1433", t.url());
         assertEquals("Sales", t.props().getProperty("databaseName"));
         assertEquals("true", t.props().getProperty("encrypt"));
-        assertEquals("true", t.props().getProperty("trustServerCertificate"));
+        assertEquals("false", t.props().getProperty("trustServerCertificate"));
 
         var verify = SqlDatabaseNode.connectTarget(Dialect.SQL_SERVER, cfg("ssl_mode", "verify-full"), 30);
         assertEquals("false", verify.props().getProperty("trustServerCertificate"));

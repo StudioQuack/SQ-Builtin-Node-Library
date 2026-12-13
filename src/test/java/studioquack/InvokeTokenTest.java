@@ -8,9 +8,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Path;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InvokeTokenTest {
@@ -18,6 +20,7 @@ class InvokeTokenTest {
     @AfterEach
     void clearOverride() {
         StudioQuackDispatch.invokeTokenOverride = null;
+        System.clearProperty("sq.invoke.allowEmptyToken");
     }
 
     @Test
@@ -48,8 +51,27 @@ class InvokeTokenTest {
     }
 
     @Test
-    void unsetTokenAllowsInvoke() throws Exception {
+    void unsetTokenRefusesInvoke() throws Exception {
         StudioQuackDispatch.invokeTokenOverride = "";
+        System.clearProperty("sq.invoke.allowEmptyToken");
+        HttpServer server = StudioQuackDispatch.dispatcher("tpl_unary")
+                .localHandler((req, helper) -> Map.of("ok", true))
+                .startLocalForTest();
+        try {
+            HttpResponse<String> resp = HttpClient.newHttpClient().send(
+                    post(server.getAddress().getPort(), "/invoke", null),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(401, resp.statusCode());
+            assertTrue(resp.body().contains("unauthorized"), resp.body());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void emptyTokenAllowedOnlyWhenTestPropertySet() throws Exception {
+        StudioQuackDispatch.invokeTokenOverride = "";
+        System.setProperty("sq.invoke.allowEmptyToken", "true");
         HttpServer server = StudioQuackDispatch.dispatcher("tpl_unary")
                 .localHandler((req, helper) -> Map.of("ok", true))
                 .startLocalForTest();
@@ -60,6 +82,38 @@ class InvokeTokenTest {
             assertEquals(200, resp.statusCode());
         } finally {
             server.stop(0);
+            System.clearProperty("sq.invoke.allowEmptyToken");
+        }
+    }
+
+    @Test
+    void tokenFileIsReadAndRemoved() throws Exception {
+        Path dir = java.nio.file.Files.createTempDirectory("sq-invoke.");
+        Path file = dir.resolve("token");
+        java.nio.file.Files.writeString(file, "file-secret\n");
+        try {
+            assertEquals("file-secret", StudioQuackDispatch.loadInvokeToken(file.toString(), "env-secret"));
+            assertFalse(java.nio.file.Files.exists(file));
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+            java.nio.file.Files.deleteIfExists(dir);
+        }
+    }
+
+    @Test
+    void tokenFileSymlinkIsNotFollowed() throws Exception {
+        Path dir = java.nio.file.Files.createTempDirectory("sq-tok");
+        Path real = dir.resolve("real");
+        java.nio.file.Files.writeString(real, "secret-value");
+        Path link = dir.resolve("link");
+        java.nio.file.Files.createSymbolicLink(link, real);
+        try {
+            assertEquals("from-env", StudioQuackDispatch.loadInvokeToken(link.toString(), "from-env"));
+            assertTrue(java.nio.file.Files.exists(real));
+        } finally {
+            java.nio.file.Files.deleteIfExists(link);
+            java.nio.file.Files.deleteIfExists(real);
+            java.nio.file.Files.deleteIfExists(dir);
         }
     }
 
