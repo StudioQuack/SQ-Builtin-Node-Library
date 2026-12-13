@@ -31,7 +31,7 @@ placed here from config. If you set this, it overrides the setting with the same
 Optional. Text.
 
 working_dir
-Purpose: workspace-relative cwd. Absolute paths and .. that leave the workspace are refused.
+Purpose: workspace-relative cwd. Absolute paths, .., and a symlink whose real path leaves the workspace are refused.
 Example: 'out'. If you set this, it overrides the setting with the same name.
 Optional. Text.
 
@@ -89,7 +89,7 @@ when both are set.
 Optional. Text.
 
 Working Dir
-Default workspace-relative cwd when input.working_dir is blank. Host paths rejected. The input
+Default workspace-relative cwd when input.working_dir is blank. A path whose real target leaves the workspace is refused, including a symlink. The input
 value overrides this when both are set.
 Optional. Text.
 

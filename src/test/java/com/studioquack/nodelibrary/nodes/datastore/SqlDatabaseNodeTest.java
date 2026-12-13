@@ -54,6 +54,7 @@ class SqlDatabaseNodeTest {
         var t = SqlDatabaseNode.connectTarget(Dialect.POSTGRESQL, cfg("database", "app"), 30);
         assertEquals("jdbc:postgresql://db.example.com:5432/app", t.url());
         assertEquals("require", t.props().getProperty("sslmode"));
+        assertTrue(t.tlsWarning() != null && t.tlsWarning().contains("does not check"));
         assertNull(t.props().getProperty("sslfactory"));
         assertEquals("30", t.props().getProperty("socketTimeout"));
         assertNull(t.props().getProperty("password"));
@@ -61,6 +62,60 @@ class SqlDatabaseNodeTest {
         var verify = SqlDatabaseNode.connectTarget(Dialect.POSTGRESQL, cfg("ssl_mode", "verify-full"), 30);
         assertEquals("jdbc:postgresql://db.example.com:5432/postgres", verify.url());
         assertEquals("org.postgresql.ssl.DefaultJavaSSLFactory", verify.props().getProperty("sslfactory"));
+        assertNull(verify.tlsWarning());
+    }
+
+    @Test
+    void requireKeepsTlsWithoutCheckingTheCertificate() {
+        var pg = SqlDatabaseNode.connectTarget(Dialect.POSTGRESQL, cfg("ssl_mode", "require"), 30);
+        assertEquals("require", pg.props().getProperty("sslmode"));
+        assertNull(pg.props().getProperty("sslfactory"));
+        assertTrue(pg.tlsWarning().contains("ssl_mode=require"));
+        assertTrue(pg.tlsWarning().contains("verify-full"));
+
+        var mysql = SqlDatabaseNode.connectTarget(Dialect.MYSQL, cfg("ssl_mode", "require"), 10);
+        assertEquals("trust", mysql.props().getProperty("sslMode"));
+
+        var off = SqlDatabaseNode.connectTarget(Dialect.POSTGRESQL, cfg("ssl_mode", "disable"), 30);
+        assertEquals("disable", off.props().getProperty("sslmode"));
+        assertTrue(off.tlsWarning().contains("does not use TLS"));
+        assertTrue(off.tlsWarning().contains("verify-full"));
+    }
+
+    @Test
+    void certificateFailureNamesTheUncheckedSetting() {
+        SQLException untrusted = new SQLException("connection failed", new javax.net.ssl.SSLHandshakeException(
+                "PKIX path building failed: unable to find valid certification path to requested target"));
+        StudioQuackError trust = SqlDatabaseNode.connectFailure(Dialect.POSTGRESQL, untrusted, "secret");
+        assertEquals("REQUEST_FAILED", trust.errorCode());
+        assertTrue(trust.getMessage().contains("not trusted"), trust.getMessage());
+        assertTrue(trust.getMessage().contains("ssl_mode to require"), trust.getMessage());
+        assertFalse(trust.getMessage().contains("secret"));
+
+        SQLException mismatch = new SQLException("ssl", new javax.net.ssl.SSLHandshakeException(
+                "No subject alternative DNS name matching db.internal found."));
+        StudioQuackError name = SqlDatabaseNode.connectFailure(Dialect.MYSQL, mismatch, null);
+        assertTrue(name.getMessage().contains("does not match"), name.getMessage());
+        assertTrue(name.getMessage().contains("ssl_mode to require"), name.getMessage());
+
+        String pgvector = SqlDatabaseNode.certificateCheckFailure(
+                new javax.net.ssl.SSLHandshakeException("PKIX path building failed"),
+                "Set verify_tls to false to connect without checking the certificate.");
+        assertTrue(pgvector.contains("verify_tls to false"), pgvector);
+    }
+
+    @Test
+    void statementErrorThatMentionsHostnameStaysASqlError() {
+        SQLException statement = new SQLException(
+                "ERROR: No function matches the given name and argument types for hostname");
+        StudioQuackError err = SqlDatabaseNode.sqlFailure(Dialect.POSTGRESQL, statement, null);
+        assertEquals("REQUEST_FAILED", err.errorCode());
+        assertTrue(err.getMessage().contains("function matches"), err.getMessage());
+        assertTrue(err.getMessage().contains("hostname"), err.getMessage());
+        assertFalse(err.getMessage().contains("certificate"), err.getMessage());
+        assertFalse(err.getMessage().contains("ssl_mode"), err.getMessage());
+        assertNull(SqlDatabaseNode.certificateCheckFailure(statement,
+                "Set ssl_mode to require to connect without checking the certificate."));
     }
 
     @Test

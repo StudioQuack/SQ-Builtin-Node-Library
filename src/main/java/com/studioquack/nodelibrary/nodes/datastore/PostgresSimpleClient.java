@@ -1,5 +1,7 @@
 package com.studioquack.nodelibrary.nodes.datastore;
 
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
+
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.TrustManager;
@@ -43,11 +45,13 @@ final class PostgresSimpleClient implements AutoCloseable {
         if (host == null || host.isBlank()) {
             throw new IllegalArgumentException("host is required");
         }
+        int usePort = port > 0 ? port : 5432;
+        OutboundUrlGuard.requireDirect(host.trim(), usePort);
         int ms = Math.max(1, timeoutSeconds) * 1000;
         Socket raw = new Socket();
-        raw.connect(new InetSocketAddress(host.trim(), port > 0 ? port : 5432), ms);
+        raw.connect(new InetSocketAddress(host.trim(), usePort), ms);
         raw.setSoTimeout(ms);
-        Socket sock = ssl ? wrapSsl(raw, host.trim(), port > 0 ? port : 5432, verifyTls) : raw;
+        Socket sock = ssl ? wrapSsl(raw, host.trim(), usePort, verifyTls) : raw;
         PostgresSimpleClient c = new PostgresSimpleClient(sock);
         try {
             c.startup(user == null ? "" : user, database == null || database.isBlank() ? user : database);

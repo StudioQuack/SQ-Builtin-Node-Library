@@ -1,6 +1,7 @@
 package com.studioquack.nodelibrary.nodes.datastore;
 
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
 import com.studioquack.nodelibrary.core.NodeHandler;
 import studioquack.Json;
 import studioquack.StudioQuackHelper;
@@ -250,6 +251,7 @@ public final class RedisCacheNode implements NodeHandler {
     }
 
     private static Socket open(Target t, int timeoutSeconds, String verifyTls) throws Exception {
+        OutboundUrlGuard.requireDirect(t.host, t.port);
         int ms = timeoutSeconds * 1000;
         if (!t.tls) {
             Socket s = new Socket();

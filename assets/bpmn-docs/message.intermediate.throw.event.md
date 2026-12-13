@@ -57,7 +57,7 @@ Allowed values: an object.
 
 Output port: emit_result
 This port is required. Outbound emit acknowledgement after the message throw. Purpose:
-confirm the throw completed, expose the assigned messageId and audit reference (F-02),
+confirm the throw completed, expose the assigned messageId and audit reference,
 and report delivery outcome for retries. Exact value set: object with success (boolean),
 timestamp (ISO-8601 string), messageId (string), auditRef (string), attempts (integer),
 deliveryMode (string).
@@ -81,7 +81,7 @@ This field is required.
 Allowed values: any text.
 
 auditRef
-Purpose: pointer into the append-only audit_event chain (F-02) for this throw. Exact
+Purpose: pointer into the append-only audit event chain for this throw. Exact
 value set: non-empty audit event id. Example: "ae_01HXYZ...".
 This field is required.
 Allowed values: any text.

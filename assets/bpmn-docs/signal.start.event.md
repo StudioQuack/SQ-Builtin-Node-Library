@@ -14,7 +14,7 @@ Output port: signal_payload
 This port is required. Routing handle for the started run's outgoing sequence flow. No
 data envelope is delivered: a signal start fires via broadcast (signalEventReceived),
 which starts every subscribed instance without a per-instance businessKey, so there is
-no run context to seal a payload under. Standing limitation, see T-42.
+no run context to seal a payload under. Standing limitation.
 
 This port has no fields.
 

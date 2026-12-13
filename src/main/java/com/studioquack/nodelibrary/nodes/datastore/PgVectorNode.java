@@ -63,11 +63,31 @@ public final class PgVectorNode implements NodeHandler {
             int port = DataSupport.cfgInt(cfg, "port", 5432);
             String user = DataSupport.cfgStr(cfg, "user", "postgres");
             String database = DataSupport.cfgStr(cfg, "database", "postgres");
-            boolean ssl = "require".equalsIgnoreCase(DataSupport.cfgStr(cfg, "sslmode", "disable"));
-            boolean verify = !"false".equalsIgnoreCase(DataSupport.cfgStr(cfg, "verify_tls", "true"));
+            Tls tls = tls(cfg);
+            if (tls.warning() != null && helper != null) {
+                helper.log(tls.warning(), "warn");
+            }
+            boolean ssl = tls.ssl();
+            boolean verify = tls.verify();
+            PostgresSimpleClient client;
+            try {
+                client = PostgresSimpleClient.connect(
+                        host, port, user, password, database, timeout, ssl, verify);
+            } catch (studioquack.StudioQuackError e) {
+                throw e;
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                String cert = SqlDatabaseNode.certificateCheckFailure(e,
+                        "Set verify_tls to false to connect without checking the certificate.");
+                if (cert != null) {
+                    return fail(cert, password);
+                }
+                return fail(e.getClass().getSimpleName() + ": " + safeMsg(e), password);
+            }
             List<Map<String, String>> rows;
-            try (PostgresSimpleClient c = PostgresSimpleClient.connect(
-                    host, port, user, password, database, timeout, ssl, verify)) {
+            try (PostgresSimpleClient c = client) {
                 rows = c.query(sql);
             }
             List<Object> matches = new ArrayList<>();
@@ -94,6 +114,23 @@ public final class PgVectorNode implements NodeHandler {
             }
             return fail(e.getClass().getSimpleName() + ": " + safeMsg(e), password);
         }
+    }
+
+    record Tls(boolean ssl, boolean verify, String warning) {
+    }
+
+    static Tls tls(Map<String, Object> cfg) {
+        boolean ssl = "require".equalsIgnoreCase(DataSupport.cfgStr(cfg, "sslmode", "disable"));
+        boolean verify = !"false".equalsIgnoreCase(DataSupport.cfgStr(cfg, "verify_tls", "true"));
+        String warning = null;
+        if (!ssl) {
+            warning = "Database connection does not use TLS (sslmode=disable). "
+                    + "Set sslmode to require to use TLS and check the server certificate.";
+        } else if (!verify) {
+            warning = "Database TLS does not check the server certificate (verify_tls=false). "
+                    + "Set verify_tls to true to check it.";
+        }
+        return new Tls(ssl, verify, warning);
     }
 
     static String buildQuerySql(Map<String, Object> cfg, Map<String, Object> in) {

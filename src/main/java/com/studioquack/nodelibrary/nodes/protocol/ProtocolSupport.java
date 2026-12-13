@@ -9,6 +9,7 @@ import com.jcraft.jsch.Session;
 import com.jcraft.jsch.SftpException;
 import com.jcraft.jsch.UserInfo;
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
 import com.studioquack.nodelibrary.nodes.files.FilesSupport;
 import studioquack.StudioQuackError;
 
@@ -288,6 +289,7 @@ final class ProtocolSupport {
         if (knownHosts == null || knownHosts.isBlank()) {
             DataSupport.invalidInput("known_hosts is required (OpenSSH known_hosts content or a host-key fingerprint)");
         }
+        OutboundUrlGuard.requireDirect(host, port);
         StrictHostKeys keys = StrictHostKeys.parse(knownHosts);
         JSch jsch = new JSch();
         jsch.setInstanceLogger(SilentJschLogger.INSTANCE);

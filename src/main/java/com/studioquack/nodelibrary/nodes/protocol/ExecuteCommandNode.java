@@ -226,13 +226,9 @@ public final class ExecuteCommandNode implements NodeHandler {
     }
 
     Path resolveWorkingDir(String requested) {
-        try {
-            Files.createDirectories(workspace);
-        } catch (IOException e) {
-            DataSupport.fail("workspace is not usable");
-        }
+        Path root = workspaceRoot();
         if (requested == null || requested.isBlank() || ".".equals(requested.trim())) {
-            return workspace;
+            return root;
         }
         String rel = requested.trim();
         if (rel.indexOf('\0') >= 0) {
@@ -241,14 +237,36 @@ public final class ExecuteCommandNode implements NodeHandler {
         Path raw = Path.of(rel);
         Path resolved = raw.isAbsolute()
                 ? raw.toAbsolutePath().normalize()
-                : workspace.resolve(raw).toAbsolutePath().normalize();
-        if (!resolved.startsWith(workspace)) {
-            DataSupport.invalidInput("working_dir escapes the workspace");
-        }
+                : root.resolve(raw).toAbsolutePath().normalize();
         if (!Files.isDirectory(resolved)) {
             DataSupport.invalidInput("working_dir is not a directory inside the workspace");
         }
-        return resolved;
+        Path real;
+        try {
+            real = resolved.toRealPath();
+        } catch (IOException e) {
+            DataSupport.invalidInput("working_dir is not a directory inside the workspace");
+            return root;
+        }
+        // Refuse a path whose real location is outside the workspace.
+        if (!real.startsWith(root)) {
+            DataSupport.invalidInput("working_dir escapes the workspace");
+        }
+        return real;
+    }
+
+    private Path workspaceRoot() {
+        Path logical = workspace.toAbsolutePath().normalize();
+        try {
+            Files.createDirectories(logical);
+            if (Files.isSymbolicLink(logical)) {
+                DataSupport.fail("workspace is not usable");
+            }
+            return logical.toRealPath();
+        } catch (IOException e) {
+            DataSupport.fail("workspace is not usable");
+            return logical;
+        }
     }
 
     static int resolveTimeoutMs(Map<String, Object> cfg) {
@@ -268,10 +286,11 @@ public final class ExecuteCommandNode implements NodeHandler {
         Map<String, String> env = pb.environment();
         env.clear();
         env.put("PATH", SAFE_PATH);
-        env.put("HOME", workspace.toString());
+        String home = workspaceRoot().toString();
+        env.put("HOME", home);
         env.put("LANG", "C");
         env.put("LC_ALL", "C");
-        env.put("TMPDIR", workspace.toString());
+        env.put("TMPDIR", home);
         Process proc;
         try {
             proc = pb.start();

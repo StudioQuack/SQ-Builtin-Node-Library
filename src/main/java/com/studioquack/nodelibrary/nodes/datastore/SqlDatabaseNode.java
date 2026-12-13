@@ -1,6 +1,7 @@
 package com.studioquack.nodelibrary.nodes.datastore;
 
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
 import com.studioquack.nodelibrary.core.NodeHandler;
 import com.studioquack.nodelibrary.nodes.files.FilesSupport;
 import org.sqlite.SQLiteConfig;
@@ -130,6 +131,9 @@ public final class SqlDatabaseNode implements NodeHandler {
             int timeout = clamp(DataSupport.cfgInt(cfg, "timeout_seconds", 30), 1, 300);
             int maxRows = clamp(DataSupport.cfgInt(cfg, "max_rows", DEFAULT_MAX_ROWS), 1, MAX_ROWS_CAP);
             Connect target = dialect == Dialect.SQLITE ? null : connectTarget(dialect, cfg, timeout);
+            if (target != null && target.tlsWarning() != null && helper != null) {
+                helper.log(target.tlsWarning(), "warn");
+            }
             Plan plan = "insert".equals(op) ? insertPlan(dialect, in) : statementPlan(in);
             boolean writes = !"query".equals(op);
             Map<String, Object> body = new LinkedHashMap<>();
@@ -138,8 +142,17 @@ public final class SqlDatabaseNode implements NodeHandler {
             if (dialect == Dialect.SQLITE) {
                 sqlite = SqliteFile.materialise(in.get("database"));
             }
-            try (Connection conn = sqlite != null
-                    ? sqlite.open(!writes, timeout) : open(dialect, target, password)) {
+            Connection opened;
+            if (sqlite != null) {
+                opened = sqlite.open(!writes, timeout);
+            } else {
+                try {
+                    opened = open(dialect, target, password);
+                } catch (SQLException e) {
+                    throw connectFailure(dialect, e, password);
+                }
+            }
+            try (Connection conn = opened) {
                 if ("insert".equals(op)) {
                     runInsert(conn, plan, timeout, body);
                 } else {
@@ -174,7 +187,65 @@ public final class SqlDatabaseNode implements NodeHandler {
 
     // ---- connection ---------------------------------------------------------
 
-    record Connect(String url, Properties props) {
+    record Connect(String url, Properties props, String host, int port, String tlsWarning) {
+    }
+
+    record TlsChoice(String driverMode, String warning) {
+    }
+
+    static TlsChoice tlsChoice(Map<String, Object> cfg) {
+        String ssl = DataSupport.cfgStr(cfg, "ssl_mode", "require").toLowerCase(Locale.ROOT);
+        if (!SSL_MODES.contains(ssl)) {
+            throw new IllegalArgumentException("ssl_mode must be disable, require or verify-full");
+        }
+        String warning = null;
+        if (!"verify-full".equals(ssl)) {
+            warning = "disable".equals(ssl)
+                    ? "Database connection does not use TLS (ssl_mode=disable). "
+                    + "Set ssl_mode to verify-full to check the server certificate."
+                    : "Database TLS does not check the server certificate (ssl_mode=require). "
+                    + "Set ssl_mode to verify-full to check it.";
+        }
+        return new TlsChoice(ssl, warning);
+    }
+
+    // Name the setting that connects when the handshake fails on the certificate.
+    static String certificateCheckFailure(Throwable error, String optOut) {
+        boolean handshake = false;
+        boolean hostname = false;
+        Throwable cur = error;
+        for (int i = 0; cur != null && i < 12; i++) {
+            if (isHandshakeFailure(cur)) {
+                handshake = true;
+                String lower = cur.getMessage() == null ? "" : cur.getMessage().toLowerCase(Locale.ROOT);
+                if (lower.contains("no subject alternative") || lower.contains("no name matching")
+                        || lower.contains("hostname")
+                        || lower.contains("endpoint identification")) {
+                    hostname = true;
+                }
+            }
+            Throwable next = cur.getCause();
+            if (next == cur) {
+                break;
+            }
+            cur = next;
+        }
+        if (!handshake) {
+            return null;
+        }
+        if (hostname) {
+            return "The server certificate name does not match the host. " + optOut;
+        }
+        return "The server certificate is not trusted. " + optOut;
+    }
+
+    private static boolean isHandshakeFailure(Throwable error) {
+        if (error instanceof javax.net.ssl.SSLHandshakeException
+                || error instanceof java.security.cert.CertificateException) {
+            return true;
+        }
+        String type = error.getClass().getName();
+        return type.contains("CertPath") || type.endsWith("ValidatorException");
     }
 
     static Connect connectTarget(Dialect d, Map<String, Object> cfg, int timeoutSeconds) {
@@ -197,10 +268,8 @@ public final class SqlDatabaseNode implements NodeHandler {
             throw new IllegalArgumentException(d == Dialect.ORACLE
                     ? "database (service name) is required" : "database is required");
         }
-        String ssl = DataSupport.cfgStr(cfg, "ssl_mode", "require").toLowerCase(Locale.ROOT);
-        if (!SSL_MODES.contains(ssl)) {
-            throw new IllegalArgumentException("ssl_mode must be disable, require or verify-full");
-        }
+        TlsChoice choice = tlsChoice(cfg);
+        String ssl = choice.driverMode();
         String user = DataSupport.cfgStr(cfg, "user", "");
         if (user.isEmpty()) {
             throw new IllegalArgumentException("user is required");
@@ -257,10 +326,11 @@ public final class SqlDatabaseNode implements NodeHandler {
                 p.setProperty("oracle.jdbc.ReadTimeout", timeoutMs);
             }
         }
-        return new Connect(url, p);
+        return new Connect(url, p, host, port, choice.warning());
     }
 
     private static Connection open(Dialect d, Connect target, String password) throws SQLException {
+        OutboundUrlGuard.requireDirect(target.host(), target.port());
         Properties props = new Properties();
         props.putAll(target.props());
         if (password != null) {
@@ -620,6 +690,19 @@ public final class SqlDatabaseNode implements NodeHandler {
         data.put("sql_state", state);
         data.put("vendor_code", code);
         return new StudioQuackError(auth ? "AUTH_FAILED" : "REQUEST_FAILED", message, data);
+    }
+
+    static StudioQuackError connectFailure(Dialect d, SQLException e, String password) {
+        String cert = certificateCheckFailure(e,
+                "Set ssl_mode to require to connect without checking the certificate.");
+        if (cert != null) {
+            String state = e.getSQLState() == null ? "" : e.getSQLState();
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("sql_state", state);
+            data.put("vendor_code", e.getErrorCode());
+            return new StudioQuackError("REQUEST_FAILED", cert, data);
+        }
+        return sqlFailure(d, e, password);
     }
 
     private static String shorten(String s) {

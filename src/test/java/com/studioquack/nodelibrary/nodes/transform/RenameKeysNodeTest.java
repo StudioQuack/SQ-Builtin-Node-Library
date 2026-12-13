@@ -167,6 +167,17 @@ class RenameKeysNodeTest {
     }
 
     @Test
+    void regexBudgetStopsCatastrophicPattern() {
+        String key = "x".repeat(220);
+        Map<String, Object> request = withInput(
+                requestWithConfig("operation", "rename", "regex", "true"),
+                Map.of("item", Map.of(key, "v"),
+                        "mappings", List.of(Map.of("from", "(x+x+)+y", "to", "z"))));
+        StudioQuackError e = thrown(() -> node.handle(request, null));
+        assertTrue(e.getMessage().contains("budget"), e.getMessage());
+    }
+
+    @Test
     void invalidRegexMappingIsAnError() {
         Map<String, Object> request = withInput(
                 requestWithConfig("operation", "rename", "regex", "true"),

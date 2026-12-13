@@ -1,11 +1,15 @@
 package com.studioquack.nodelibrary.core;
 
 import org.junit.jupiter.api.Test;
+import studioquack.StudioQuackError;
 
+import java.net.InetAddress;
 import java.net.UnknownHostException;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OutboundUrlGuardTest {
 
@@ -67,6 +71,88 @@ class OutboundUrlGuardTest {
             OutboundUrlGuard.Policy priv = OutboundUrlGuard.Policy.PUBLIC.withPrivate();
             assertDoesNotThrow(() -> OutboundUrlGuard.check("http://10.1.2.3/", priv));
             assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.check("http://127.0.0.1:11434/", priv));
+        } finally {
+            restore(key, previous);
+        }
+    }
+
+    @Test
+    void directSocketAllowsPrivateAndRefusesMetadata() {
+        String key = OutboundUrlGuard.EPHEMERAL_LOOPBACK_PROPERTY;
+        String previous = System.getProperty(key);
+        System.clearProperty(key);
+        try {
+            OutboundUrlGuard.Policy priv = OutboundUrlGuard.Policy.PUBLIC.withPrivate();
+            assertDoesNotThrow(() -> OutboundUrlGuard.checkEndpoint("10.1.2.3", 5432, priv));
+            assertDoesNotThrow(() -> OutboundUrlGuard.checkEndpoint("192.168.1.9", 3306, priv));
+            assertDoesNotThrow(() -> OutboundUrlGuard.checkEndpoint("172.16.0.4", 1433, priv));
+            assertThrows(IllegalArgumentException.class,
+                    () -> OutboundUrlGuard.checkEndpoint("169.254.169.254", 80, priv));
+            assertThrows(IllegalArgumentException.class,
+                    () -> OutboundUrlGuard.checkEndpoint("168.63.129.16", 80, priv));
+            assertThrows(IllegalArgumentException.class,
+                    () -> OutboundUrlGuard.checkEndpoint("127.0.0.1", 5432, priv));
+            assertThrows(IllegalArgumentException.class,
+                    () -> OutboundUrlGuard.checkEndpoint("100.64.0.1", 5432, priv));
+            assertThrows(IllegalArgumentException.class,
+                    () -> OutboundUrlGuard.checkEndpoint("[fd7a:115c:a1e0::1]", 5432, priv));
+        } finally {
+            restore(key, previous);
+        }
+    }
+
+    @Test
+    void directClientsAllowGatewayNamesAndRefuseEachBlockedClass() throws Exception {
+        String key = OutboundUrlGuard.EPHEMERAL_LOOPBACK_PROPERTY;
+        String previous = System.getProperty(key);
+        System.clearProperty(key);
+        try {
+            assertDoesNotThrow(() -> OutboundUrlGuard.requireDirect("10.1.2.3", 5432));
+            assertDoesNotThrow(() -> OutboundUrlGuard.requireDirect("192.168.1.9", 3306));
+            assertDoesNotThrow(() -> OutboundUrlGuard.requireDirect("172.16.0.4", 1433));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("169.254.169.254", 80));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("168.63.129.16", 80));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("169.254.1.2", 5432));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("127.0.0.1", 5432));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("[::1]", 5432));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("100.64.0.1", 5432));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("[fd7a:115c:a1e0::1]", 5432));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("224.0.0.1", 9));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("0.0.0.0", 1));
+            assertThrows(StudioQuackError.class, () -> OutboundUrlGuard.requireDirect("[2002::1]", 443));
+
+            byte[] pasta = {(byte) 169, (byte) 254, 1, 2};
+            assertDoesNotThrow(() -> OutboundUrlGuard.acceptDirect("host.docker.internal", 5432,
+                    new InetAddress[]{InetAddress.getByAddress("host.docker.internal", pasta)}));
+            assertDoesNotThrow(() -> OutboundUrlGuard.acceptDirect("host.containers.internal", 5432,
+                    new InetAddress[]{InetAddress.getByAddress("host.containers.internal", pasta)}));
+            assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.acceptDirect(
+                    "host.docker.internal", 80,
+                    new InetAddress[]{InetAddress.getByAddress("host.docker.internal",
+                            new byte[]{(byte) 169, (byte) 254, (byte) 169, (byte) 254})}));
+            assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.acceptDirect(
+                    "host.containers.internal", 5432,
+                    new InetAddress[]{InetAddress.getByAddress("host.containers.internal",
+                            new byte[]{100, 64, 0, 1})}));
+            assertThrows(IllegalArgumentException.class, () -> OutboundUrlGuard.acceptDirect(
+                    "HOST.DOCKER.INTERNAL", 5432,
+                    new InetAddress[]{InetAddress.getByAddress("host.docker.internal", new byte[]{
+                            (byte) 0xfd, 0x7a, 0x11, 0x5c, (byte) 0xa1, (byte) 0xe0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 1})}));
+
+            StudioQuackError loopback = assertThrows(StudioQuackError.class,
+                    () -> OutboundUrlGuard.requireDirect("127.0.0.1", 5432));
+            assertTrue(loopback.getMessage().contains("loopback"), loopback.getMessage());
+            assertTrue(loopback.getMessage().contains("host.docker.internal"), loopback.getMessage());
+            StudioQuackError missing = assertThrows(StudioQuackError.class,
+                    () -> OutboundUrlGuard.requireDirect("no-such-host.invalid", 5432));
+            assertTrue(missing.getMessage().contains("does not resolve"), missing.getMessage());
+            assertFalse(missing.getMessage().contains("not allowed"), missing.getMessage());
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> OutboundUrlGuard.check("http://host.docker.internal/", OutboundUrlGuard.Policy.PUBLIC));
+            assertThrows(IllegalArgumentException.class,
+                    () -> OutboundUrlGuard.check("http://host.containers.internal/", OutboundUrlGuard.Policy.PUBLIC));
         } finally {
             restore(key, previous);
         }

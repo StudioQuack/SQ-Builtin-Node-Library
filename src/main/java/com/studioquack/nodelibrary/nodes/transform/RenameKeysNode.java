@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -82,6 +83,8 @@ public final class RenameKeysNode implements NodeHandler {
                 return TransformSupport.ok(out);
             }
             return DataSupport.invalidInput("item must be an object or an array of objects.");
+        } catch (TransformSupport.RegexBudgetExceededException e) {
+            return DataSupport.fail("regex exceeded its evaluation budget (possible ReDoS).");
         } catch (IllegalArgumentException e) {
             return DataSupport.invalidInput(e.getMessage());
         } catch (studioquack.StudioQuackError e) {
@@ -98,8 +101,9 @@ public final class RenameKeysNode implements NodeHandler {
             String renamed = key;
             for (Mapping m : mappings) {
                 if (regex) {
-                    if (m.pattern().matcher(renamed).find()) {
-                        renamed = m.pattern().matcher(renamed).replaceAll(m.to());
+                    Matcher matcher = m.pattern().matcher(TransformSupport.bounded(renamed));
+                    if (matcher.find()) {
+                        renamed = matcher.replaceAll(m.to());
                     }
                 } else if (renamed.equals(m.from())) {
                     renamed = m.to();

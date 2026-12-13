@@ -156,6 +156,140 @@ public final class OutboundUrlGuard {
         }
     }
 
+    public static void checkEndpoint(String host, int port, Policy policy) throws UnknownHostException {
+        if (host == null || host.isBlank() || port < 1 || port > 65535) {
+            throw new IllegalArgumentException("outbound target is not allowed");
+        }
+        String normalized = host.trim();
+        if (normalized.startsWith("[") && normalized.endsWith("]") && normalized.length() > 2) {
+            normalized = normalized.substring(1, normalized.length() - 1);
+        }
+        if (normalized.endsWith(".")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        if (normalized.isBlank() || normalized.indexOf('@') >= 0 || normalized.indexOf('/') >= 0
+                || normalized.indexOf('\\') >= 0) {
+            throw new IllegalArgumentException("outbound target is not allowed");
+        }
+        Policy use = policy == null ? Policy.PUBLIC : policy;
+        InetAddress[] addresses = InetAddress.getAllByName(normalized);
+        if (addresses == null || addresses.length == 0) {
+            throw new IllegalArgumentException("outbound target is not allowed");
+        }
+        for (InetAddress address : addresses) {
+            if (address == null || blocked(address.getAddress(), port, use)) {
+                throw new IllegalArgumentException("outbound target is not allowed");
+            }
+        }
+    }
+
+    // Report a name that does not resolve as a resolution failure, and name the kind of address a policy refusal is.
+    public static void requireDirect(String host, int port) {
+        String normalized;
+        try {
+            normalized = directHost(host);
+        } catch (IllegalArgumentException e) {
+            DataSupport.invalidInput("outbound target is not allowed");
+            return;
+        }
+        if (port < 1 || port > 65535) {
+            DataSupport.invalidInput("outbound target is not allowed");
+        }
+        InetAddress[] addresses;
+        try {
+            addresses = InetAddress.getAllByName(normalized);
+        } catch (UnknownHostException e) {
+            DataSupport.invalidInput("host name does not resolve");
+            return;
+        }
+        String why = directRefusal(normalized, port, addresses);
+        if (why != null) {
+            DataSupport.invalidInput(why);
+        }
+    }
+
+    // Refuse metadata and mesh addresses for a host-gateway name; any other address that name resolves to stays reachable.
+    static void acceptDirect(String host, int port, InetAddress[] addresses) {
+        String why = directRefusal(host, port, addresses);
+        if (why != null) {
+            throw new IllegalArgumentException(why);
+        }
+    }
+
+    static String directRefusal(String host, int port, InetAddress[] addresses) {
+        if (host == null || host.isBlank() || addresses == null || addresses.length == 0) {
+            return "outbound target is not allowed";
+        }
+        boolean gateway = GATEWAY_HOSTS.contains(host.toLowerCase(Locale.ROOT));
+        for (InetAddress address : addresses) {
+            byte[] raw = address == null ? null : unwrap(address.getAddress());
+            if (raw == null) {
+                return "outbound target is not allowed";
+            }
+            if (gateway) {
+                if (isMetadata(raw)) {
+                    return "metadata address is not allowed";
+                }
+                if (isCgnat(raw) || isMeshUla(raw)) {
+                    return "mesh address is not allowed";
+                }
+                continue;
+            }
+            String kind = refusedKind(raw, port);
+            if (kind != null) {
+                return kind;
+            }
+        }
+        return null;
+    }
+
+    private static String refusedKind(byte[] addr, int port) {
+        if (isMetadata(addr)) {
+            return "metadata address is not allowed";
+        }
+        if (isLoopback(addr)) {
+            if (port == DISPATCH_PORT || port == OPS_PORT || !ephemeralLoopbackAllowed()) {
+                return "loopback address is not allowed. This container's loopback is not the machine that runs it. "
+                        + "Use host.docker.internal or host.containers.internal to reach a service on that machine.";
+            }
+            return null;
+        }
+        if (isLinkLocal(addr)) {
+            return "link-local address is not allowed";
+        }
+        if (isCgnat(addr) || isMeshUla(addr)) {
+            return "mesh address is not allowed";
+        }
+        if (isMulticast(addr)) {
+            return "multicast address is not allowed";
+        }
+        if (isUnspecified(addr)) {
+            return "unspecified address is not allowed";
+        }
+        if (isTransition(addr)) {
+            return "transition address is not allowed";
+        }
+        return null;
+    }
+
+    private static String directHost(String host) {
+        if (host == null || host.isBlank()) {
+            throw new IllegalArgumentException("outbound target is not allowed");
+        }
+        String normalized = host.trim();
+        if (normalized.startsWith("[") && normalized.endsWith("]") && normalized.length() > 2) {
+            normalized = normalized.substring(1, normalized.length() - 1);
+        }
+        if (normalized.endsWith(".")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        if (normalized.isBlank() || normalized.indexOf('@') >= 0 || normalized.indexOf('/') >= 0
+                || normalized.indexOf('\\') >= 0) {
+            throw new IllegalArgumentException("outbound target is not allowed");
+        }
+        return normalized;
+    }
+
     static boolean blocked(byte[] raw, int port, Policy policy) {
         byte[] addr = unwrap(raw);
         if (addr == null) {

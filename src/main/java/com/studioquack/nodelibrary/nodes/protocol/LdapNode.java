@@ -1,6 +1,7 @@
 package com.studioquack.nodelibrary.nodes.protocol;
 
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
 import com.studioquack.nodelibrary.core.NodeHandler;
 import com.studioquack.nodelibrary.nodes.testemulator.EmulatorUtil;
 import studioquack.StudioQuackError;
@@ -453,6 +454,7 @@ public final class LdapNode implements NodeHandler {
 
     private LdapContext openContext(String url, String bindDn, String password, int timeout,
                                     boolean startTls) throws NamingException {
+        requireEndpoint(url);
         boolean ldaps = "ldaps".equals(schemeOf(url));
         boolean upgrade = !ldaps && startTls;
         Hashtable<String, Object> env = buildEnvironment(url, bindDn, password, timeout, !upgrade);
@@ -554,6 +556,33 @@ public final class LdapNode implements NodeHandler {
             return null;
         }
         return buildDn(in, fallback);
+    }
+
+    // Check every server URL in a space-separated list.
+    static void requireEndpoint(String url) {
+        if (url == null || url.isBlank()) {
+            DataSupport.invalidInput("outbound target is not allowed");
+            return;
+        }
+        for (String part : url.trim().split("\\s+")) {
+            java.net.URI uri;
+            try {
+                uri = java.net.URI.create(part);
+            } catch (IllegalArgumentException e) {
+                DataSupport.invalidInput("outbound target is not allowed");
+                return;
+            }
+            String host = uri.getHost();
+            if (host == null || host.isBlank()) {
+                DataSupport.invalidInput("outbound target is not allowed");
+                return;
+            }
+            int port = uri.getPort();
+            if (port < 0) {
+                port = "ldaps".equalsIgnoreCase(uri.getScheme()) ? 636 : 389;
+            }
+            OutboundUrlGuard.requireDirect(host, port);
+        }
     }
 
     static String schemeOf(String url) {

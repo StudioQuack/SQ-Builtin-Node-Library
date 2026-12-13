@@ -115,8 +115,8 @@ Stored as password. Required. Secret.
 
 SSL Mode
 
-Transport encryption. EXACT: disable (plain TCP, loopback or private network only), require (TLS, server certificate not verified), verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default require.
-Stored as ssl_mode. Optional. Choice. Default: require. Allowed values: disable, require, verify-full.
+Transport encryption. EXACT: disable (plain TCP), require (TLS, server certificate not checked), verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default for a newly added node: verify-full. require connects without checking the certificate. The run log warns when the connection does not use TLS or does not check the certificate.
+Stored as ssl_mode. Optional. Choice. Default: verify-full. Allowed values: disable, require, verify-full.
 
 SQL
 

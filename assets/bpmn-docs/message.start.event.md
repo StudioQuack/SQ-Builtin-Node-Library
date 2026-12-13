@@ -60,8 +60,8 @@ This field is required.
 Allowed values: any text.
 
 messageId
-Purpose: unique id of the starting message; used for deduplication and audit correlation
-(F-02). Exact value set: non-empty string. Usage example: "msg_01HXYZ...".
+Purpose: unique id of the starting message; used for deduplication and audit correlation.
+Exact value set: non-empty string. Usage example: "msg_01HXYZ...".
 This field is required.
 Allowed values: any text.
 

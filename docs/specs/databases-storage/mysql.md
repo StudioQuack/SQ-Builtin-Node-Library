@@ -112,9 +112,9 @@ Allowed values: the secret from the vendor. It is not shown again after you save
 Default: empty.
 
 SSL Mode
-Optional. A choice. Transport encryption. EXACT: disable (plain TCP, loopback or private network only) or require (TLS, server certificate not verified) or verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default require.
+Optional. A choice. Transport encryption. EXACT: disable (plain TCP) or require (TLS, server certificate not checked) or verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default for a newly added node: verify-full. require connects without checking the certificate. The run log warns when the connection does not use TLS or does not check the certificate.
 Allowed values: disable, require, or verify-full.
-Default: require.
+Default: verify-full.
 
 Allow Public Key Retrieval
 Optional. Yes or no. MySQL 8 caching_sha2_password without TLS needs the server RSA key. true lets the driver fetch it (open to a man-in-the-middle on untrusted networks). Prefer ssl_mode require or verify-full. Default false.

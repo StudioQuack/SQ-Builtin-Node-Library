@@ -1,6 +1,7 @@
 package com.studioquack.nodelibrary.nodes.protocol;
 
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -48,6 +49,7 @@ final class FtpControlClient implements AutoCloseable {
         this.host = host;
         this.timeoutMs = timeoutSeconds * 1000;
         this.ftps = ftps;
+        OutboundUrlGuard.requireDirect(host, port);
         Socket raw = new Socket();
         raw.connect(new InetSocketAddress(host, port), timeoutMs);
         raw.setSoTimeout(timeoutMs);
@@ -189,6 +191,7 @@ final class FtpControlClient implements AutoCloseable {
     private int lastPasvPort;
 
     private Socket openData(InetAddress addr, int port) throws IOException {
+        OutboundUrlGuard.requireDirect(addr == null ? "" : addr.getHostAddress(), port);
         Socket raw = new Socket();
         raw.connect(new InetSocketAddress(addr, port), timeoutMs);
         raw.setSoTimeout(timeoutMs);

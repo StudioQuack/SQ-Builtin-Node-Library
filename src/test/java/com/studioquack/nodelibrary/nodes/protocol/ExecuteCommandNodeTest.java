@@ -154,6 +154,38 @@ class ExecuteCommandNodeTest {
     }
 
     @Test
+    void symlinkWorkingDirOutsideWorkspaceIsRefused() throws Exception {
+        Path outside = workspace.getParent().resolve("outside-exec");
+        Files.createDirectories(outside);
+        Path link = workspace.resolve("link");
+        Files.createSymbolicLink(link, outside);
+        StudioQuackError e = assertThrows(StudioQuackError.class,
+                () -> node().handle(request(
+                        params("enabled", "true", "allowlist", "[\"echo\"]"),
+                        Map.of("argv", List.of("echo", "hi"), "working_dir", "link")), null));
+        assertEquals("INVALID_INPUT", e.errorCode());
+        assertTrue(e.getMessage().contains("workspace") || e.getMessage().contains("working_dir"),
+                e.getMessage());
+    }
+
+    @Test
+    void absoluteWorkingDirThroughSymlinkedAncestorStaysInside() throws Exception {
+        Path realParent = workspace.resolve("real-parent");
+        Path ws = realParent.resolve("ws");
+        Files.createDirectories(ws.resolve("sub"));
+        Path linkParent = workspace.resolve("link-parent");
+        Files.createSymbolicLink(linkParent, realParent);
+        ExecuteCommandNode viaLink = new ExecuteCommandNode(
+                ExecuteCommandNode.DEFAULT_ID, linkParent.resolve("ws"));
+        Map<String, Object> out = output(viaLink.handle(request(
+                params("enabled", "true", "allowlist", "[\"echo\"]"),
+                Map.of("argv", List.of("echo", "ok"),
+                        "working_dir", linkParent.resolve("ws").resolve("sub").toString())), null));
+        assertEquals("ok", out.get("status"));
+        assertEquals(0, ((Number) out.get("exit_code")).intValue());
+    }
+
+    @Test
     void relativeWorkingDirInsideWorkspaceIsUsed() throws Exception {
         Path nested = workspace.resolve("sub");
         Files.createDirectories(nested);

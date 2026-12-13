@@ -112,9 +112,9 @@ Allowed values: the secret from the vendor. It is not shown again after you save
 Default: empty.
 
 SSL Mode
-Optional. A choice. Transport encryption. EXACT: disable (plain TCP, loopback or private network only) or require (TLS, server certificate not verified) or verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default require.
+Optional. A choice. Transport encryption. EXACT: disable (plain TCP) or require (TLS, server certificate not checked) or verify-full (TLS, certificate chain verified against the JVM trust store and hostname checked). Default for a newly added node: verify-full. require connects without checking the certificate. The run log warns when the connection does not use TLS or does not check the certificate.
 Allowed values: disable, require, or verify-full.
-Default: require.
+Default: verify-full.
 
 SQL
 Optional. Long text. Stored name: query. SQL statement for query and execute. Purpose: one statement; use ? placeholders for values and put them in parameters, never concatenate input into SQL. Example: SELECT id, total FROM [orders] WHERE customer_id = ?

@@ -48,7 +48,7 @@
           "type": "string",
           "required": false,
           "value": "",
-          "description": "Purpose: workspace-relative cwd. Absolute paths and .. that leave the workspace are refused. Example: 'out'.",
+          "description": "Purpose: workspace-relative cwd. Absolute paths, .., and a symlink whose real path leaves the workspace are refused. Example: 'out'.",
           "children": []
         }
       ],
@@ -195,7 +195,7 @@
       "shortCode": "working_dir",
       "label": "Working Dir",
       "type": "string",
-      "description": "Default workspace-relative cwd when input.working_dir is blank. Host paths rejected.",
+      "description": "Default workspace-relative cwd when input.working_dir is blank. A path whose real target leaves the workspace is refused, including a symlink.",
       "value": "",
       "required": false,
       "instanceEditable": true,

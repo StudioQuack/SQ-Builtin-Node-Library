@@ -1,6 +1,7 @@
 package com.studioquack.nodelibrary.nodes.protocol;
 
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
 import com.studioquack.nodelibrary.core.NodeHandler;
 import com.studioquack.nodelibrary.nodes.files.FilesSupport;
 import jakarta.mail.Address;
@@ -248,6 +249,7 @@ public final class EmailNode implements NodeHandler {
         if (auth && (user == null || user.isBlank())) {
             return DataSupport.invalidInput("user is required when password is set");
         }
+        OutboundUrlGuard.requireDirect(host.trim(), port);
         Properties props = smtpProperties(host.trim(), port, tls, auth, timeoutMs);
         Session session = Session.getInstance(props, auth ? authenticator(user, password) : null);
         session.setDebug(false);
@@ -303,6 +305,7 @@ public final class EmailNode implements NodeHandler {
         int timeoutMs = timeoutSeconds(cfg) * 1000;
         boolean tls = tlsRequired(cfg);
         String folderName = firstNonBlank(DataSupport.inStr(in, "folder", null), "INBOX");
+        OutboundUrlGuard.requireDirect(host.trim(), port);
         Properties props = imapProperties(host.trim(), port, tls, timeoutMs);
         Session session = Session.getInstance(props);
         session.setDebug(false);

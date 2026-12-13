@@ -1,6 +1,7 @@
 package com.studioquack.nodelibrary.nodes.protocol;
 
 import com.studioquack.nodelibrary.core.DataSupport;
+import com.studioquack.nodelibrary.core.OutboundUrlGuard;
 import com.studioquack.nodelibrary.core.NodeHandler;
 import com.studioquack.nodelibrary.nodes.datastore.RedisResp;
 import studioquack.Json;
@@ -280,6 +281,7 @@ public final class QueueNode implements NodeHandler {
     }
 
     private static Socket open(Target t, int timeoutSeconds) throws Exception {
+        OutboundUrlGuard.requireDirect(t.host, t.port);
         int ms = timeoutSeconds * 1000;
         Socket raw = new Socket();
         raw.connect(new InetSocketAddress(t.host, t.port), ms);

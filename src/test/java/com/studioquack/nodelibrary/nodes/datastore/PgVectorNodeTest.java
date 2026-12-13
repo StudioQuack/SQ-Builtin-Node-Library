@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +22,38 @@ class PgVectorNodeTest {
                 "document_column", "document",
                 "embedding_column", "embedding",
                 "metadata_column", "metadata");
+    }
+
+    @Test
+    void savedNodeWithoutServerAuthKeepsPlainTcp() {
+        PgVectorNode.Tls legacy = PgVectorNode.tls(cfg());
+        assertFalse(legacy.ssl());
+        assertTrue(legacy.warning().contains("does not use TLS"));
+
+        var alreadyTls = new java.util.LinkedHashMap<String, Object>(cfg());
+        alreadyTls.put("sslmode", "require");
+        PgVectorNode.Tls checked = PgVectorNode.tls(alreadyTls);
+        assertTrue(checked.ssl());
+        assertTrue(checked.verify());
+        assertNull(checked.warning());
+    }
+
+    @Test
+    void requireChecksTheCertificateUnlessVerifyTlsIsFalse() {
+        var fresh = new java.util.LinkedHashMap<String, Object>(cfg());
+        fresh.put("sslmode", "require");
+        PgVectorNode.Tls tls = PgVectorNode.tls(fresh);
+        assertTrue(tls.ssl());
+        assertTrue(tls.verify());
+        assertNull(tls.warning());
+
+        var optedOut = new java.util.LinkedHashMap<String, Object>(cfg());
+        optedOut.put("sslmode", "require");
+        optedOut.put("verify_tls", "false");
+        PgVectorNode.Tls open = PgVectorNode.tls(optedOut);
+        assertTrue(open.ssl());
+        assertFalse(open.verify());
+        assertTrue(open.warning().contains("verify_tls=false"));
     }
 
     @Test

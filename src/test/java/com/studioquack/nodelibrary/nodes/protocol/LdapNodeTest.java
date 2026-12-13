@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -148,6 +149,14 @@ class LdapNodeTest {
                         Map.of("filter", "(uid=ada)")), null));
         assertEquals("INVALID_INPUT", e.errorCode());
         assertTrue(e.getMessage().contains("url"), e.getMessage());
+    }
+
+    @Test
+    void serverListChecksEveryUrl() {
+        assertDoesNotThrow(() -> LdapNode.requireEndpoint("ldap://10.1.2.3 ldap://192.168.1.9"));
+        StudioQuackError second = assertThrows(StudioQuackError.class,
+                () -> LdapNode.requireEndpoint("ldap://10.1.2.3 ldap://169.254.169.254"));
+        assertTrue(second.getMessage().contains("metadata"), second.getMessage());
     }
 
     @Test

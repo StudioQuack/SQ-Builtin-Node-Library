@@ -139,10 +139,12 @@ This is a secret. Keep it in settings. Do not send it on the input, and do not e
 output.
 
 SSL Mode
-The stored name is ssl_mode. Transport encryption. Accepted values: disable (plain TCP, loopback
-or private network only) or require (TLS, server certificate not verified) or verify-full (TLS,
-certificate chain verified against the JVM trust store and hostname checked). Default require.
-Optional. A choice. The stored default is require.
+The stored name is ssl_mode. Transport encryption. Accepted values: disable (plain TCP) or require
+(TLS, server certificate not checked) or verify-full (TLS, certificate chain verified against the
+JVM trust store and hostname checked). Default for a newly added node: verify-full. require connects
+without checking the certificate. The run log warns when the connection does not use TLS or does not
+check the certificate.
+Optional. A choice. The stored default is verify-full.
 Allowed values: disable, require, verify-full.
 
 SQL

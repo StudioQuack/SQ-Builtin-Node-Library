@@ -55,7 +55,7 @@ Optional.
 Allowed values: text.
 
 Regex
-Treat from as a regex. Default false.
+Treat from as a regex. A pattern that exceeds the evaluation budget fails the node. Default false.
 Optional.
 Default: false.
 Allowed values: false or true.

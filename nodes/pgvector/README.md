@@ -140,8 +140,8 @@ Stored as topK. Optional. Number. Default: 5.
 
 Ssl Mode
 
-TLS to Postgres. Purpose: disable = plain TCP (default); require = SSLRequest then TLS. EXACT: disable, require. Example: 'disable'. Use require on any network that is not loopback.
-Stored as sslmode. Optional. Choice. Default: disable. Allowed values: disable, require.
+TLS to Postgres. EXACT: disable (plain TCP) or require (TLS). require checks the server certificate unless verify_tls is false. Default for a newly added node: require. A saved node keeps the sslmode value it stored. The run log warns when the connection does not use TLS or does not check the certificate.
+Stored as sslmode. Optional. Choice. Default: require. Allowed values: disable, require.
 
 Verify Tls
 
