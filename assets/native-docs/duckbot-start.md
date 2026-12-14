@@ -84,7 +84,16 @@ This field is optional.
 Allowed values: any text.
 
 Settings
-This node has no settings.
+
+webhook_key
+Stored on the Secrets tab, not the Parameters tab. Optional. Binds a node-scoped key
+for the DuckBot External API. A caller that presents this key can trigger this
+workflow and manage the DuckBot conversation: open and continue the chat, follow the
+turn over a server-sent event stream, and submit approval decisions for a DuckBot
+Approval step in that same conversation. Leave the field empty when only the DuckBot
+screen starts the chat. The key is never written on the output port.
+This field is optional.
+Allowed values: a node-scoped key chosen on the Secrets tab.
 
 When the call fails
 Pair DuckBot Start with DuckBot End. Start opens the turn. End returns the reply. Map

@@ -103,7 +103,7 @@ class InvokeStreamTest {
 
             @Override
             public void handleStream(StreamInvocation in, StreamEmitter out, StudioQuackHelper helper) {
-                // Do not poll until drop-oldest has fired so the 1024-cap is observable.
+                // Hold reads until a drop has fired, so seq 0 is already gone before the first poll.
                 long waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
                 while (in.droppedFrameCount() == 0 && !in.isFailed()
                         && System.nanoTime() < waitUntil) {
@@ -116,11 +116,26 @@ class InvokeStreamTest {
                     }
                 }
                 long seen = 0;
+                int minSeq = Integer.MAX_VALUE;
+                int maxSeq = -1;
                 while (true) {
                     Optional<Frame> f = in.pollFrame(Duration.ofMillis(50));
+                    if (f.isEmpty() && (in.isInputComplete() || in.isFailed())) {
+                        // The last offer happens before close is marked; take it if it won that race.
+                        f = in.pollFrame(Duration.ZERO);
+                    }
                     if (f.isPresent()) {
                         seen++;
-                    } else if (in.isInputComplete() || in.isFailed()) {
+                        int seq = f.get().seq();
+                        if (seq < minSeq) {
+                            minSeq = seq;
+                        }
+                        if (seq > maxSeq) {
+                            maxSeq = seq;
+                        }
+                        continue;
+                    }
+                    if (in.isInputComplete() || in.isFailed()) {
                         break;
                     }
                 }
@@ -130,6 +145,8 @@ class InvokeStreamTest {
                 result.put("alive", true);
                 result.put("seen", seen);
                 result.put("dropped", in.droppedFrameCount());
+                result.put("minSeq", seen == 0 ? -1 : minSeq);
+                result.put("maxSeq", maxSeq);
                 out.complete(result);
             }
         };
@@ -269,8 +286,11 @@ class InvokeStreamTest {
 
     @Test
     void frameCapDropOldestKeepsSessionAlive() throws Exception {
-        int extra = 200;
-        int total = StreamInvocation.MAX_QUEUED_FRAMES + extra;
+        // The queue cap stays 1024. Delivered frames may exceed it: the handler drains
+        // while the producer is still offering, so a fast consumer frees slots before overflow.
+        assertEquals(1024, StreamInvocation.MAX_QUEUED_FRAMES);
+        int finalSeq = 1999;
+        int total = finalSeq + 1;
         StringBuilder ndjson = new StringBuilder();
         ndjson.append(open("r-cap", "tpl_cap", Map.of())).append('\n');
         for (int i = 0; i < total; i++) {
@@ -289,8 +309,12 @@ class InvokeStreamTest {
         assertEquals(true, data.get("alive"));
         long dropped = ((Number) data.get("dropped")).longValue();
         long seen = ((Number) data.get("seen")).longValue();
+        int minSeq = ((Number) data.get("minSeq")).intValue();
+        int maxSeq = ((Number) data.get("maxSeq")).intValue();
         assertTrue(dropped > 0, "drop-oldest should fire; seen=" + seen + " dropped=" + dropped);
-        assertTrue(seen <= StreamInvocation.MAX_QUEUED_FRAMES, "seen=" + seen);
+        assertEquals(total, seen + dropped, "each frame is delivered or dropped once; seen=" + seen);
+        assertTrue(minSeq > 0, "oldest frame was dropped; minSeq=" + minSeq + " dropped=" + dropped);
+        assertEquals(finalSeq, maxSeq, "session must stay alive through frame " + finalSeq);
         assertTrue(events.stream().noneMatch(e -> "error".equals(e.event)), resp.body());
         assertEquals(dropped, capDropped.get());
         assertEquals(seen, capSeen.get());

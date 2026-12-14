@@ -69,6 +69,23 @@
   },
   {
     "matchBy": "bpmnType",
+    "matchValue": "duckbot.approval",
+    "matchCategory": "BPMN Tasks",
+    "displayName": "DuckBot Approval",
+    "slug": "bpmn-duckbot-approval",
+    "iconId": "builtin-duckbot-start-v2",
+    "iconPath": "assets/icons/duckbot-start.png",
+    "documents": [
+      {
+        "docKey": "bpmn-guide",
+        "title": "DuckBot Approval Documentation",
+        "fileName": "duckbot.approval.md",
+        "filePath": "assets/bpmn-docs/duckbot.approval.md"
+      }
+    ]
+  },
+  {
+    "matchBy": "bpmnType",
     "matchValue": "call.activity",
     "matchCategory": "BPMN Tasks",
     "displayName": "Call Activity",
