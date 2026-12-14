@@ -82,7 +82,7 @@
         <dependency>
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
-            <version>3.54.1.0</version>
+            <version>3.55.0.0</version>
         </dependency>
         <!-- ML-DSA / ML-KEM ship in the JDK. Bouncy Castle supplies SLH-DSA and the
              hybrid TLS group. MIT licence. Not registered as a JVM-global provider. -->
