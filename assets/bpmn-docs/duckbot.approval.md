@@ -6,7 +6,7 @@ DuckBot Approval (`duckbot.approval`) pauses the workflow instance the way a Use
 
 When the token arrives, the run parks as a persisted wait state. No thread, container, or poll is held while it waits. The card shows this node's subject, its message, and the Values from Task Input, with **Approve** and **Reject** actions. The first answer wins: it resumes this task in this instance, and publishes `decision` as `'approved'` or `'rejected'` on Task Output.
 
-The card is part of the DuckBot conversation that started the run. It is not an in-app notification, and it does not open the User Task approval modal.
+The card is part of the DuckBot conversation that started the run when **Approval in the same chat** is true. Assignees and team members also receive it under the notification bell, with the same subject, message, and values. It does not use the User Task approval record.
 
 The canvas node id is the node on this workflow, not the shared template. One workflow can hold many DuckBot Approval steps built from this template.
 
@@ -14,7 +14,11 @@ The canvas node id is the node on this workflow, not the shared template. One wo
 
 Recipients are the Assignees and the members of the selected Teams, resolved inside the workflow's own organization.
 
-In a multi-participant chat, the approval card is visible only to those assigned users and to members of the assigned teams. Other participants in the same conversation do not see the card, its values, or the Approve and Reject actions.
+**Approval in the same chat** (`approval_in_same_chat`) is a select parameter on the Parameters tab, `true` or `false`, and defaults to `true`. When it is `true`, the DuckBot chat that started the run (the conversation DuckBot Start opened) shows the card to its participants, and the assigned users and team members receive it as well. When it is `false`, only the assigned users and the members of the assigned teams can see the card or answer it. They receive it under the notification bell, and they also see it in that DuckBot chat when they are participants. Other participants in that chat do not see it and cannot answer it.
+
+Assignees and team members always receive the same subject, message, and values under the notification bell.
+
+The first answer leaves Approve and Reject visible and disabled for everyone else. The update arrives on the live `duckbot-approval` event. Under the buttons the card shows the deciding user's first and last name (`decidedByName`). `approval_in_same_chat` is the node parameter; it is not a field on that event.
 
 - In a personal workflow, Assignees and Teams are fixed to `personal` and locked. The card is shown to the workflow owner when that owner is in the conversation.
 - In an organization workflow, at least one of Assignees or Teams must be set. Otherwise the workflow cannot be deployed or run.
@@ -70,6 +74,7 @@ Assignees, Teams, Subject, and Message are on the Parameters tab. They are visib
 | `teams` | Teams | string | Parameters | no | Teams of the workflow's own organization. Every member of each selected team may see and answer the card. The auto-suggest offers only that organization's teams and hides teams already in the field. Several teams are comma-separated. Personal workflows are fixed to `personal`. Example: `Finance, Operations`. |
 | `subject` | Subject | string | Parameters | no | Heading of the approval card when Task Input does not supply a non-empty `subject`. At most 256 characters. Example: `Approve order ORD-42`. |
 | `message` | Message | longtext | Parameters | no | Body under the subject when Task Input does not supply a non-empty `message`. At most 2048 characters. Blank shows no message. Example: `The customer is under the automatic-approval age. Approve to ship the order.` |
+| `approval_in_same_chat` | Approval in the same chat | select | Parameters | no | `true` or `false`. Default `true`. `true` also posts the card into the DuckBot chat that DuckBot Start opened, in addition to Assignees and Teams. `false` limits who can see and answer the card to Assignees and Teams (notification bell, and the DuckBot chat when they are participants). |
 | `webhook_key` | Webhook Key | webhook_key | Secrets | no | Optional node-scoped key for the DuckBot External API. A caller that presents this key can receive this approval step, including over a server-sent event stream, and submit Approve or Reject. The key is not a Parameters-tab field and is never written on Task Input or Task Output. Leave it empty when only people in the DuckBot conversation answer the card. |
 
 In an organization workflow, Assignees and Teams are each optional, and at least one of them must be set.
