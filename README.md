@@ -5,6 +5,19 @@ dispatched by `templateId`.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
+## Platform & Documentation Links
+
+This library is the built-in node deck for the platform described on these pages:
+
+- [StudioQuack AI-Powered Business Process Automation Platform](https://studioquack.com/)
+- [Enterprise Workflow Automation Platform](https://studioquack.com/workflow-automation)
+- [Business Process Automation Software](https://studioquack.com/business-process-automation)
+- [AI-Native BPMN 2.0 Workflow Engine](https://studioquack.com/bpmn-workflow-engine)
+- [Private Enterprise AI Assistants & DuckBot Workspace](https://studioquack.com/private-ai-assistants)
+- [Platform Architecture & Capabilities](https://studioquack.com/platform)
+- [Enterprise Automation Solutions & Use Cases](https://studioquack.com/solutions)
+- [Partner & On-Premise Reseller Program](https://studioquack.com/partners)
+
 ## What it is
 
 StudioQuack is a visual workflow-automation platform. Workflows execute on the customer's
